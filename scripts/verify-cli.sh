@@ -126,6 +126,55 @@ run 1 "config, every new key accepted" check "$DEMO" --resx "$RESX" --config "$T
 # 設定檔提供 resx：⚠ 設定檔要在必填參數檢查之前套用，否則這一條會是 exit 2
 run 1 "config supplies resx"       check "$DEMO"
 
+# ===== resources（純 .resx 閘門）=====
+expect_output() {
+  if ! grep -Fq -- "$1" "$TMP/out"; then
+    echo "FAIL: expected diagnostic: $1"
+    cat "$TMP/out"
+    fail=1
+  fi
+}
+
+RESOURCES=samples/resx-only
+run 1 "resources, missing key at warn gate" resources "$RESOURCES/missing-ja" --fail-on warn
+expect_output 'warn missing-translation [ja] Strings.resx:3  Save'
+run 0 "resources, missing key at default gate" resources "$RESOURCES/missing-ja"
+expect_output 'warn missing-translation [ja] Strings.resx:3  Save'
+run 0 "resources, restored" resources "$RESOURCES/restored" --fail-on warn
+run 3 "check, resources without XAML still untrustworthy" check "$RESOURCES/restored" --resx "$RESOURCES/restored" --metrics "$DEMO/xamlfit.fonts.json"
+run 2 "resources, layout-only option" resources "$RESOURCES/restored" --metrics "$DEMO/xamlfit.fonts.json"
+
+mkdir -p "$TMP/resource-input/loc" "$TMP/resource-empty" "$TMP/resource-orphan"
+cp "$RESOURCES/restored/Strings.resx" "$TMP/resource-input/loc/"
+printf '%s\n' '{"cultures":["ja"],"resx":["loc"]}' > "$TMP/resource-input/xamlfit.config.json"
+run 1 "resources, config expects missing Japanese file" resources "$TMP/resource-input" --fail-on warn
+expect_output 'warn missing-resource-file [ja] loc/Strings.resx'
+run 0 "resources, missing file at default gate" resources "$TMP/resource-input"
+expect_output 'warn missing-resource-file [ja] loc/Strings.resx'
+run 1 "resources, CLI culture overrides config" resources "$TMP/resource-input" --culture de --fail-on warn
+expect_output 'warn missing-resource-file [de] loc/Strings.resx'
+
+printf '%s\n' '<root><data' > "$TMP/resource-input/loc/Strings.ja.resx"
+run 2 "resources, malformed Japanese file" resources "$TMP/resource-input" --fail-on warn
+expect_output 'input error: loc/Strings.ja.resx: cannot read .resx file'
+cp "$RESOURCES/restored/Strings.ja.resx" "$TMP/resource-orphan/"
+run 3 "resources, unpaired family" resources "$TMP/resource-orphan"
+expect_output 'result not trustworthy: Strings: cannot pair resource family'
+printf '%s\n' '{"resx":["resource-empty","resource-input/loc"]}' > "$TMP/resource-paths.json"
+cp "$RESOURCES/restored/Strings.ja.resx" "$TMP/resource-input/loc/"
+run 3 "resources, explicit resource directory contains no files" resources "$TMP" --config "$TMP/resource-paths.json"
+expect_output 'result not trustworthy: resource-empty: no .resx files found'
+
+printf '%s\n' '<root><data name="Count"><value>{0} of {1}</value></data></root>' > "$TMP/resource-input/loc/Strings.resx"
+printf '%s\n' '<root><data name="Count"><value>{1} / {0}</value></data></root>' > "$TMP/resource-input/loc/Strings.ja.resx"
+run 0 "resources, reordered placeholders" resources "$TMP/resource-input" --fail-on warn
+printf '%s\n' '<root><data name="Count"><value>{0}</value></data></root>' > "$TMP/resource-input/loc/Strings.ja.resx"
+run 0 "resources, dropped placeholder at default gate" resources "$TMP/resource-input"
+expect_output 'warn placeholder-mismatch [ja] loc/Strings.ja.resx:1  Count'
+printf '%s\n' '<root><data name="Count"><value>{2} / {0}</value></data></root>' > "$TMP/resource-input/loc/Strings.ja.resx"
+run 1 "resources, out-of-range placeholder at default gate" resources "$TMP/resource-input"
+expect_output 'fail placeholder-mismatch [ja] loc/Strings.ja.resx:1  Count'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

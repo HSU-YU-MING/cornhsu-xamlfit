@@ -14,6 +14,7 @@ internal static class Usage
               xamlfit fonts list [--metrics <f>]  List the families a metrics file covers
               xamlfit budget <root> [options]     Export per-string pixel budgets (before translation)
               xamlfit check  <root> [options]     Measure real translations, gate CI (after translation)
+              xamlfit resources <root> [options]  Check .resx translations without XAML or font metrics
                                                   `--` ends the options: the next argument is <root> even if it starts with -
 
             FONTS EXPORT
@@ -77,6 +78,16 @@ internal static class Usage
               --msbuild            Also print MSBuild diagnostics on stdout, so Visual Studio
                                    lists them in the Error List (XF0001 gated, XF0002 warning,
                                    XF0003 result not trustworthy)
+
+            RESOURCES
+              --resx <path>        Directory to scan recursively. Repeatable. Default: <root>.
+              --culture <name>     Expect this language in each resource family. Repeatable.
+                                   Default: config's "cultures", or existing translations per family.
+              --config <path>      Config file (default: xamlfit.config.json in <root>).
+              --fail-on <level>    'fail' (default) or 'warn' to also gate missing files or keys.
+
+              Files pair by directory and base name, with neutral, en-US or en as the source.
+              Invalid .resx input exits 2; missing inputs or unpaired families can exit 3.
 
             WHAT THE TOOL CANNOT SEE, AND HOW TO TELL IT (xamlfit.config.json)
               "chrome":   { "Card": 16 }        horizontal padding of a control it does not know

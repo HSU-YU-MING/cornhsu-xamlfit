@@ -1067,7 +1067,7 @@ public sealed partial class XamlScanner
     ///    CI 看起來比本機乾淨，那正是謊報健康。
     /// </summary>
     internal static IEnumerable<string> EnumerateFiltered(
-        string root, string extension, IReadOnlyList<string> excludeGlobs)
+        string root, string extension, IReadOnlyList<string> excludeGlobs, Action<string>? onUnreadableDirectory = null)
     {
         // ⚠ 目錄剪枝，不要「列舉全部再過濾」。被排除的目錄根本不進去 ——
         //   一個帶 node_modules 的 repo 可能有十幾萬個檔案，而我們要找的只有幾十個 XAML。
@@ -1095,10 +1095,16 @@ public sealed partial class XamlScanner
                 subdirs = Directory.GetDirectories(dir);
                 files = Directory.GetFiles(dir);
             }
-            catch (UnauthorizedAccessException) { continue; }   // 權限不足的目錄跳過，不要整個掃描失敗
+            // 權限不足的目錄跳過，不要整個掃描失敗
             // ⚠ IOException 要一起接：斷線的網路磁碟、壞掉的 mount 點
             //   不該讓整個掃描失敗，只該跳過那一個目錄
-            catch (IOException) { continue; }
+            // ⚠ 跳過之前要先通知呼叫端（純資源入口把「目錄讀不到」記成不可信）——
+            //   靜默跳過會讓掃描結果看起來比實際乾淨
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                onUnreadableDirectory?.Invoke(dir);
+                continue;
+            }
 
             foreach (var f in files)
             {

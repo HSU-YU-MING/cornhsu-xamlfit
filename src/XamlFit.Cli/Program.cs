@@ -45,6 +45,9 @@ switch (args[0])
     case "check":
         return CheckCommand.Run(args[1..]);
 
+    case "resources":
+        return ResourcesCommand.Run(args[1..]);
+
     default:
         Console.Error.WriteLine($"unknown command: {args[0]}");
         Console.Error.WriteLine("run 'xamlfit --help' for usage");

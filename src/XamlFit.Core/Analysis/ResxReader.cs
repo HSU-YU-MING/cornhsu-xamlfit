@@ -35,12 +35,24 @@ public static class ResxReader
         return result;
     }
 
-    public static CultureStrings? ReadFile(string file)
+    public static CultureStrings? ReadFile(string file) => ReadFile(file, culture: null);
+
+    // 純資源入口先依檔名配對家族，不靠作業系統的文化資料庫。
+    internal static (string Family, string Culture) ResourceIdentity(string file)
+    {
+        var stem = Path.GetFileNameWithoutExtension(file);
+        var dot = stem.LastIndexOf('.');
+        if (dot > 0 && LooksLikeCultureTag(stem[(dot + 1)..]))
+            return (Path.Combine(Path.GetDirectoryName(file) ?? "", stem[..dot]), stem[(dot + 1)..].Replace('_', '-'));
+        return (Path.Combine(Path.GetDirectoryName(file) ?? "", stem), NeutralCulture);
+    }
+
+    internal static CultureStrings? ReadFile(string file, string? culture)
     {
         XDocument doc;
         try { doc = Xaml.SafeXml.Load(file, lineInfo: true); }
         catch { return null; }
-        if (doc.Root is null) return null;
+        if (doc.Root is null || (culture is not null && doc.Root.Name != "root")) return null;
 
         var path = file.Replace('\\', '/');
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -59,7 +71,7 @@ public static class ResxReader
             origins[name] = (path, ((System.Xml.IXmlLineInfo)data).LineNumber);
         }
 
-        return new CultureStrings(CultureOf(file), values, path) { Origins = origins };
+        return new CultureStrings(culture ?? CultureOf(file), values, path) { Origins = origins };
     }
 
     /// <summary>Strings.de-DE.resx → de-DE；Strings.resx → 中性。</summary>

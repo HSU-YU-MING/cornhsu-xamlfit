@@ -27,15 +27,23 @@ public static class TranslationCompleteness
     /// <param name="sites">來源語言那一次掃描的文字位置（找寫死的字）。</param>
     /// <param name="relativize">字串表的檔案路徑 → 報告裡的位置（掃描根相對，跟 XAML 的位置同一種寫法）。</param>
     public static IReadOnlyList<FitFinding> Analyze(
-        IReadOnlyList<CultureStrings> cultures, IEnumerable<TextSite> sites, Func<string, string> relativize)
+        IReadOnlyList<CultureStrings> cultures, IEnumerable<TextSite> sites, Func<string, string> relativize) =>
+        Analyze(cultures, sites, relativize, resourceOnly: false);
+
+    internal static string? ReferenceCulture(IEnumerable<string> cultures)
+    {
+        var names = cultures.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new[] { ResxReader.NeutralCulture, "en-US", "en" }.FirstOrDefault(names.Contains);
+    }
+
+    internal static IReadOnlyList<FitFinding> Analyze(
+        IReadOnlyList<CultureStrings> cultures, IEnumerable<TextSite> sites, Func<string, string> relativize, bool resourceOnly)
     {
         var byCulture = cultures
             .GroupBy(c => c.Culture, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
-        var referenceCulture = byCulture.ContainsKey(ResxReader.NeutralCulture) ? ResxReader.NeutralCulture
-            : byCulture.Keys.FirstOrDefault(c => c.Equals("en-US", StringComparison.OrdinalIgnoreCase))
-              ?? byCulture.Keys.FirstOrDefault(c => c.Equals("en", StringComparison.OrdinalIgnoreCase));
+        var referenceCulture = ReferenceCulture(byCulture.Keys);
 
         var translatedCultures = byCulture.Keys
             .Where(c => !c.Equals(referenceCulture, StringComparison.OrdinalIgnoreCase) && c != ResxReader.NeutralCulture)
@@ -67,7 +75,8 @@ public static class TranslationCompleteness
                             Site = Location(referenceAt, key, relativize),
                             LimitPx = 0,
                             ActualPx = 0,
-                            Warning = $"no value in the {culture} string table, so WPF shows the source text",
+                            Warning = resourceOnly ? $"no value in the {culture} string table"
+                                : $"no value in the {culture} string table, so WPF shows the source text",
                         });
                         continue;
                     }
