@@ -63,6 +63,8 @@ Sent in these words:
 | 11-24 | A Monotype licensing representative wrote, asking to be telephoned to discuss the matter. **None of the five questions was addressed.** |
 | 11-25 | Replied in writing: restated the five questions, explained that the answer has to be something the project can quote in its documentation, and offered a call once there is a written answer. |
 | 11-26 | Monotype replied in writing. See below. |
+| 11-26 | Thanked the representative, shared how the project had documented the exchange, and asked for a Microsoft contact for font licensing. |
+| Date unavailable | The representative replied to the follow-up. See below. |
 
 ## What came back
 
@@ -84,11 +86,13 @@ would have to be determined internally, and that the request was the first of it
 seen. They also said plainly that they handle **enterprise** licensing only, that an individual
 cannot be offered a licence, and that they run no service channel for individual users.
 
-**Current status: the five questions are unanswered, and this route is closed.** The licensor of
-record for these fonts is Microsoft; Monotype will neither speak for Microsoft's terms nor sell an
-individual a licence. We have a written statement of who the question belongs to, and one
-explicitly non-binding opinion that points the same way as the precautions below. Neither is
-permission, and neither is legal advice.
+In the final reply, the representative said he had no objections to the note in the project
+documentation. He added that, as far as he knew, Microsoft had no dedicated contact for font
+matters and referred uses outside the existing licence to Monotype. The project received no
+Microsoft contact through this exchange.
+
+**Current status: the five questions remain unanswered.** The exchange yielded no permission to
+extract or share the metrics.
 
 If anything further arrives — from Microsoft or anyone else — this page will be updated, whatever
 it says. If the answer turns out to be that this use is not permitted, the tool's defaults and its

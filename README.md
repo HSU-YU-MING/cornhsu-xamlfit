@@ -488,8 +488,10 @@ the answer, is generating them in CI and discarding them acceptable, does Segoe 
 separate treatment, and if none of that is permitted, what licence would cover it. Monotype replied
 on 2026-11-26 that the terms of fonts shipped with Windows are Microsoft's to define and not
 theirs, that some of those fonts cannot be licensed onward at all, and that they license to
-enterprises only. **The five questions are unanswered and that route is closed.** The questions,
-the correspondence and what the tool does while the question is open are recorded in
+enterprises only. In a final follow-up, the representative had no objections to the project
+note and said that, as far as he knew, Microsoft had no dedicated font contact and referred
+uses outside the existing licence to Monotype. **The five questions remain unanswered.** The
+questions, the correspondence and what the tool does while the question is open are recorded in
 [docs/font-metrics-licensing.md](docs/font-metrics-licensing.md), and that page will be updated
 whatever the answer turns out to be.
 
