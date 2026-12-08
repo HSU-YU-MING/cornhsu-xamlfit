@@ -28,6 +28,13 @@ done
 
 ## 新入口的預期
 
+```bash
+for c in missing-ja restored; do
+  dotnet run -c Release --project src/XamlFit.Cli -- resources samples/resx-only/$c --fail-on warn
+  echo "$c exit=$?"
+done
+```
+
 | 目錄 | 選擇「警告即阻擋」時 |
 |---|---|
 | `missing-ja/` | 1 |

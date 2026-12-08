@@ -30,6 +30,8 @@ public enum FitKind
     PlaceholderMismatch,
     /// <summary>有譯文的專案裡，寫死在 XAML 的文字：每個語言都一樣。</summary>
     HardCodedText,
+    /// <summary>資源家族缺少整份預期語言檔。</summary>
+    MissingResourceFile,
 }
 
 public enum FitSeverity { Info, Warn, Fail }
@@ -66,6 +68,7 @@ public sealed record FitFinding
         FitKind.MissingTranslation => "missing-translation",
         FitKind.PlaceholderMismatch => "placeholder-mismatch",
         FitKind.HardCodedText => "hard-coded-text",
+        FitKind.MissingResourceFile => "missing-resource-file",
         _ => "tight",
     };
 

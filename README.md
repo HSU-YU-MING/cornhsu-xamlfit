@@ -643,6 +643,63 @@ fail a build, because a guess should not block someone's pull request.
 | 2 | usage, config or input error |
 | 3 | **result not trustworthy** — resolution below `--min-coverage`, nothing measured, or a whole culture that could not be measured |
 
+## `resources` — string tables on their own
+
+```bash
+xamlfit resources ./src --culture ja --culture de
+```
+
+No XAML and no font metrics: this one reads `.resx` and nothing else. It is for the part of a
+project whose strings are translated but whose screens `check` cannot measure — a library with no
+views, a resource-only project, or screens written in something other than WPF XAML.
+
+It is a separate command on purpose. Hand such a directory to `check` and you get exit 3, because
+`check` puts "result not trustworthy" before "any findings" and there was not one measurable text
+slot. That is the right answer and it is not weakened here — `check` still exits 3 on the samples
+in `samples/resx-only`. Checking string tables is simply its own question, so it gets its own
+command and its own exit code.
+
+The translation rules are the same ones `check` applies to string tables, plus one that only makes
+sense here:
+
+| the string table | result | severity |
+|---|---|---|
+| the translation uses an index the source does not have, or a stray `{`/`}` | `placeholder-mismatch` — `String.Format` throws `FormatException` | **fail** |
+| the translation drops an index the source has (`{1}`) | `placeholder-mismatch` — that value is not shown | warn |
+| a key has no value in a language | `missing-translation` | warn |
+| a declared language has no file at all in that family | `missing-resource-file` | warn |
+
+The last one is why this command exists as a gate and not as a report: `check --culture ja` with no
+Japanese table at all is a usage error (exit 2), which reads as "the tool was run wrong". Here it is
+a finding about the translation, which is what it actually is.
+
+Files pair into families by directory and base name, and the source is the neutral table, else
+`en-US`/`en`. `Strings.pt_BR.resx` is understood as `pt-BR`, and `My.App.Strings.resx` is a family
+called `My.App.Strings`, not a culture called `Strings`. Two files for the same language in one
+family (`Strings.pt_BR.resx` and `Strings.pt-BR.resx`) is not resolved by guessing which one WPF
+would load; the family is reported as untrustworthy.
+
+Declare the languages you expect with `--culture` (repeatable) or `cultures` in the config file.
+Without them, each family is checked against the translations it actually has — which finds missing
+keys but cannot find a missing file, because nothing says the file should exist. **With them, only
+the declared languages are compared**; the summary line says how many tables that was.
+
+The default gate (`--fail-on fail`) blocks only the placeholder mismatch that crashes at run time.
+`--fail-on warn` also blocks missing keys and missing files. The default is deliberate: a missing
+translation is normal for half of a release cycle, and a gate that is always red gets turned off.
+
+### Exit codes
+
+| | |
+|---|---|
+| 0 | pass |
+| 1 | findings at or above the gate (`--fail-on fail` by default) |
+| 2 | usage error, or a `.resx` that could not be read — a broken file is named, and never reported as a missing translation |
+| 3 | **result not trustworthy** — a directory you listed has no `.resx` in it or cannot be read, a family has no neutral/`en-US`/`en` source with strings in it, two files claim the same language, or there was nothing to compare at all |
+
+There is no `--json` or `--md` yet, and the GitHub Action does not run this command — the console
+output and the exit code are the whole interface for now.
+
 ## Known limitations
 
 | | handling |

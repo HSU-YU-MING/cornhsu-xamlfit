@@ -92,6 +92,10 @@ internal sealed class CommonOptions
     public string? ForeignFlag(string command, string[] foreign) =>
         foreign.FirstOrDefault(WasGiven) is { } flag ? $"{flag} is not an option of {command}" : null;
 
+    public string? UnsupportedFlag(string command, params string[] supported) =>
+        _explicitFlags.FirstOrDefault(flag => !supported.Contains(flag, StringComparer.Ordinal)) is { } flag
+            ? $"{flag} is not an option of {command}" : null;
+
     public static CommonOptions Parse(string[] args, out string? error)
     {
         var o = new CommonOptions();
