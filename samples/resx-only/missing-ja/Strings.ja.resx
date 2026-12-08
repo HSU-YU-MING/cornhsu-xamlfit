@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="Delete">
+    <value>削除</value>
+  </data>
+  <data name="Description">
+    <value>各項目の計算結果を表示します。</value>
+  </data>
+  <data name="Settings">
+    <value>設定</value>
+  </data>
+  <data name="Ok">
+    <value>はい</value>
+  </data>
+  <data name="Caption">
+    <value>任意</value>
+  </data>
+  <data name="Unbounded">
+    <value>幅に制限のないラベルです。</value>
+  </data>
+  <!-- 翻譯完整度（0.5.0）：程式碼用的字串，XAML 沒引用 —— 完整度看整份表 -->
+  <data name="SavedCount">
+    <value>{1} 件中 {0} 件を保存しました。</value>
+  </data>
+  <data name="Farewell">
+    <value>またお会いしましょう。</value>
+  </data>
+</root>
