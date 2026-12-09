@@ -91,7 +91,7 @@ internal static class ScreenCommand
 
         foreach (var v in result.Violations)
         {
-            var overflow = v.OverflowPx is { } px ? $"  needs {v.NeedsPx} has {v.ActualWidth} (over by {px})" : "  multi-line";
+            var overflow = v.OverflowPx is { } px ? $"  needs {v.NeedsPx:F2} has {v.ActualWidth:F2} (over by {px:F2})" : "  multi-line";
             Console.WriteLine($"  !! FAIL {TextFitAudit.KindSlug(v.Kind)}  [{v.Screen}] {v.ControlId}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
             Console.WriteLine($"     {overflow}");
         }

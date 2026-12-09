@@ -5,6 +5,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `screen` printed the same measurement two ways: `needs 97.494140625` on a clipped finding and `needs 97.49` on an
+  overflow one, because one path rounded when it built the record and the other did not. Both records now carry the
+  recomputed width unrounded and the console formats it, so the two lines of one report agree. Found by feeding the
+  command its first real recording from an exporter (XamlA11y's `uiaoracle export-screen --text`).
+
 ### Added
 - `xamlfit screen` judges text in screen data that some other run recorded — a UI test, an export
   hook — written in the shared screen format. It does not run your app, and that is not a change to
