@@ -293,6 +293,8 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 | 181 | **沒有 `x:Name` 的控制項，匯出的 id 指名不到** | 退回 `line<行號>` 是**位置型**的：改一段無關的 XAML 就重新編號（跟 baseline 鍵刻意不含行號同一個理由），而版控裡的情境清單（`expectations.json`）的 `requiredControls` 與 `controls` 就是用 id 指名控制項的。而且第一支產出端（XamlA11y 的 `uiaoracle`）退回的是 `n<序號>`，兩支的退路**互相也對不起來**：拿 Cornea 的 `SetupGuideWindow` 逐筆比，六筆量測全一致，但那六列是**照字與文件順序手工對起來的**，不是照 id join 的。XamlAudit 的 1.8 因此定了「要寫進情境清單的控制項必須有 `x:Name`」，而這裡的工作是**把數字印出來**：指名不到不能是靜默的 | 真 App 實跑（Cornea）+ 兩支產出端對照 |
 | 182 | **兩支產出端畫的視窗大小不一樣** | 第一支的沙箱固定 1200×900，CorpusRender 照 XAML 宣告的（Cornea 的 `SetupGuideWindow` 是 500×368），所以 `combination.size` 不同。那一次六個按鈕都照內容決定寬度所以沒差，但**任何寬度取決於視窗的元素，兩支一定會分岔**。固定案例的視窗寫了尺寸，所以剛好一樣 —— 這一條在固定案例上看不到 | 真 App 實跑（Cornea） |
 
+| 183 | **容差 0.5 不是「驗證過的安全值」，是「這批樣本剛好都在裡面」** | 2026-12-09 拿三個真 App 校準（264 筆對帳）：238 筆差 0、最大 0.32 DIP，看起來 0.5 很寬鬆。但差值不為 0 的 16 筆**全部**是字串裡有一段 emoji，而且每一段恰好 0.02 em —— `✓`（度量表 advance 1534）與 `🎉`（2812）都差 41 單位，跟那個字多寬無關，也不是變異選擇器（`☀️` 帶 U+FE0F、`✓` 不帶，差一樣多）。所以已知誤差是 `0.02 × 字級 × emoji 段數`，**兩段 emoji 配 16pt（0.64）或一段配 32pt 就超出 0.5，會誤報 exit 3**。樣本過得去只是因為每個字串最多一段、字級最多 16pt。要修的是 emoji 的進位寬度（原因還沒查到），不是把容差調大 —— 調大會連著放寬另外 248 筆現在差 0 的字（憲法第 4 條：假警報會讓人把閘門關掉） | `docs/校準紀錄.md`（三個 App、41 個畫面） |
+
 ### 環境層級的坑
 
 - **本機的 `python` 是 Windows 佔位捷徑**，會**卡在等 stdin** 而不是失敗。腳本一律用 `py -3`。
@@ -333,7 +335,8 @@ M6 裡它兩次不是零，兩次都是工具錯。
   `lines`、`replace`、`output`）；跟工具的判斷逐筆比對的腳本不在 repo 裡（它要語料）。畫不出下拉選單的內容與資料範本（Windows only）。
   **也是共用畫面格式的第二支產出端**（`ScreenOut.cs`，規格加 `screen` 指定輸出路徑、`screenCulture` 指定哪個語言，預設來源語言）：
   `clipped` 從真的畫出來的 glyph 判，不從寬度推論（XamlA11y 坑 86）。XamlAudit 的 1.8 要第二支產出端的理由是「只有一個產出端的格式會長成
-  那個產出端的形狀」—— 做這件事查出來的四件事就是 177～180
+  那個產出端的形狀」—— 做這件事查出來的四件事就是 177～180。
+  **容差也是靠這兩支加三個真 App 校準的**（`docs/校準紀錄.md`，坑 183）
 - `ThemeChrome` —— 量控制項函式庫的佈景：`themechrome mahapps|md2|md3|handycontrol|wpfui out.json`，再用 `node prototype/ThemeChrome/combine.js <輸出目錄> data/theme-chrome.json`
   合成（之後複製到 `src/XamlFit.Core/`）。套件版本寫在它的 csproj；換版本要重量。LayoutOracle `-- --theme mahapps|md2|md3|handycontrol|wpfui`（可加 `--check`）拿真的視窗驗（Windows only）
 - `TitleBar` —— Windows 11 標題列的實量（PowerShell，不是專案）：`titlebar.ps1` 量每種 WindowStyle／ResizeMode 的標題損失與標題字型，`titletext.ps1` 比畫出來的字跟 Segoe UI 的線性寬度；`results-*.txt` 是 2026-11-19 四種縮放的結果。要加 Windows 10 或 200% 就照樣跑（Windows only）
