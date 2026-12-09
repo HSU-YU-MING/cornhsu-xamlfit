@@ -12,6 +12,18 @@ internal sealed class CommonOptions
     public string? JsonPath { get; set; }
     public string? SitesPath { get; set; }
     public string? MetricsPath { get; set; }
+
+    /// <summary>畫面資料檔，可重複。<c>screen</c> 命令專用。</summary>
+    public List<string> ScreenPaths { get; } = [];
+
+    /// <summary>獨立供應的期望指紋。對不上就是不可信（exit 3）。</summary>
+    public string? ExpectFingerprintPath { get; set; }
+
+    /// <summary>版控裡的情境清單 —— 政策的唯一來源（見 ScenarioPolicy）。</summary>
+    public string? ExpectationsPath { get; set; }
+
+    /// <summary>重算與匯出端對帳的容差（DIP）。</summary>
+    public double TolerancePx { get; set; } = XamlFit.Core.Measured.TextFitAudit.DefaultTolerancePx;
     public string DefaultFont { get; set; } = "Segoe UI";
     public double DefaultSize { get; set; } = 12;
     /// <summary>⚠ budget 是匯出不是閘門，預設 0（只報告）；check 是閘門，預設 60。
@@ -126,6 +138,12 @@ internal sealed class CommonOptions
                 case "--csv": o.CsvPath = Next(a); break;
                 case "--json": o.JsonPath = Next(a); break;
                 case "--sites": o.SitesPath = Next(a); break;
+                case "--screen": if (Next(a) is { } sc) o.ScreenPaths.Add(sc); break;
+                case "--expect-fingerprint": o.ExpectFingerprintPath = Next(a); break;
+                case "--expectations": o.ExpectationsPath = Next(a); break;
+                case "--tolerance":
+                    if (!TryNumber(Next(a), 0, 100, out var tol)) { if (err is null) err = "--tolerance needs a number of DIP between 0 and 100"; break; }
+                    o.TolerancePx = tol; break;
                 case "--metrics": o.MetricsPath = Next(a); break;
                 case "--default-font": o.DefaultFont = Next(a) ?? o.DefaultFont; o._defaultFontPinned = true; break;
                 case "--resx": if (Next(a) is { } rd) o.ResxDirs.Add(rd); break;

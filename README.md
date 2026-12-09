@@ -700,6 +700,111 @@ translation is normal for half of a release cycle, and a gate that is always red
 There is no `--json` or `--md` yet, and the GitHub Action does not run this command — the console
 output and the exit code are the whole interface for now.
 
+## `screen` — text in a run that already happened
+
+```bash
+xamlfit screen --screen recordings/preferences.de.json \
+               --expectations screens/expectations.json \
+               --expect-fingerprint build/fingerprint.json
+```
+
+This command does not run your app. Something else did — a UI test, an export hook — and wrote down
+what was on screen in the [shared screen format](schemas/screen.schema.json): the string, the font
+WPF actually resolved, how wide the text needed to be, how wide its box was, and whether anything
+was cut off. `xamlfit screen` reads that and judges it.
+
+That is not a change to the one rule. The line has always been **who runs the app**, not where the
+numbers come from: this tool still starts nothing, drives nothing, injects nothing. Reading a
+measurement someone else recorded is a second entrance, not a reversal — and it is how the things
+`check` honestly cannot see (a `MaxWidth` that only exists at run time, a string the code fills in)
+finally get measured.
+
+### It recomputes every width instead of believing the export
+
+The recording carries `requiredWidth`, a number the exporter calculated. This command ignores it as
+an answer and recomputes the width itself, from the string and the resolved font, with the same
+metrics `check` uses. The two numbers then have to agree within `--tolerance` (0.5 DIP by default).
+
+If they disagree, the run exits **3 — not trustworthy**. Not a finding: a finding would mean "your
+layout is wrong", and what actually happened is that the two measurements cannot both be right.
+Trusting the export instead would make this tool a subtraction machine, and an exporter that
+measures wrong would never be caught by anything.
+
+Where this tool cannot recompute at all — a font that is not in the metrics file, a script it does
+not measure — the direction is deliberately asymmetric:
+
+| the recording says | this tool can cross-check | result |
+|---|---|---|
+| text was cut off | either way | finding (or an allowed ellipsis, see below) |
+| text is wider than its box | either way | finding — overflow does not need clipping (WPF just lets it spill onto the neighbour) |
+| it fits | yes | pass |
+| it fits | no | `unverified-fit`, counted and **not** a pass |
+
+Reporting a break this tool could not verify costs one false alarm. Accepting a fit it could not
+verify costs a release where the German build is cut off. Those are not the same mistake.
+
+### Policy comes from the scenario list, never from the data
+
+`--expectations` is a version-controlled file that says which controls may be ellipsised:
+
+```json
+{ "scenario": "preferences", "requiredControls": ["save"],
+  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } } }
+```
+
+A control the list does not declare is `no-policy` — counted, not passed. "Nobody said" cannot get a
+default, because either default is wrong in one direction.
+
+The screen data has no say in this, and not because this command politely ignores it: the shared
+format declares `ellipsisAllowed` and `singleLine` as properties that **may not appear** in a
+recording, so an export that carries policy fails to load (exit 2). The gate cannot be opened by the
+thing being measured.
+
+Ellipses the list does allow are still counted and printed. "This may be ellipsised" is a policy, not
+an absence of a problem — the count is how you see how many places you signed off on losing text.
+
+### What it counts instead of judging
+
+| | |
+|---|---|
+| `no-text-section` | this exporter does not measure text here (shared format §1.9: an absent section means "not measured", never "measured and fine") |
+| `no-policy` | the scenario list does not declare this control |
+| `unverified-fit` | the exporter says it fits and this tool could not cross-check the width |
+| `clipped-elsewhere` | really cut off, but the control itself is wide enough — something outside it did the cutting, and the recording does not say what. Blaming this control would send someone to widen a button that is already wide enough |
+
+The last one is the only place this command knowingly lets a real clipping through the gate. Naming
+the wrong file is worse than naming none: it is counted, it is printed, and it is why the format's
+own roadmap wants a parent chain.
+
+### Exit codes
+
+| | |
+|---|---|
+| 0 | every declared control with a text measurement fits |
+| 1 | findings |
+| 2 | usage error, or screen data that could not be read or does not match the format |
+| 3 | **result not trustworthy** — the fingerprint does not match, the scenario list is for another scenario, the measurements disagree, or nothing was decided at all |
+
+`--fail-on` has no effect here, on purpose: every finding is an observed fact, so there is no warn
+level to move the gate to.
+
+### The fingerprint is not optional
+
+`--expect-fingerprint` is required. A recording says which commit, which exporter, and which version
+of each of the four tools produced it. If it does not match what you are checking, the run exits 3 —
+measuring last week's build and calling it clean is exactly the failure this whole tool exists to
+prevent.
+
+### What is still missing
+
+The tolerance, 0.5 DIP, **has not been calibrated against a real producer**, because no producer
+exists yet — this entrance is written against the shared format and its sample recordings. 0.5 is a
+conservative starting point: WPF's own layout rounding already moves text by 0.5–1.2 DIP. Measure it
+against real data before trusting the number.
+
+Height is not judged yet. A wrapped string is passed when nothing was cut; "it wrapped to four lines
+and the last one is below the panel" needs the available height, which this version does not use.
+
 ## Known limitations
 
 | | handling |

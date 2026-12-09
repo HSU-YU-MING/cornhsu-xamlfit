@@ -5,9 +5,12 @@
 #
 # 上游故意釘在 main 而不是某個 commit：釘住就永遠不會漂，也就永遠抓不到漂移。
 #
-# 這支工具還沒有讀畫面資料的入口，所以只比 schema。共用樣本（pass／violation／missing
-# 那三組）是給消費端跑判定用的，這裡還沒有東西可以拿它們跑，先不抄——抄了也只是放著漂。
-# 寫消費端的時候，把 XamlAudit samples/screens/ 的樣本一起抄進來並在下面加上 check。
+# schema 跟共用樣本都要比。樣本是格式自己的回歸資料：改了欄位、沒改樣本，上游自己就會發現；
+# 但樣本在上游改了而這裡沒跟著換時，這支工具的判定測試（MeasuredTextTests）會用舊樣本自我安慰。
+#
+# ⚠ expectations.json 也要比，而且它是這份副本裡最容易漂的一份：那張表寫的是四支工具對每個樣本
+#   應該判成什麼，所以它會因為**別支工具**的進度而改。它一改，這支工具就該重新確認自己的答案
+#   還對不對 —— 共用樣本的 theory 在測試裡刻意釘住上游寫的值，就是為了讓那個時刻紅一次。
 set -euo pipefail
 
 upstream=https://raw.githubusercontent.com/HSU-YU-MING/cornhsu-xaml-audit/main
@@ -32,6 +35,10 @@ check() {
 }
 
 check schemas/screen.schema.json schemas/screen.schema.json
+
+for sample in samples/shared-screens/*.json; do
+  check "$sample" "samples/screens/$(basename "$sample")"
+done
 
 if [ "$status" -ne 0 ]; then
   echo

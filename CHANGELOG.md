@@ -6,6 +6,56 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `xamlfit screen` judges text in screen data that some other run recorded — a UI test, an export
+  hook — written in the shared screen format. It does not run your app, and that is not a change to
+  the one rule: the line has always been **who runs the app**, not where the numbers come from. This
+  tool still starts nothing, drives nothing and injects nothing.
+
+  It recomputes every width itself instead of believing the export. The recording carries
+  `requiredWidth`, a number the exporter calculated; this command ignores it as an answer, recomputes
+  it from the string and the resolved font with the same metrics `check` uses, and requires the two
+  to agree within `--tolerance` (0.5 DIP by default). Disagreement exits 3 — not a finding, because a
+  finding would claim the layout is wrong when what actually happened is that the two measurements
+  cannot both be right. Believing the export would make this a subtraction machine, and an exporter
+  that measures wrong would never be caught by anything.
+
+  Where it cannot recompute at all (a font absent from the metrics file, a script it does not
+  measure) the direction is deliberately asymmetric: "cut off" and "wider than its box" are reported
+  either way, but "it fits" without a cross-check is `unverified-fit` — counted, never a pass. One
+  false alarm against a release that ships clipped German is not the same mistake.
+
+  | counted, never gated | what it means |
+  |---|---|
+  | `no-text-section` | this exporter does not measure text here (shared format §1.9: an absent section means "not measured", never "measured and fine") |
+  | `no-policy` | the scenario list does not declare this control |
+  | `unverified-fit` | the exporter says it fits and the width could not be cross-checked |
+  | `clipped-elsewhere` | really cut off, but the control itself is wide enough — something outside it did the cutting, and the recording does not say what |
+
+  Policy comes only from `--expectations`, a version-controlled scenario list. The screen data has no
+  say, and not because this command politely ignores it: the shared format declares `ellipsisAllowed`
+  and `singleLine` as properties that may not appear in a recording, so an export carrying policy
+  fails to load (exit 2). The gate cannot be opened by the thing being measured. Ellipses the list
+  does allow are still counted and printed — "this may be ellipsised" is a policy, not an absence of
+  a problem.
+
+  `--expect-fingerprint` is required: a fingerprint mismatch, a scenario list for another scenario,
+  disagreeing measurements, or nothing decided at all all exit 3. `--fail-on` has no effect here, on
+  purpose — every finding is an observed fact, so there is no warn level to move the gate to.
+
+  **Nothing produces this data yet.** This entrance is written against the shared format and its
+  sample recordings, so two things are not yet earned: the 0.5 DIP tolerance has not been calibrated
+  against a real producer (0.5 is conservative — WPF's own layout rounding already moves text by
+  0.5–1.2 DIP), and height is not judged (a wrapped string passes when nothing was cut; "it wrapped
+  to four lines and the last one is below the panel" needs the available height).
+
+  Three of the shared samples disagree with the upstream expectations table, and not because this
+  tool judges them wrong: `pass.json`, `operation-complete.json` and `operation-interrupted.json`
+  are marked `text-fits: pass`, and this tool answers "not trustworthy". The samples are synthetic,
+  so their `requiredWidth` is an invented number that no metrics file can reproduce — and this is the
+  only one of the four consumers that recomputes. Either the samples need a companion synthetic
+  metrics file, or those three cells should read `missing-measurement`. Until upstream decides, the
+  test suite pins the actual behaviour *and* pins the upstream table, so the gap cannot sit there
+  quietly.
 
 - `xamlfit resources <dir>` audits string tables on their own: no XAML, no font metrics, only `.resx`.
   It is for the part of a project whose strings are translated but whose screens `check` cannot
@@ -38,13 +88,24 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 - `scripts/verify-shared-format.sh`, in CI: the vendored copy of XamlAudit's shared screen format
   (`schemas/screen.schema.json` and the samples beside it) must stay byte-identical to the upstream
-  originals. The vendored copy now also carries the format's colour measurement section. **Nothing
-  in this release reads screen data** — the reader is not written, and the format is not final until
-  a second, independently written producer exists (XamlAudit's `docs/screen-data-and-matrix.md`,
-  §1.8). Vendoring it now only means the drift is caught the day it happens instead of the day
-  someone writes the reader.
+  originals. The vendored copy now also carries the format's colour measurement section.
+  `xamlfit screen` (above) is the reader; the samples are what its tests run against. The format
+  itself is still **not final**: that needs a second, independently written producer cross-checked
+  against static findings (XamlAudit's `docs/screen-data-and-matrix.md`, §1.8), and no producer
+  exists yet at all.
 
 ### Changed
+
+- `scripts/verify-shared-format.sh` now also compares the eight vendored sample recordings, not just
+  the schema. `expectations.json` is the one most likely to drift, because it records what all four
+  tools should answer and therefore changes when *another* tool makes progress — and when it changes,
+  this tool has to re-confirm its own answers.
+
+- The ROADMAP's "explicitly not doing" list now says, in the two places it can be misread, that
+  reading recorded measurements is not running the app, and that `xamlfit screen` is **not** Avalonia
+  support even when the recording came from an Avalonia app: the widths were measured on the
+  exporter's platform, while this tool recomputes with WPF's font-fallback and Display-mode rules.
+  Avalonia `.axaml` is still reported as not checked.
 
 - Pushing a release tag now creates the GitHub Release as well, instead of leaving it to be filled
   in by hand afterwards.

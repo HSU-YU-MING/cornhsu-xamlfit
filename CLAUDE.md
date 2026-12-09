@@ -272,6 +272,7 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 | 173 | **ignore 註解不能只看最近的那一個** | XamlContrast、XamlKeys、XamlA11y 各有自己的 ignore，會疊在同一個元素上；最近的不是 xamlfit-ignore 就放棄 → 失效。跳過別的註解與 PI；內容（元素、被註解掉的元素〔註解以 `<` 開頭〕、非空白文字，CDATA 也算）就停，更遠處有自己的標記時不壓、算進 `InvalidIgnores` 警告 —— 把草稿註解掉不能讓 ignore 默默改壓正文。最靠近的 `xamlfit-ignore` 說了算，無效也不往更遠的找。註解要以 `xaml…-ignore` 開頭（「TODO 拿掉 xamlfit-ignore」不是）。四支工具同一條規則（2026-11-24 定） | 四支實跑 |
 | 174 | **`<Style.Setters>` 是另一種寫法，不是另一個東西** | 只讀 `<Style>` 的直接子元素 → 整個樣式等於什麼都沒設（漏報那一邊）。語料有 14 個檔案這樣寫（5 個是 WinUI），沒有一筆 finding 改變（抽樣看到的是背景、資料列的範本、或值等於沒設的 Width=Auto），所以靠 LayoutOracle「Style.Setters:」5 案證明。觸發器的 `<Trigger.Setters>` 不算基底值 | 修坑 172 時讀到 |
 | 175 | **repo 寫的屬性名不能直接當 XName** | TabStripPlacement 觸發器的 `Property="hc:Foo.Bar"` 帶冒號 → XmlException、整支工具當掉；`Border.Padding` 則設成沒人讀的屬性 → 內容區多算。一律先過 `PropertyName.Normalize`，不合法的名字就說量不到 | 修坑 172 時讀到 |
+| 176 | **插入文字時留下一個孤立的歸位字元，本機綠、CI 紅** | 把區塊接進 CRLF 檔案時，先把換行換成 CRLF、再去掉結尾的換行字元，結尾就剩一個歸位字元。那條 expect_output 的字樣後面因此多一個看不見的字元，grep 永遠對不上 —— 那一條斷言等於沒在檢查。**Windows 的 Git Bash 會把行尾那個孤立的歸位字元吃掉、Linux 的 bash 不會**（實測在一個引號參數後面加一個歸位字元，Git Bash 印出來的參數是乾淨的），所以 verify-cli.sh 本機全綠、CI 的 build 紅 —— 這次是本機那一邊在說謊。去掉結尾要連歸位字元一起，插完掃一次「歸位字元後面沒有換行」（正規式 \`\r(?!\n)\`；這一輪四個檔案都有）。⚠ 寫這一條本身也踩到：JS 字串裡的轉義會變成真的控制字元，而 git add 過的壞內容 checkout -- 還原不掉（要 checkout HEAD --） | PR #35 的 CI |
 
 ### 環境層級的坑
 

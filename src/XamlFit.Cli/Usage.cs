@@ -15,6 +15,7 @@ internal static class Usage
               xamlfit budget <root> [options]     Export per-string pixel budgets (before translation)
               xamlfit check  <root> [options]     Measure real translations, gate CI (after translation)
               xamlfit resources <root> [options]  Check .resx translations without XAML or font metrics
+              xamlfit screen [options]            Judge text in screen data an app export recorded
                                                   `--` ends the options: the next argument is <root> even if it starts with -
 
             FONTS EXPORT
@@ -88,6 +89,25 @@ internal static class Usage
 
               Files pair by directory and base name, with neutral, en-US or en as the source.
               Invalid .resx input exits 2; missing inputs or unpaired families can exit 3.
+            SCREEN
+              --screen <path>      One screen recording (shared screen format). Repeatable; required.
+              --expectations <f>   The scenario list: which controls may be ellipsised. Required.
+              --expect-fingerprint <f>
+                                   The fingerprint the recordings must carry. Required.
+              --tolerance <px>     How far this tool's own recomputed width may differ from the
+                                   exporter's before the result is called untrustworthy (default 0.5).
+              --metrics <path>     Font metrics, to recompute widths (default: xamlfit.fonts.json.gz).
+
+              This does NOT run your app. It reads what some other run recorded, and recomputes every
+              width itself: believing the exporter's numbers would make this tool a subtraction machine,
+              and an exporter that measures wrong would never be caught. Numbers that disagree beyond
+              the tolerance exit 3 instead of being reported as findings.
+
+              Policy comes only from --expectations, never from the screen data: the shared format
+              forbids ellipsisAllowed and singleLine in a recording, so data cannot open the gate.
+              A fingerprint mismatch, nothing decided, or disagreeing measurements all exit 3 —
+              untrustworthy, which is not the same as clean. --fail-on does not apply here: every
+              finding is an observed fact, so there is no warn level to move.
 
             WHAT THE TOOL CANNOT SEE, AND HOW TO TELL IT (xamlfit.config.json)
               "chrome":   { "Card": 16 }        horizontal padding of a control it does not know
