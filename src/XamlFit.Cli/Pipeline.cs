@@ -67,21 +67,23 @@ internal static class Pipeline
     /// 「工具沒看到什麼」的清單。每一條都是結果的一部分 —— 少講一條，
     /// 使用者就會把「沒分析」讀成「沒問題」。走 stderr，不混進可以被解析的 stdout。
     /// </summary>
-    public static void PrintBlindSpots(ScanResult scan, BudgetSummary s)
+    public static void PrintBlindSpots(ScanResult scan, BudgetSummary s, Lang? lang = null)
     {
+        // 預設英文：既有的呼叫端一個字都不必改。
+        var L = lang ?? Lang.En;
         // ⚠ 解析失敗的檔案一定要講。一個壞掉的 XAML 靜默消失 = 謊報健康
         //   （示範專案的註解裡放了連續兩個減號，整份解析失敗，而 check 模式一聲不吭）。
         if (scan.ParseErrors > 0)
         {
-            Console.Error.WriteLine($"  !! {scan.ParseErrors} file(s) failed to parse and were not analysed:");
+            Console.Error.WriteLine(L.Note($"  !! {scan.ParseErrors} file(s) failed to parse and were not analysed:"));
             foreach (var f in scan.ParseErrorFiles.Take(5)) Console.Error.WriteLine($"       {CheckDiagnostics.ConsoleSafe(f)}");
-            if (scan.ParseErrorFiles.Count > 5) Console.Error.WriteLine($"       … and {scan.ParseErrorFiles.Count - 5} more");
+            if (scan.ParseErrorFiles.Count > 5) Console.Error.WriteLine(L.Note($"       … and {scan.ParseErrorFiles.Count - 5} more"));
         }
 
         if (scan.LayoutRoundingFiles.Count > 0)
             Console.WriteLine(
-                $"  layout rounding  {scan.LayoutRoundingFiles.Count} file(s) set UseLayoutRounding: WPF rounds every size to whole " +
-                "device pixels, and text sized to its content can lose about one pixel at its right edge. XamlFit measures without rounding.");
+                L.Note($"  layout rounding  {scan.LayoutRoundingFiles.Count} file(s) set UseLayoutRounding: WPF rounds every size to whole " +
+                "device pixels, and text sized to its content can lose about one pixel at its right edge. XamlFit measures without rounding."));
 
         if (scan.ForeignFiles.Count > 0)
         {
@@ -90,57 +92,58 @@ internal static class Pipeline
                 .OrderByDescending(g => g.Count())
                 .Select(g => $"{g.Key}: {g.Count()}"));
             Console.Error.WriteLine(
-                $"  !! {scan.ForeignFiles.Count} file(s) are not WPF XAML ({byDialect}) and were NOT analysed. " +
-                "XamlFit's chrome table, default font and layout rules are WPF's.");
+                L.Note($"  !! {scan.ForeignFiles.Count} file(s) are not WPF XAML ({byDialect}) and were NOT analysed. " +
+                "XamlFit's chrome table, default font and layout rules are WPF's."));
         }
 
         foreach (var theme in scan.ExternalThemes.Where(t => t.Profile is not null).DistinctBy(t => (t.Profile, t.Scope)))
         {
             Console.Error.WriteLine(
-                $"  external theme '{CheckDiagnostics.ConsoleSafe(theme.Theme)}' (merged in {CheckDiagnostics.ConsoleSafe(theme.DeclaredIn)}): " +
-                $"using the chrome, fonts and casing measured for {theme.Profile}.");
+                L.Note($"  external theme '{CheckDiagnostics.ConsoleSafe(theme.Theme)}' (merged in {CheckDiagnostics.ConsoleSafe(theme.DeclaredIn)}): " +
+                $"using the chrome, fonts and casing measured for {theme.Profile}."));
         }
         var unmeasured = scan.ExternalThemes.Where(t => t.Profile is null).DistinctBy(t => (t.Theme, t.Scope)).ToList();
         foreach (var theme in unmeasured)
         {
-            var scope = theme.Scope.Length == 0 ? "every scanned file"
+            var scope = theme.Scope.Length == 0 ? L.Note("every scanned file")
                 : theme.Scope.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase) ? theme.Scope
-                : $"files under {theme.Scope}";
+                : L.Note($"files under {theme.Scope}");
             var note = theme.ProfileNote is { } n && n != "not measured" ? $" ({CheckDiagnostics.ConsoleSafe(n)})" : "";
             Console.Error.WriteLine(
-                $"  !! external theme '{CheckDiagnostics.ConsoleSafe(theme.Theme)}' (merged in {CheckDiagnostics.ConsoleSafe(theme.DeclaredIn)}) restyles standard controls in {scope}{note}.");
+                L.Note($"  !! external theme '{CheckDiagnostics.ConsoleSafe(theme.Theme)}' (merged in {CheckDiagnostics.ConsoleSafe(theme.DeclaredIn)}) restyles standard controls in {scope}{note}."));
         }
         if (unmeasured.Count > 0)
             Console.Error.WriteLine(
-                "     Their chrome is defined outside this project, so text inside them is reported as blocked.\n" +
+                L.Note("     Their chrome is defined outside this project, so text inside them is reported as blocked.\n" +
                 "     Declare the real chrome under \"chrome\" in xamlfit.config.json, or pass --assume-default-theme\n" +
-                "     if the theme does not change control padding.");
+                "     if the theme does not change control padding."));
 
         if (s.MissingFonts.Count > 0)
             Console.Error.WriteLine(
-                $"  !! no font metrics for: {string.Join(", ", s.MissingFonts.Select(CheckDiagnostics.ConsoleSafe))}  " +
-                "(run 'xamlfit fonts export --family \"<name>\"', or list the family under \"absentFonts\" if target machines do not have it)");
+                L.Note($"  !! no font metrics for: {string.Join(", ", s.MissingFonts.Select(CheckDiagnostics.ConsoleSafe))}  " +
+                "(run 'xamlfit fonts export --family \"<name>\"', or list the family under \"absentFonts\" if target machines do not have it)"));
 
         if (s.InvalidIgnores > 0)
             Console.Error.WriteLine(
-                $"  !! {s.InvalidIgnores} xamlfit-ignore comment(s) have no reason, or a commented-out element or text after them, and were NOT applied");
+                L.Note($"  !! {s.InvalidIgnores} xamlfit-ignore comment(s) have no reason, or a commented-out element or text after them, and were NOT applied"));
     }
 
-    public static void PrintBlockedReasons(BudgetSummary s, int take = 10)
+    public static void PrintBlockedReasons(BudgetSummary s, int take = 10, Lang? lang = null)
     {
+        var L = lang ?? Lang.En;
         if (s.BlockedReasons.Count == 0) return;
 
         Console.WriteLine();
-        Console.WriteLine("why sites are blocked:");
+        Console.WriteLine(L.Note("why sites are blocked:"));
         foreach (var (reason, n) in s.BlockedReasons.Take(take))
             Console.WriteLine($"  {n,6}  {CheckDiagnostics.ConsoleSafe(reason)}");
         if (s.BlockedReasons.Count > take)
-            Console.WriteLine($"  {s.BlockedReasons.Skip(take).Sum(r => r.Count),6}  (other reasons — see --json)");
+            Console.WriteLine($"  {s.BlockedReasons.Skip(take).Sum(r => r.Count),6}" + L.Note("  (other reasons — see --json)"));
 
         if (s.UndeclaredChrome.Count > 0)
         {
             Console.WriteLine();
-            Console.WriteLine("controls whose chrome is not known (declare under \"chrome\" in xamlfit.config.json to unblock):");
+            Console.WriteLine(L.Note("controls whose chrome is not known (declare under \"chrome\" in xamlfit.config.json to unblock):"));
             foreach (var (element, n) in s.UndeclaredChrome.Take(8))
                 Console.WriteLine($"  {n,6}  {CheckDiagnostics.ConsoleSafe(element)}");
         }

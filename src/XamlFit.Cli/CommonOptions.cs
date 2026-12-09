@@ -1,6 +1,7 @@
 using System.Globalization;
 using XamlFit.Core.Analysis;
 using XamlFit.Core.Fonts;
+using XamlFit.Core.Report;
 
 namespace XamlFit.Cli;
 
@@ -75,6 +76,9 @@ internal sealed class CommonOptions
     /// <summary>只檢查來源語言自己（寫死的文字、中性語言的資源值），不需要任何譯文。</summary>
     public bool SourceOnly { get; set; }
     public string FailOn { get; set; } = "fail";
+
+    /// <summary>報告的語言（主控台與 Markdown）。JSON／SARIF／MSBuild／CSV 不跟著變，見 <see cref="Lang"/>。</summary>
+    public Lang Lang { get; set; } = Lang.En;
     public string? BaselinePath { get; set; }
     public string? WriteBaselinePath { get; set; }
     public string? ConfigPath { get; set; }
@@ -165,6 +169,12 @@ internal sealed class CommonOptions
                     { err = "--popup-max-width takes a width in DIP between 1 and 4000"; error = err; return o; }
                     o.PopupMaxWidth = popupMax; break;
                 case "--source-culture": o.SourceCulture = Next(a); break;
+
+                case "--lang":
+                    // 認不得就 exit 2，不要默默退回英文 —— 那會讓使用者以為翻譯沒做。
+                    if (Lang.ById(Next(a)) is not { } picked)
+                    { err = $"--lang must be one of: {Lang.Ids}"; error = err; return o; }
+                    o.Lang = picked; break;
 
                 case "--fail-on":
                     var fo = Next(a);
@@ -334,7 +344,8 @@ internal sealed class CommonOptions
         try
         {
             var mf = MetricsFile.Load(path);
-            Console.Error.WriteLine($"metrics: {path} ({mf.Fonts.Count} faces, generated {mf.GeneratedOn})");
+            // `config:`／`metrics:` 這兩個標籤刻意不翻（它們就是旗標名），括號裡的散文翻。
+            Console.Error.WriteLine($"metrics: {path}" + o.Lang.Note($" ({mf.Fonts.Count} faces, generated {mf.GeneratedOn})"));
             return new FontResolver(mf.ToMetrics(), o.AbsentFonts, mf.InstalledFamilies);
         }
         catch (Exception ex)

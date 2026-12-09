@@ -18,7 +18,7 @@ internal static class ScreenCommand
     {
         var opts = CommonOptions.Parse(args, out var error);
         error ??= opts.UnsupportedFlag("screen", "--screen", "--expect-fingerprint", "--expectations",
-            "--tolerance", "--metrics", "--fail-on");
+            "--tolerance", "--metrics", "--fail-on", "--lang");
         if (error is not null) { Console.Error.WriteLine(error); return 2; }
 
         if (opts.Root is not null)
@@ -63,16 +63,16 @@ internal static class ScreenCommand
         var mismatched = screens.FirstOrDefault(s => !s.Fingerprint.Matches(expected));
         if (mismatched is not null)
         {
-            Console.Error.WriteLine("result not trustworthy: the screen data does not match the expected fingerprint " +
-                $"({mismatched.Path})");
+            Console.Error.WriteLine(opts.Lang.Note("result not trustworthy: the screen data does not match the expected fingerprint " +
+                $"({mismatched.Path})"));
             return 3;
         }
 
         var scenarios = screens.Where(s => s.Combination.Scenario != policy.Scenario).ToList();
         if (scenarios.Count > 0)
         {
-            Console.Error.WriteLine("result not trustworthy: the scenario list is for " +
-                $"'{policy.Scenario}' but the screen data is for '{scenarios[0].Combination.Scenario}'");
+            Console.Error.WriteLine(opts.Lang.Note("result not trustworthy: the scenario list is for " +
+                $"'{policy.Scenario}' but the screen data is for '{scenarios[0].Combination.Scenario}'"));
             return 3;
         }
 
@@ -81,17 +81,18 @@ internal static class ScreenCommand
 
         var result = TextFitAudit.Run(screens, policy, fonts, opts.TolerancePx);
         Print(result, opts);
-        return Decide(result);
+        return Decide(result, opts.Lang);
     }
 
     private static void Print(MeasuredFitResult result, CommonOptions opts)
     {
-        Console.WriteLine($"xamlfit screen — {result.Themes.Count} theme(s) recorded ({string.Join(", ", result.Themes)})");
-        Console.WriteLine($"measured text: {result.Decided} decided, {result.Gaps.Count} not measured");
+        var L = opts.Lang;
+        Console.WriteLine(L.Note($"xamlfit screen — {result.Themes.Count} theme(s) recorded ({string.Join(", ", result.Themes)})"));
+        Console.WriteLine(L.Note($"measured text: {result.Decided} decided, {result.Gaps.Count} not measured"));
 
         foreach (var v in result.Violations)
         {
-            var overflow = v.OverflowPx is { } px ? $"  needs {v.NeedsPx:F2} has {v.ActualWidth:F2} (over by {px:F2})" : "  multi-line";
+            var overflow = v.OverflowPx is { } px ? L.Note($"  needs {v.NeedsPx:F2} has {v.ActualWidth:F2} (over by {px:F2})") : L.Note("  multi-line");
             Console.WriteLine($"  !! FAIL {TextFitAudit.KindSlug(v.Kind)}  [{v.Screen}] {v.ControlId}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
             Console.WriteLine($"     {overflow}");
         }
@@ -99,43 +100,43 @@ internal static class ScreenCommand
         foreach (var d in result.Disagreements)
         {
             Console.WriteLine($"  ?? measurement-disagrees  [{d.Screen}] {d.ControlId}  {CheckDiagnostics.ConsoleSafe(d.Text)}");
-            Console.WriteLine($"     exporter says {d.ExporterWidth}, this tool measures {d.RecomputedWidth} " +
-                $"(differs by {d.DifferencePx}, tolerance {d.TolerancePx})");
+            Console.WriteLine(L.Note($"     exporter says {d.ExporterWidth}, this tool measures {d.RecomputedWidth} " +
+                $"(differs by {d.DifferencePx}, tolerance {d.TolerancePx})"));
         }
 
         if (result.AcceptedEllipsis.Count > 0)
-            Console.WriteLine($"  clipped but allowed by the scenario list: {result.AcceptedEllipsis.Count}");
+            Console.WriteLine(L.Note($"  clipped but allowed by the scenario list: {result.AcceptedEllipsis.Count}"));
 
         if (result.Gaps.Count > 0)
         {
-            Console.WriteLine("  not measured:");
+            Console.WriteLine(L.Note("  not measured:"));
             foreach (var reason in Enum.GetValues<FitGapReason>())
                 if (result.CountOf(reason) is var count and > 0)
                     Console.WriteLine($"    {TextFitAudit.ReasonSlug(reason),-20} {count}");
         }
 
-        Console.WriteLine($"decided: {result.CoveragePercent}% of the recorded text slots " +
-            $"({result.Decided} of {result.Decided + result.Gaps.Count})");
+        Console.WriteLine(L.Note($"decided: {result.CoveragePercent}% of the recorded text slots " +
+            $"({result.Decided} of {result.Decided + result.Gaps.Count})"));
 
         // ⚠ --fail-on 在這個入口沒有作用，而且是刻意的：這裡只有兩種違規，兩種都是**觀測到的事實**
         //   （真的被切掉、真的比框寬），沒有 warn 這一級可以降。假裝有一個會讓使用者以為調得動。
         if (opts.FailOn == "warn")
-            Console.WriteLine("note: --fail-on has no effect here — every finding of this entry is an observed fact");
+            Console.WriteLine(L.Note("note: --fail-on has no effect here — every finding of this entry is an observed fact"));
     }
 
-    private static int Decide(MeasuredFitResult result)
+    private static int Decide(MeasuredFitResult result, Lang L)
     {
         // 順序照 CheckCommand.DecideExit：不可信排在有沒有 finding 前面。
         if (result.Disagreements.Count > 0)
         {
-            Console.Error.WriteLine($"result not trustworthy: {result.Disagreements.Count} control(s) where this tool's own " +
-                "measurement disagrees with the exporter's");
+            Console.Error.WriteLine(L.Note($"result not trustworthy: {result.Disagreements.Count} control(s) where this tool's own " +
+                "measurement disagrees with the exporter's"));
             return 3;
         }
         if (result.Decided == 0)
         {
-            Console.Error.WriteLine("result not trustworthy: nothing was decided — no control carried a text measurement " +
-                "that the scenario list declares a policy for");
+            Console.Error.WriteLine(L.Note("result not trustworthy: nothing was decided — no control carried a text measurement " +
+                "that the scenario list declares a policy for"));
             return 3;
         }
         return result.Violations.Count > 0 ? 1 : 0;

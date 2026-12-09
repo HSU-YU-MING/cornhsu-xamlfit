@@ -60,6 +60,9 @@ internal static class Usage
               --popup-max-width <n>
                                    The widest a popup (ContextMenu, ToolTip, Popup, submenu) may
                                    grow, in DIP. Popups are not checked without it.
+              --lang <id>          Language of the console output and the Markdown report:
+                                   en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
+                                   outputs stay English: programs read those.
 
             CHECK
               All BUDGET options, plus:
@@ -86,6 +89,9 @@ internal static class Usage
                                    Default: config's "cultures", or existing translations per family.
               --config <path>      Config file (default: xamlfit.config.json in <root>).
               --fail-on <level>    'fail' (default) or 'warn' to also gate missing files or keys.
+              --lang <id>          Language of the console output and the Markdown report:
+                                   en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
+                                   outputs stay English: programs read those.
 
               Files pair by directory and base name, with neutral, en-US or en as the source.
               Invalid .resx input exits 2; missing inputs or unpaired families can exit 3.
@@ -97,6 +103,9 @@ internal static class Usage
               --tolerance <px>     How far this tool's own recomputed width may differ from the
                                    exporter's before the result is called untrustworthy (default 0.5).
               --metrics <path>     Font metrics, to recompute widths (default: xamlfit.fonts.json.gz).
+              --lang <id>          Language of the console output and the Markdown report:
+                                   en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
+                                   outputs stay English: programs read those.
 
               This does NOT run your app. It reads what some other run recorded, and recomputes every
               width itself: believing the exporter's numbers would make this tool a subtraction machine,

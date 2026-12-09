@@ -878,6 +878,25 @@ on stdout, so a build that runs the tool via `Exec` surfaces them in the Visual 
 List: `XF0001` for gated findings, `XF0002` for warnings, `XF0003` when the result is not
 trustworthy.
 
+### Traditional Chinese output
+
+`--lang zh-Hant` prints the console output and the Markdown report in Traditional Chinese
+(`--lang en` is the default). It works on `check`, `budget`, `resources` and `screen`.
+
+```bash
+xamlfit check ./src --resx ./Resources --lang zh-Hant
+```
+
+**The JSON, SARIF, MSBuild and CSV outputs stay English, and so do `--help` and usage errors.**
+Those are read by programs: a consumer should not have to know which language the person who
+ran the tool picked. A verdict slug (`overflow`, `placeholder-mismatch`) is an identifier, so it
+is not translated either, in any output. A language this version does not have is a usage error
+(exit 2), never a silent fall back to English — otherwise a typo in the tag looks like a tool
+that was never translated.
+
+`fonts export` is not translated: what it prints is the font-licensing notice for the metrics
+file, and a mistranslated licence notice is worse than an English one.
+
 ### GitHub Action
 
 ```yaml

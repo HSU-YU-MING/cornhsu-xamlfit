@@ -35,25 +35,26 @@ internal static class BudgetCommand
         var s = result.Summary;
 
         // ===== console =====
-        Console.WriteLine($"xamlfit budget — {s.Files} XAML file(s), {s.LocalizableSites} localizable text site(s)");
-        Console.WriteLine($"  strings            {s.Strings}");
-        Console.WriteLine($"    measured         {s.MeasuredStrings}  (a pixel budget was computed)");
-        Console.WriteLine($"    wraps            {s.WrappingStrings}  (text wraps freely: no horizontal limit)");
-        Console.WriteLine($"    no-declared-limit {s.NoDeclaredLimitStrings}  (no width bound found — NOT a guarantee it cannot clip)");
-        Console.WriteLine($"    not-analysed     {s.NotAnalysedStrings}  (a bound exists but could not be resolved)");
-        Console.WriteLine($"  sites              {s.LocalizableSites} localizable, {s.SymbolOnlySites} symbol-only (skipped)");
-        Console.WriteLine($"    measured         {s.MeasuredSites}");
-        Console.WriteLine($"    blocked          {s.BlockedSites}  (a bound exists but could not be resolved)");
-        Console.WriteLine($"    no width bound   {s.NoDeclaredLimitSites}");
-        Console.WriteLine($"    in a template    {s.InTemplateSites}  (width is decided where the template is used)");
+        var L = opts.Lang;
+        Console.WriteLine(L.Note($"xamlfit budget — {s.Files} XAML file(s), {s.LocalizableSites} localizable text site(s)"));
+        Console.WriteLine(L.Note($"  strings            {s.Strings}"));
+        Console.WriteLine(L.Note($"    measured         {s.MeasuredStrings}  (a pixel budget was computed)"));
+        Console.WriteLine(L.Note($"    wraps            {s.WrappingStrings}  (text wraps freely: no horizontal limit)"));
+        Console.WriteLine(L.Note($"    no-declared-limit {s.NoDeclaredLimitStrings}  (no width bound found — NOT a guarantee it cannot clip)"));
+        Console.WriteLine(L.Note($"    not-analysed     {s.NotAnalysedStrings}  (a bound exists but could not be resolved)"));
+        Console.WriteLine(L.Note($"  sites              {s.LocalizableSites} localizable, {s.SymbolOnlySites} symbol-only (skipped)"));
+        Console.WriteLine(L.Note($"    measured         {s.MeasuredSites}"));
+        Console.WriteLine(L.Note($"    blocked          {s.BlockedSites}  (a bound exists but could not be resolved)"));
+        Console.WriteLine(L.Note($"    no width bound   {s.NoDeclaredLimitSites}"));
+        Console.WriteLine(L.Note($"    in a template    {s.InTemplateSites}  (width is decided where the template is used)"));
         if (s.DrawnByWindowsSites > 0)
-            Console.WriteLine($"    drawn by Windows {s.DrawnByWindowsSites}  (window titles: the title bar is not modeled)");
-        Console.WriteLine($"  resolution         {s.Resolution:F1}%  (measured ÷ (measured + blocked))");
-        Console.WriteLine($"  coverage           {s.Coverage:F1}%  (of all localizable sites, informational)");
-        if (s.Suppressed > 0) Console.WriteLine($"  suppressed         {s.Suppressed}");
+            Console.WriteLine(L.Note($"    drawn by Windows {s.DrawnByWindowsSites}  (window titles: the title bar is not modeled)"));
+        Console.WriteLine(L.Note($"  resolution         {s.Resolution:F1}%  (measured ÷ (measured + blocked))"));
+        Console.WriteLine(L.Note($"  coverage           {s.Coverage:F1}%  (of all localizable sites, informational)"));
+        if (s.Suppressed > 0) Console.WriteLine(L.Note($"  suppressed         {s.Suppressed}"));
 
-        Pipeline.PrintBlindSpots(scan, s);
-        Pipeline.PrintBlockedReasons(s);
+        Pipeline.PrintBlindSpots(scan, s, L);
+        Pipeline.PrintBlockedReasons(s, lang: L);
 
         // 最擠的幾個 —— 英文就只剩幾 px 的位置是還沒翻譯就在倒數的地雷
         var tight = result.Budgets
@@ -65,11 +66,11 @@ internal static class BudgetCommand
         if (tight.Count > 0)
         {
             Console.WriteLine();
-            Console.WriteLine("tightest slots (headroom before translation):");
+            Console.WriteLine(L.Note("tightest slots (headroom before translation):"));
             foreach (var b in tight)
                 Console.WriteLine($"  {b.HeadroomPx,7:F1} px   {Pipeline.Column(b.Text, 28)}  {b.BindingSite}" +
-                                  (b.HeadroomPx < 0 ? "   ← does not fit even now, before translation"
-                                   : b.FitsWhenExpanded == false ? "   ← will not fit when translated" : ""));
+                                  (b.HeadroomPx < 0 ? L.Note("   ← does not fit even now, before translation")
+                                   : b.FitsWhenExpanded == false ? L.Note("   ← will not fit when translated") : ""));
         }
 
         if (opts.CsvPath is not null)
@@ -94,7 +95,7 @@ internal static class BudgetCommand
         // exit 3：工具不准在只看到一小部分的情況下讓 CI 綠燈。
         if (s.LocalizableSites == 0)
         {
-            Console.Error.WriteLine("\nno localizable text sites found — result is not trustworthy");
+            Console.Error.WriteLine("\n" + opts.Lang.Note("no localizable text sites found — result is not trustworthy"));
             return 3;
         }
 
@@ -104,7 +105,7 @@ internal static class BudgetCommand
         if (s.Resolution < opts.MinCoverage)
         {
             Console.Error.WriteLine(
-                $"\nresolution {s.Resolution:F1}% is below --min-coverage {opts.MinCoverage:F0}% — result is not trustworthy");
+                "\n" + opts.Lang.Note($"resolution {s.Resolution:F1}% is below --min-coverage {opts.MinCoverage:F0}% — result is not trustworthy"));
             return 3;
         }
 

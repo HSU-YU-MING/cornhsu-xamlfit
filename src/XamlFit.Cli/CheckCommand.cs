@@ -182,49 +182,51 @@ internal static class CheckCommand
 
         // ===== console =====
         var s = result.Summary;
-        Console.WriteLine($"xamlfit check — {s.Budget.Files} XAML file(s), {s.Budget.MeasuredSites} measurable text site(s)");
-        Console.WriteLine(opts.Pseudo
+        var L = opts.Lang;   // 預設英文；JSON／SARIF／MSBuild 不經過它
+        Console.WriteLine(L.Note($"xamlfit check — {s.Budget.Files} XAML file(s), {s.Budget.MeasuredSites} measurable text site(s)"));
+        Console.WriteLine(L.Note(opts.Pseudo
             ? "  mode             pseudo (simulated expansion — reports risk, never fails the build)"
-            : $"  cultures         {(s.Cultures.Count > 0 ? string.Join(", ", s.Cultures) : "(none — only the source language was checked)")}");
-        Console.WriteLine($"  default font     {opts.DefaultFont} {opts.DefaultSize:G}  (used where XAML sets no FontFamily; WPF takes it from the Windows display language)");
-        Console.WriteLine($"  measurements     {s.Measurements}" +
-                          (opts.Pseudo ? "" : $"  ({s.TranslatedMeasurements} translated, {s.Measurements - s.TranslatedMeasurements} source-language)"));
+            : $"  cultures         {(s.Cultures.Count > 0 ? string.Join(", ", s.Cultures) : L.Note("(none — only the source language was checked)"))}"));
+        Console.WriteLine(L.Note($"  default font     {opts.DefaultFont} {opts.DefaultSize:G}  (used where XAML sets no FontFamily; WPF takes it from the Windows display language)"));
+        Console.WriteLine(L.Note($"  measurements     {s.Measurements}" +
+                          (opts.Pseudo ? "" : $"  ({s.TranslatedMeasurements} translated, {s.Measurements - s.TranslatedMeasurements} source-language)")));
 
         if (s.Unreliable > 0)
         {
             Console.Error.WriteLine(
-                $"  !! {s.Unreliable} measurement(s) were NOT judged because the width cannot be trusted:");
+                L.Note($"  !! {s.Unreliable} measurement(s) were NOT judged because the width cannot be trusted:"));
             foreach (var (culture, reason, count) in s.UnreliableReasons.Take(6))
                 Console.Error.WriteLine($"       {count,5}  [{culture}] {reason}");
             if (s.UncoveredCodepoints.Count > 0)
                 Console.Error.WriteLine(
-                    "       characters with no metrics: " +
+                    L.Note("       characters with no metrics: ") +
                     string.Join(", ", s.UncoveredCodepoints.Take(10).Select(u => $"U+{u.Codepoint:X4} ×{u.Count}")) +
                     (s.UncoveredCodepoints.Count > 10 ? ", …" : "") +
-                    "  (export a font that has them, e.g. Segoe UI Emoji or Segoe UI Symbol)");
+                    L.Note("  (export a font that has them, e.g. Segoe UI Emoji or Segoe UI Symbol)"));
         }
         if (s.Placeholders > 0)
-            Console.WriteLine($"  not judged       {s.Placeholders}  (format placeholders like {{0}}: the displayed length depends on run-time values)");
+            Console.WriteLine(L.Note($"  not judged       {s.Placeholders}  (format placeholders like {{0}}: the displayed length depends on run-time values)"));
         if (s.NoSourceText > 0)
             Console.Error.WriteLine(
-                $"  !! {s.NoSourceText} resource string(s) have no source text to expand " +
-                "(pass --resx pointing at the neutral-culture .resx)");
-        if (s.MissingTranslations > 0) Console.WriteLine($"  missing strings  {s.MissingTranslations}  (key has no value in that culture)");
-        if (s.Suppressed > 0) Console.WriteLine($"  suppressed       {s.Suppressed}");
-        if (baselined > 0) Console.WriteLine($"  in baseline      {baselined}");
-        Console.WriteLine($"  resolution       {s.Budget.Resolution:F1}%  ({s.Budget.MeasuredSites} measured, {s.Budget.BlockedSites} blocked; " +
+                L.Note($"  !! {s.NoSourceText} resource string(s) have no source text to expand " +
+                "(pass --resx pointing at the neutral-culture .resx)"));
+        if (s.MissingTranslations > 0) Console.WriteLine(L.Note($"  missing strings  {s.MissingTranslations}  (key has no value in that culture)"));
+        if (s.Suppressed > 0) Console.WriteLine(L.Note($"  suppressed       {s.Suppressed}"));
+        if (baselined > 0) Console.WriteLine(L.Note($"  in baseline      {baselined}"));
+        Console.WriteLine(L.Note($"  resolution       {s.Budget.Resolution:F1}%  ({s.Budget.MeasuredSites} measured, {s.Budget.BlockedSites} blocked; " +
                           $"{s.Budget.NoDeclaredLimitSites} with no width bound, {s.Budget.InTemplateSites} in templates" +
-                          (s.Budget.DrawnByWindowsSites > 0 ? $" and {s.Budget.DrawnByWindowsSites} window titles drawn by Windows" : "") + " are not checked)");
+                          (s.Budget.DrawnByWindowsSites > 0 ? $" and {s.Budget.DrawnByWindowsSites} window titles drawn by Windows" : "") + " are not checked)"));
 
-        Pipeline.PrintBlindSpots(scan, s.Budget);
+        Pipeline.PrintBlindSpots(scan, s.Budget, L);
 
         // ⚠ 用 baseline 時要說清楚幾筆是新的：實際用在 QuillNest 時，摘要寫著「overflow 2」而退出碼是 0，看起來互相矛盾
         foreach (var kind in new[] { "overflow", "vertical-clip", "trimmed", "tight", "reflow", "placeholder-mismatch", "missing-translation", "hard-coded-text" })
             if (s.Counts.TryGetValue(kind, out var n) && n > 0)
             {
                 var fresh = reported.Count(f => FitFinding.KindSlug(f.Kind) == kind);
+                // 第二支只有判定代號與數字，沒有散文：刻意不走翻譯（表裡不放恆等條目）
                 Console.WriteLine(baselined > 0
-                    ? $"    {kind,-14} {n}  ({fresh} new, {n - fresh} already in the baseline)"
+                    ? L.Note($"    {kind,-14} {n}  ({fresh} new, {n - fresh} already in the baseline)")
                     : $"    {kind,-14} {n}");
             }
 
@@ -240,12 +242,12 @@ internal static class CheckCommand
                 Console.WriteLine(
                     $"       {Pipeline.Trunc(f.Text, 60)}");
                 Console.WriteLine(f.IsFit
-                    ? $"       needs {f.ActualPx:F1} px, has {f.LimitPx:F1} px" +
-                      (f.OverflowPx > 0 ? $" — over by {f.OverflowPx:F1} px" : "") +
-                      (f.Warning is not null ? $"  ({f.Warning})" : "")
-                    : $"       {CheckDiagnostics.ConsoleSafe(f.Warning ?? "")}");
+                    ? L.Note($"       needs {f.ActualPx:F1} px, has {f.LimitPx:F1} px" +
+                             (f.OverflowPx > 0 ? $" — over by {f.OverflowPx:F1} px" : "")) +
+                      (f.Warning is not null ? $"  ({L.Message(f.Warning)})" : "")
+                    : $"       {CheckDiagnostics.ConsoleSafe(L.Message(f.Warning ?? ""))}");
             }
-            if (reported.Count > 40) Console.WriteLine($"  … and {reported.Count - 40} more");
+            if (reported.Count > 40) Console.WriteLine(L.Note($"  … and {reported.Count - 40} more"));
         }
 
         // ⚠ 退出碼要先算出來：MSBuild 的 XF0003（結果不可信）需要它，
@@ -258,10 +260,10 @@ internal static class CheckCommand
                      .GroupBy(u => u.Font, StringComparer.OrdinalIgnoreCase)
                      .Select(g => (g.Key, string.Join(", ", g.Select(u => u.Cultures)))))
             Console.Error.WriteLine(
-                $"\n{names}: NOT checked. Text without an explicit FontFamily is drawn with '{font}' on that " +
+                "\n" + L.Note($"{names}: NOT checked. Text without an explicit FontFamily is drawn with '{font}' on that " +
                 $"language's Windows, and the metrics file has no such font. Export it " +
                 $"(xamlfit fonts export --family \"{font}\" --merge), leave the culture out with --culture, " +
-                "or map it to another font under \"defaultFontByCulture\" in xamlfit.config.json.");
+                "or map it to another font under \"defaultFontByCulture\" in xamlfit.config.json."));
         if (unmeasuredCultures.Count > 0 && exitCode is 0 or 1) exitCode = 3;
 
         if (opts.JsonPath is not null)
@@ -282,7 +284,7 @@ internal static class CheckCommand
                 .GroupBy(u => u.Font, StringComparer.OrdinalIgnoreCase)
                 .Select(g => (string.Join(", ", g.Select(u => u.Cultures)), g.Key))
                 .ToList();
-            if (!Pipeline.TryWrite(opts.MdPath, CheckMarkdown.ToMarkdown(result, reported, exitCode, baselined, scan.ParseErrorFiles, notChecked))) return 2;
+            if (!Pipeline.TryWrite(opts.MdPath, CheckMarkdown.ToMarkdown(result, reported, exitCode, baselined, scan.ParseErrorFiles, notChecked, L))) return 2;
             Console.WriteLine($"wrote {opts.MdPath}");
         }
 
@@ -300,15 +302,16 @@ internal static class CheckCommand
     private static int DecideExit(
         CheckSummary s, IReadOnlyList<FitFinding> reported, CommonOptions opts, FitSeverity gate)
     {
+        var L = opts.Lang;
         if (s.Budget.LocalizableSites == 0)
-        { Console.Error.WriteLine("\nno localizable text sites found — result is not trustworthy"); return 3; }
+        { Console.Error.WriteLine("\n" + L.Note("no localizable text sites found — result is not trustworthy")); return 3; }
 
         // ⚠ 閘門看的是 Resolution 不是 Coverage。Coverage 的分母含「查不到上界」的位置，
         //   那是靜態分析的天花板 —— 拿它當閘門會對每個專案開火，而永遠開火的閘門會被關掉。
         if (s.Budget.Resolution < opts.MinCoverage)
         {
             Console.Error.WriteLine(
-                $"\nresolution {s.Budget.Resolution:F1}% is below --min-coverage {opts.MinCoverage:F0}% — result is not trustworthy");
+                "\n" + L.Note($"resolution {s.Budget.Resolution:F1}% is below --min-coverage {opts.MinCoverage:F0}% — result is not trustworthy"));
             return 3;
         }
 
@@ -317,10 +320,10 @@ internal static class CheckCommand
         //   （資源引用取不到來源字串時）—— 那個排除本身就是一個謊報健康的洞。
         if (s.Measurements == 0)
         {
-            Console.Error.WriteLine(opts.Pseudo
-                ? "\nnothing was measured — --pseudo needs source strings: either literal text in the " +
+            Console.Error.WriteLine("\n" + L.Note(opts.Pseudo
+                ? "nothing was measured — --pseudo needs source strings: either literal text in the " +
                   "XAML, or --resx pointing at the neutral-culture .resx the keys come from"
-                : "\nnothing was measured — result is not trustworthy");
+                : "nothing was measured — result is not trustworthy"));
             return 3;
         }
 
@@ -328,8 +331,8 @@ internal static class CheckCommand
         if (!opts.Pseudo && s.Cultures.Count > 0 && s.TranslatedMeasurements == 0)
         {
             Console.Error.WriteLine(
-                "\nno translated string was actually measured — check --resx and that the keys match " +
-                "the ones the XAML refers to");
+                "\n" + L.Note("no translated string was actually measured — check --resx and that the keys match " +
+                "the ones the XAML refers to"));
             return 3;
         }
 
@@ -339,16 +342,16 @@ internal static class CheckCommand
         if (skipped.Count > 0)
         {
             Console.Error.WriteLine(
-                $"\nnot one string could be measured reliably for: {string.Join(", ", skipped)} — " +
+                "\n" + L.Note($"not one string could be measured reliably for: {string.Join(", ", skipped)} — " +
                 "result is not trustworthy for those cultures (export a font that covers the script, " +
-                "or leave them out with --culture)");
+                "or leave them out with --culture)"));
             return 3;
         }
 
         var blocking = reported.Count(f => f.Severity >= gate);
         if (blocking > 0)
         {
-            Console.Error.WriteLine($"\n{blocking} finding(s) at or above '{opts.FailOn}'");
+            Console.Error.WriteLine("\n" + L.Note($"{blocking} finding(s) at or above '{opts.FailOn}'"));
             return 1;
         }
 
