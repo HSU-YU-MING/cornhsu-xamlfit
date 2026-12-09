@@ -15,10 +15,17 @@
 要改格式就去那個 repo 改，四個消費者一起換。
 
 ⚠ §2 的畫面量測入口（`xamlfit screen`）**已經寫了**（2026-12-09）。開工指令的「相依」那段說
-「格式定稿前不要開始寫讀取器」，而格式還沒定稿（XamlAudit 的 1.8 要第二個產出端，目前只有一支，
-而且 2026-12-09 定了那第二支必須自己能從 WPF 專案匯出）。那條的理由是「不然四支會各自長出不一樣
-的欄位」，而那個風險改由逐位元組的副本加 CI 漂移檢查擋住了，四支也都照同一份 schema 讀。所以是
-刻意走在前面，不是忘了那一條 —— 代價寫在 README 的「還缺什麼」：容差沒校準、高度還沒判。
+「格式定稿前不要開始寫讀取器」，而格式還沒定稿（XamlAudit 的 1.8 要第二個產出端，而那第二支
+必須自己能從 WPF 專案匯出）。但 2026-12-09 查證之後那條的意思窄了一圈：**定稿擋的是格式還會
+不會變，不是能不能發版。** 擋住消費端的是版本閘門 —— `screenFormatVersion` 在 schema 裡是
+`{"const": 1}`，四支工具都實作了 `const`，手改成 2 的檔案四支一律 exit 2 說讀不懂（實跑過）。
+「四支各自長出不一樣的欄位」那個風險由逐位元組的副本加 CI 漂移檢查擋住，四支也都照同一份
+schema 讀。所以是刻意走在前面，不是忘了那一條 —— 代價寫在 README 的「還缺什麼」：
+容差沒校準、高度還沒判。
+
+第二支產出端在 `prototype/CorpusRender`（`ScreenOut.cs`，`screen` 欄位）。做這件事本身就查出
+1.8 第 2 條要查的那種事：**只會算寬度的產出端填不出 `clipped`**（格式必填），因為坑 86 不准
+從寬度推論被裁。理由寫在那個檔的檔頭。
 
 完整設計在 `XamlFit專案規畫書.md`；閘門與實查數據在 `docs/`。
 這份只記**踩過的坑**，而且每一條都有實查來源。
@@ -279,6 +286,10 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 | 174 | **`<Style.Setters>` 是另一種寫法，不是另一個東西** | 只讀 `<Style>` 的直接子元素 → 整個樣式等於什麼都沒設（漏報那一邊）。語料有 14 個檔案這樣寫（5 個是 WinUI），沒有一筆 finding 改變（抽樣看到的是背景、資料列的範本、或值等於沒設的 Width=Auto），所以靠 LayoutOracle「Style.Setters:」5 案證明。觸發器的 `<Trigger.Setters>` 不算基底值 | 修坑 172 時讀到 |
 | 175 | **repo 寫的屬性名不能直接當 XName** | TabStripPlacement 觸發器的 `Property="hc:Foo.Bar"` 帶冒號 → XmlException、整支工具當掉；`Border.Padding` 則設成沒人讀的屬性 → 內容區多算。一律先過 `PropertyName.Normalize`，不合法的名字就說量不到 | 修坑 172 時讀到 |
 | 176 | **插入文字時留下一個孤立的歸位字元，本機綠、CI 紅** | 把區塊接進 CRLF 檔案時，先把換行換成 CRLF、再去掉結尾的換行字元，結尾就剩一個歸位字元。那條 expect_output 的字樣後面因此多一個看不見的字元，grep 永遠對不上 —— 那一條斷言等於沒在檢查。**Windows 的 Git Bash 會把行尾那個孤立的歸位字元吃掉、Linux 的 bash 不會**（實測在一個引號參數後面加一個歸位字元，Git Bash 印出來的參數是乾淨的），所以 verify-cli.sh 本機全綠、CI 的 build 紅 —— 這次是本機那一邊在說謊。去掉結尾要連歸位字元一起，插完掃一次「歸位字元後面沒有換行」（正規式 \`\r(?!\n)\`；這一輪四個檔案都有）。⚠ 寫這一條本身也踩到：JS 字串裡的轉義會變成真的控制字元，而 git add 過的壞內容 checkout -- 還原不掉（要 checkout HEAD --） | PR #35 的 CI |
+| 177 | **CorpusRender 的 `visible` 不是共用格式的 `actualWidth`** | 那一格是「畫出來的字有多少沒被裁掉」，只看真的裁切（LayoutClip、ClipToBounds、ScrollContentPresenter）；格式的是「這段字有多少空間可用」。`TextTrimming` 不是裁切（WPF 把字縮短），所以被省略號截掉的那一格 `visible` 等於需要的寬度 —— 跟第一支產出端差 37 px。八格裡有五格兩者剛好一樣，對錯了也看不出來。`ScreenOut.AvailableWidth` 另外算：一路往上取每一層版面框的交集（XamlA11y 坑 87 同一條） | 兩支產出端逐筆對照 |
+| 178 | **換行的字 `requiredWidth` 格式沒寫明是哪一個** | 這支原本交最長那一行（60.88），第一支交單行的（97.49），兩個都講得通 —— 這是格式的缺口，不是哪一支錯。選單行：第一支已經這樣做、格式有 `lineCount` 讓消費端看得出它換行了、而 XamlFit 靜態算出來的也是單行寬度（換行後最長那一行跟它對不起來）。格式那邊要補一句話 | 同上 |
+| 179 | **一個控制項裡好幾塊字、或好幾段 Run，不能挑一組交** | 第一版交了兩筆第一支刻意不量的：兩段字型不同的 `Run` 寫出「Saveas」（空白掉了）配系統預設字型（兩段都不是用它畫的）；一個按鈕裡兩個 TextBlock 只量第一個卻以整個控制項的名義交。格式一個控制項只放一組字型值，挑一組就是替消費端做判斷 —— 第 1.9 條「缺的那一段代表沒量」才是誠實的答案。兩道關：這個控制項底下畫出字的元素只能有一塊、而且不能是多段 Inline 拼的 | 同上 |
+| 180 | **`combination` 的八格全部必填，而比對的鍵是 `scenario`** | 只寫 screen 與 theme，消費端回「cannot read screen data: invalid combination」就停住，一條規則都沒進；而格式裡根本沒有 `screen` 這一格。同一輪還踩到 `fontWeight` 是整數 1~1000 不是 `"Normal"` 字樣（回「invalid controls」，不說是哪一格）。新的產出端寫完先拿消費端讀一次，不要只拿 schema 看 | 消費端實跑 |
 
 ### 環境層級的坑
 
@@ -317,7 +328,10 @@ M6 裡它兩次不是零，兩次都是工具錯。
   主字型缺哪些字、哪支已安裝的字型寬度完全一樣（找 WPF 實際拿來補字的字面）（Windows only）
 - `CorpusRender` —— **真實專案的真值**：把專案的 XAML 連同它的 `App.xaml` 合併字典、來源與各語言字串載進真的 WPF，
   量每段文字需要多寬、看得見多寬，輸出 CSV。輸入是一份 JSON 規格（`root`、`app`、`source`、`cultures`、`window`、
-  `lines`、`replace`、`output`）；跟工具的判斷逐筆比對的腳本不在 repo 裡（它要語料）。畫不出下拉選單的內容與資料範本（Windows only）
+  `lines`、`replace`、`output`）；跟工具的判斷逐筆比對的腳本不在 repo 裡（它要語料）。畫不出下拉選單的內容與資料範本（Windows only）。
+  **也是共用畫面格式的第二支產出端**（`ScreenOut.cs`，規格加 `screen` 指定輸出路徑、`screenCulture` 指定哪個語言，預設來源語言）：
+  `clipped` 從真的畫出來的 glyph 判，不從寬度推論（XamlA11y 坑 86）。XamlAudit 的 1.8 要第二支產出端的理由是「只有一個產出端的格式會長成
+  那個產出端的形狀」—— 做這件事查出來的四件事就是 177～180
 - `ThemeChrome` —— 量控制項函式庫的佈景：`themechrome mahapps|md2|md3|handycontrol|wpfui out.json`，再用 `node prototype/ThemeChrome/combine.js <輸出目錄> data/theme-chrome.json`
   合成（之後複製到 `src/XamlFit.Core/`）。套件版本寫在它的 csproj；換版本要重量。LayoutOracle `-- --theme mahapps|md2|md3|handycontrol|wpfui`（可加 `--check`）拿真的視窗驗（Windows only）
 - `TitleBar` —— Windows 11 標題列的實量（PowerShell，不是專案）：`titlebar.ps1` 量每種 WindowStyle／ResizeMode 的標題損失與標題字型，`titletext.ps1` 比畫出來的字跟 Segoe UI 的線性寬度；`results-*.txt` 是 2026-11-19 四種縮放的結果。要加 Windows 10 或 200% 就照樣跑（Windows only）
