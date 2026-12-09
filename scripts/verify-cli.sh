@@ -175,6 +175,47 @@ printf '%s\n' '<root><data name="Count"><value>{2} / {0}</value></data></root>' 
 run 1 "resources, out-of-range placeholder at default gate" resources "$TMP/resource-input"
 expect_output 'fail placeholder-mismatch [ja] loc/Strings.ja.resx:1  Count'
 
+
+# ===== screen（讀畫面量測，不開 App）=====
+# ⚠ 這一段的重點全在「不可信」跟「沒問題」要分得開：三個共用樣本在這裡是 exit 3，
+#   不是 exit 0。原因是它們的 requiredWidth 是合成的、這支工具重算不出來，所以它拒絕
+#   替匯出端背書。拿掉這幾條、或把它們改成預期 0，就是把憲法第 2 條關掉。
+SHARED=samples/shared-screens
+mkdir -p "$TMP/screen"
+node -e '
+  const fs = require("fs");
+  const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  fs.writeFileSync(process.argv[2], JSON.stringify(d.fingerprint));
+  d.fingerprint.appCommit = "9".repeat(40);
+  fs.writeFileSync(process.argv[3], JSON.stringify(d.fingerprint));
+' "$SHARED/pass.json" "$TMP/screen/fp.json" "$TMP/screen/fp-other.json"
+printf 'not json' > "$TMP/screen/broken.json"
+
+FP=(--expect-fingerprint "$TMP/screen/fp.json" --expectations "$SHARED/expectations.json")
+
+run 2 "screen, no --screen at all" screen "${FP[@]}"
+run 2 "screen, no scenario list" screen --screen "$SHARED/pass.json" --expect-fingerprint "$TMP/screen/fp.json"
+run 2 "screen, no fingerprint to check against" screen --screen "$SHARED/pass.json" --expectations "$SHARED/expectations.json"
+run 2 "screen, a project root instead of screen data" screen "$DEMO" "${FP[@]}"
+run 2 "screen, the same recording twice" screen --screen "$SHARED/pass.json" --screen "$SHARED/pass.json" "${FP[@]}"
+run 2 "screen, recording that is not JSON" screen --screen "$TMP/screen/broken.json" "${FP[@]}"
+run 2 "screen, recording that is not there" screen --screen "$TMP/screen/absent.json" "${FP[@]}"
+run 2 "screen, tolerance out of range" screen --screen "$SHARED/pass.json" "${FP[@]}" --tolerance 500
+
+run 3 "screen, fingerprint does not match the recording" screen --screen "$SHARED/pass.json" \
+  --expect-fingerprint "$TMP/screen/fp-other.json" --expectations "$SHARED/expectations.json"
+expect_output 'fingerprint'
+
+run 1 "screen, text clipped where the scenario list forbids it" screen --screen "$SHARED/violation.json" "${FP[@]}"
+expect_output 'text-clipped'
+
+run 3 "screen, nothing decided is not a pass" screen --screen "$SHARED/missing.json" "${FP[@]}"
+expect_output 'no-text-section'
+
+# 匯出端說裝得下、這支工具對不了帳（樣本的字型不在度量檔裡）→ 不採信，不是通過。
+run 3 "screen, a fit this tool cannot cross-check" screen --screen "$SHARED/pass.json" "${FP[@]}"
+expect_output 'unverified-fit'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"
