@@ -3,6 +3,63 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `xamlfit resources <dir>` audits string tables on their own: no XAML, no font metrics, only `.resx`.
+  It is for the part of a project whose strings are translated but whose screens `check` cannot
+  measure — a library with no views, a resource-only project, or screens that are not WPF XAML.
+  It is a separate command on purpose: hand such a directory to `check` and the answer is exit 3,
+  because `check` puts "result not trustworthy" before "any findings" and there was not one
+  measurable text slot. That answer is correct and this release does not weaken it.
+
+  The rules are the ones `check` already applies to string tables, plus one that only makes sense
+  here:
+
+  | the string table | result | severity |
+  |---|---|---|
+  | the translation uses an index the source does not have, or a stray `{`/`}` | `placeholder-mismatch` — `String.Format` throws at run time | **fail** |
+  | the translation drops an index the source has | `placeholder-mismatch` — that value is never shown | warn |
+  | a key has no value in a language | `missing-translation` | warn |
+  | a declared language has no file at all in that family | `missing-resource-file` | warn |
+
+  That last one is the reason this is a gate and not a report. `check --culture ja` with no Japanese
+  table at all is a usage error (exit 2), which reads as "you ran the tool wrong"; here it is a
+  finding about the translation, which is what it is.
+
+  The default gate (`--fail-on fail`) blocks only the mismatch that crashes at run time. A missing
+  translation is normal for half of a release cycle, and a gate that is always red gets turned off.
+
+  Exit 3 covers: a listed directory with no readable `.resx`, a family with no neutral/`en-US`/`en`
+  source, two files claiming the same language (not resolved by guessing which one WPF would load),
+  and nothing to compare at all. There is no `--json` or `--md` for this command yet and the GitHub
+  Action does not run it.
+
+- `scripts/verify-shared-format.sh`, in CI: the vendored copy of XamlAudit's shared screen format
+  (`schemas/screen.schema.json` and the samples beside it) must stay byte-identical to the upstream
+  originals. The vendored copy now also carries the format's colour measurement section. **Nothing
+  in this release reads screen data** — the reader is not written, and the format is not final until
+  a second, independently written producer exists (XamlAudit's `docs/screen-data-and-matrix.md`,
+  §1.8). Vendoring it now only means the drift is caught the day it happens instead of the day
+  someone writes the reader.
+
+### Changed
+
+- Pushing a release tag now creates the GitHub Release as well, instead of leaving it to be filled
+  in by hand afterwards.
+
+### Documentation
+
+- What the boundary actually is: **who runs the application, not where the data comes from.**
+  XamlFit never starts, drives or injects anything into an application. A second entry that reads
+  measurements exported by somebody else's tests does not break that, which is why the shared format
+  can live here at all. Same wording in all four tools.
+- The font-metrics licensing question, and Monotype's three replies — the five questions are still
+  unanswered. This is the open item in front of 1.0.0, not a code change.
+- README links to XamlA11y and to running all four tools together; the Action examples use
+  `actions/checkout@v7` (v4 warns about Node 20 going out of support).
+
 ## [0.13.1] - 2026-11-24
 
 **Upgrading**: only the GitHub Action changed; the tool gives the same results as 0.13.0.
