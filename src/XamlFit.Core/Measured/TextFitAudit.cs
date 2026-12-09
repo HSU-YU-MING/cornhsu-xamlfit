@@ -183,7 +183,7 @@ public static class TextFitAudit
                     result.Decided++;
                     result.Violations.Add(new MeasuredFitViolation(MeasuredFitKind.TextOverflows, where,
                         screen.Combination.Language, control.Id, text.Text,
-                        Math.Round(needs, 2), text.ActualWidth, false, recomputed is not null));
+                        needs, text.ActualWidth, false, recomputed is not null));
                     continue;
                 }
 
