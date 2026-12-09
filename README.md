@@ -803,7 +803,7 @@ conservative starting point: WPF's own layout rounding already moves text by 0.5
 against real data before trusting the number.
 
 Height is not judged yet. A wrapped string is passed when nothing was cut; "it wrapped to four lines
-and the last one is below the panel" needs the available height, which this version does not use.
+and the last one is below the panel" needs the available height, which this version does not use.
 
 ## Known limitations
 

@@ -105,7 +105,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   reading recorded measurements is not running the app, and that `xamlfit screen` is **not** Avalonia
   support even when the recording came from an Avalonia app: the widths were measured on the
   exporter's platform, while this tool recomputes with WPF's font-fallback and Display-mode rules.
-  Avalonia `.axaml` is still reported as not checked.
+  Avalonia `.axaml` is still reported as not checked.
 
 - Pushing a release tag now creates the GitHub Release as well, instead of leaving it to be filled
   in by hand afterwards.
