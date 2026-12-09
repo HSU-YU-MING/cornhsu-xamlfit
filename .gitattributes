@@ -1,0 +1,5 @@
+# 共用畫面格式的副本必須跟 XamlAudit 逐位元組相同，所以它的行尾不能被轉換。
+# 這個 repo 沒有全域的行尾規則（autocrlf=true，工作副本是 CRLF），只釘這兩種：
+# schema 要能逐位元組比對，bash 腳本在 Linux 上用 CRLF 會壞。
+schemas/screen.schema.json text eol=lf
+scripts/*.sh text eol=lf
