@@ -13,6 +13,25 @@ This project follows [Semantic Versioning](https://semver.org/).
   command its first real recording from an exporter (XamlA11y's `uiaoracle export-screen --text`).
 
 ### Added
+- `--lang en|zh-Hant` prints the console output and the Markdown report in Traditional Chinese, on
+  `check`, `budget`, `resources` and `screen`. English stays the default, and the English output is
+  byte-for-byte what it was.
+
+  **The JSON, SARIF, MSBuild and CSV outputs stay English, and so do `--help` and usage errors.** Those are
+  read by programs: a consumer should not have to know which language the person who ran the tool picked.
+  Verdict slugs (`overflow`, `placeholder-mismatch`) are identifiers, so they are not translated in any
+  output. A language this version does not have is a usage error (exit 2), never a silent fall back to
+  English — otherwise a typo in the tag looks like a tool that was never translated. `fonts export` is not
+  translated: it prints the font-licensing notice for the metrics file, and a mistranslated licence notice
+  is worse than an English one.
+
+  Roughly 150 sentences, and most of them print only when some counter is non-zero, so a missing
+  translation cannot be caught by looking. A test reads the source of every file that routes text through
+  the translator, pulls out each sentence and asks the table for it: adding a note without translating it
+  turns the test red. It found four real misses while being written, and the same sweep over the analysers
+  covers the warnings they compose.
+
+### Added
 - `xamlfit screen` judges text in screen data that some other run recorded — a UI test, an export
   hook — written in the shared screen format. It does not run your app, and that is not a change to
   the one rule: the line has always been **who runs the app**, not where the numbers come from. This

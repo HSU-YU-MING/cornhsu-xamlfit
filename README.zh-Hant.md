@@ -668,6 +668,23 @@ xamlfit screen --screen recordings/preferences.de.json \
 `--md <path>` 寫出給 PR 留言用的 Markdown 報告（從 repo 來的字一律放在 code span 裡，鍵名或路徑不會變成連結或 @ 提及）。`--sarif` 寫出 SARIF 2.1.0（GitHub code scanning）。`--msbuild` 在 stdout 印 MSBuild 診斷，
 Visual Studio 的錯誤清單就看得到：`XF0001`（擋下的）、`XF0002`（警告）、`XF0003`（結果不可信）。
 
+### 中文輸出
+
+`--lang zh-Hant` 讓主控台輸出與 Markdown 報告變成繁體中文（預設是 `--lang en`）。
+`check`、`budget`、`resources`、`screen` 四個子指令都吃這個旗標。
+
+```bash
+xamlfit check ./src --resx ./Resources --lang zh-Hant
+```
+
+**JSON、SARIF、MSBuild 診斷與 CSV 不翻，`--help` 與用法錯誤訊息也不翻。**
+那些是給程式讀的：消費端不該需要先知道跑這支工具的人挑了哪個語言。判定代號
+（`overflow`、`placeholder-mismatch` 這些）是識別字，所以在任何輸出裡都不翻。
+這個版本沒有的語言代號是用法錯誤（exit 2），**不會默默退回英文** ——
+退回英文的話，代號打錯會看起來像這支工具沒做翻譯。
+
+`fonts export` 不翻：它印的是度量檔的字型授權提醒，翻錯比留英文糟。
+
 ### GitHub Action
 
 ```yaml
