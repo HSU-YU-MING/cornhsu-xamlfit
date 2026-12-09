@@ -14,6 +14,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows.Controls.Primitives;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -32,7 +33,10 @@ internal static partial class Program
     /// <param name="Cultures">語言 → 字串字典。逐一換上，視窗只載入一次。</param>
     private sealed record Spec(
         string Root, string App, string[]? Source, Dictionary<string, string> Cultures, string Window, int[] Lines,
-        string? RootReplacement, Dictionary<string, string>? Replace, string? Output);
+        string? RootReplacement, Dictionary<string, string>? Replace, string? Output,
+        // 共用畫面格式的輸出路徑（ScreenOut.cs）。ScreenCulture 預設 "(source)"：
+        // 第一支產出端（uiaoracle export-screen）匯出的是專案原樣，要比就得比同一個語言。
+        string? Screen = null, string? ScreenCulture = null);
 
     [STAThread]
     private static int Main(string[] args)
@@ -153,6 +157,9 @@ internal static partial class Program
         foreach (var r in windowRepairs) Console.WriteLine($"    - {r}");
 
         var rows = new List<string> { "culture,line,element,text,needed,visible,clipped" };
+        var measured = new List<(string Id, JsonObject Text)>();
+        var screenCulture = spec.ScreenCulture ?? "(source)";
+        var screenSkipped = 0;
         var current = (ResourceDictionary?)null;
 
         foreach (var (culture, file) in spec.Cultures.OrderBy(c => c.Key))
@@ -291,10 +298,28 @@ internal static partial class Program
                     Console.WriteLine($"  chain line {line}: " + string.Join(" < ", parts));
                 }
                 rows.Add($"{culture},{line},{el.GetType().Name},\"{TextOf(text).Replace("\"", "'")}\",{needed:F2},{visible:F2},{(inkOnly ? 2 : clipped ? 1 : 0)}");
+                if (spec.Screen is not null && culture == screenCulture)
+                {
+                    // 這裡的 clipped 由 TextSection 自己讀畫出來的 glyph 判，
+                    // 不用上面那個從寬度推論的（坑 86）。
+                    if (TextSection(el, text, needed, window) is { } section) measured.Add((NodeId(name, line), section));
+                    else screenSkipped++;
+                }
             }
         }
 
         if (spec.Output is not null) File.WriteAllLines(spec.Output, rows);
+        if (spec.Screen is not null)
+        {
+            var inputs = new List<string> { Path.Combine(spec.Root, spec.App), Path.Combine(spec.Root, spec.Window) };
+            inputs.AddRange((spec.Source ?? []).Select(s => Path.Combine(spec.Root, s)));
+            // 格式的 language 只收 ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$：來源語言這支記成 "(source)"，
+            // 括號過不了，換成 source。
+            var language = screenCulture == "(source)" ? "source" : screenCulture;
+            WriteScreen(spec.Screen, ScenarioName(spec.Window), language, window, measured,
+                inputs.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), spec.Root);
+            if (screenSkipped > 0) Console.WriteLine($"  {screenSkipped} measurement(s) left out of the screen file (nothing honest to put in the text section)");
+        }
         Console.WriteLine($"  {rows.Count - 1} measurements, {rows.Count(r => r.EndsWith(",1", StringComparison.Ordinal))} clipped");
         window.Close();
         app.Shutdown();
