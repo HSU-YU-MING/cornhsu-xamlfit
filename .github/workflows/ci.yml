@@ -48,6 +48,10 @@ jobs:
       # README 的 Action 範例釘的版本要等於 CHANGELOG 最新的已發佈版本（0.3.0 發完才發現還釘著 0.1.0）
       - name: README pins the released version
         run: bash scripts/verify-readme-facts.sh
+      # 共用畫面格式的真相源在 XamlAudit。這裡的副本要跟它逐位元組相同，不然四支工具
+      # 讀的是四種格式，而「共用」就只剩名字。上游改了、這裡沒跟著換就紅。
+      - name: Shared screen format copy matches XamlAudit
+        run: bash scripts/verify-shared-format.sh
       # 發版才會用到的東西，平常就跑一次：CHANGELOG 最新那一版抽得出來
       - name: Release notes of the latest version
         run: bash scripts/release-notes.sh "$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - [0-9].*/\1/p' CHANGELOG.md | head -n 1)"
