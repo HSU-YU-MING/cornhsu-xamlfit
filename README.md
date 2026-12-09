@@ -797,10 +797,14 @@ prevent.
 
 ### What is still missing
 
-The tolerance, 0.5 DIP, **has not been calibrated against a real producer**, because no producer
-exists yet — this entrance is written against the shared format and its sample recordings. 0.5 is a
-conservative starting point: WPF's own layout rounding already moves text by 0.5–1.2 DIP. Measure it
-against real data before trusting the number.
+The tolerance, 0.5 DIP, was calibrated on 2026-12-09 against two independently written producers and
+three real WPF apps: 41 screens, 264 reconciliations, 238 of them exact, worst case 0.32 DIP, and the
+exporter is bit-identical across three runs. **But 16 of those 264 differ by exactly 0.02 em, and all
+16 are strings containing an emoji run** — once per run, independent of that glyph's own advance. So
+the known systematic error is `0.02 × font size × emoji runs`, and 0.5 DIP only covers
+`font size × runs < 25`: two emoji at 16pt, or one at 32pt, exceeds it and the result is wrongly
+called untrustworthy. The fix is the emoji advance, not a wider tolerance. Full record in
+`docs/校準紀錄.md` (Chinese).
 
 Height is not judged yet. A wrapped string is passed when nothing was cut; "it wrapped to four lines
 and the last one is below the panel" needs the available height, which this version does not use.
