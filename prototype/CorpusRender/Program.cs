@@ -160,6 +160,7 @@ internal static partial class Program
         var measured = new List<(string Id, JsonObject Text)>();
         var screenCulture = spec.ScreenCulture ?? "(source)";
         var screenSkipped = 0;
+        var screenPositional = 0;
         var current = (ResourceDictionary?)null;
 
         foreach (var (culture, file) in spec.Cultures.OrderBy(c => c.Key))
@@ -302,7 +303,13 @@ internal static partial class Program
                 {
                     // 這裡的 clipped 由 TextSection 自己讀畫出來的 glyph 判，
                     // 不用上面那個從寬度推論的（坑 86）。
-                    if (TextSection(el, text, needed, window) is { } section) measured.Add((NodeId(name, line), section));
+                    if (TextSection(el, text, needed, window) is { } section)
+                    {
+                        var id = NodeId(name, line);
+                        // 退回行號的那些，情境清單指名不到（見 ScreenOut.NodeId 的說明）。
+                        if (!ReferenceEquals(id, name) && id != name) screenPositional++;
+                        measured.Add((id, section));
+                    }
                     else screenSkipped++;
                 }
             }
@@ -319,6 +326,10 @@ internal static partial class Program
             WriteScreen(spec.Screen, ScenarioName(spec.Window), language, window, measured,
                 inputs.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), spec.Root);
             if (screenSkipped > 0) Console.WriteLine($"  {screenSkipped} measurement(s) left out of the screen file (nothing honest to put in the text section)");
+            if (screenPositional > 0)
+                Console.WriteLine($"  !! {screenPositional} control(s) have no x:Name, so this run gave them a positional id "
+                    + "(lineNN). The scenario list cannot name them: an unrelated XAML edit renumbers them, and the other "
+                    + "producer's fallback (nXX) does not match these either. Add x:Name to the ones it has to name.");
         }
         Console.WriteLine($"  {rows.Count - 1} measurements, {rows.Count(r => r.EndsWith(",1", StringComparison.Ordinal))} clipped");
         window.Close();
