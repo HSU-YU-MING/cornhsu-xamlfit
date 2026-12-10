@@ -41,7 +41,11 @@ public static class Rules
             "The translated string is wider than its slot. Trimming is set, so it renders as an ellipsis rather than spilling out, but information is lost."),
         new(FitKind.VerticalClip, "Wrapped text does not fit the fixed height",
             "換行之後的文字放不進寫死的高度",
-            "The string wraps to more lines than the declared height can show, so the tail is cut off."),
+            "The string wraps to more lines than the declared height can show. WPF lays every line out anyway: " +
+            "measured on a real window, a TextBlock with Height=\"40\" whose text wraps to 8 lines still reports " +
+            "ActualHeight 121.92 and draws every glyph, so the tail spills out of the box rather than being trimmed " +
+            "— and whether anyone sees it depends on whether an ancestor clips. Only with TextTrimming on does WPF " +
+            "really cut it (then it lays out 2 lines and trims). Either way the text does not fit the height you declared."),
         new(FitKind.Reflow, "Wrapped text takes more lines than the source language",
             "換行之後的行數比原文語言多",
             "The string wraps to more lines than the source language does, and the height is automatic, so the layout grows downward instead of clipping. Nothing is lost; the screen moves."),

@@ -5,6 +5,41 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **畫面量測入口不再把「換行又沒被切」當成通過。** 以前那種控制項算一筆判定過關；現在走
+  `unverified-height`（計數、不擋門），因為那個「通過」是假的。
+
+  **怎麼知道是假的**：拿真的 WPF 量（新的 `LayoutOracle --vertical`，9 案）—— 宣告
+  `Height="40"` 的 TextBlock 文字排 8 行，`DesiredSize` 是 40 而 **`ActualHeight` 是 121.92**
+  （整段文字的高度），glyph 一個都沒少，也就是 **`clipped` 是 false 而字掉在框外面**；
+  外層會裁的話整段看不見。「沒被切」完全不代表放得下 —— 跟單行溢出（坑 72）是同一回事。
+
+  ⚠ **沒有改成自己算**：`lineCount × 行高 == actualHeight` 是恆等式（實測每一案都相等，
+  因為 `actualHeight` 就是文字自己的高度，不是框的高度），相減永遠得到 0。要判垂直得先有
+  「祖先交集的可見高度」，而共用格式只有水平的那一個（`actualWidth`）。補那個欄位是上游
+  （`cornhsu-xaml-audit` 加兩支產出端）的工作，這個 repo 改不了。
+
+  **升級必做**：這個入口的 `decided` 會下降、`unverified-height` 會出現，而且整個畫面都是
+  換行文字時 `decided` 可能變 0 → exit 3（結果不可信）。那是正確的答案：以前的綠燈是
+  「沒看就說沒問題」。靜態入口（`check`）一個字都沒變。
+
+- **`vertical-clip` 的說明文案照實測改寫。** 原本寫「所以尾巴被裁掉」—— 實際上只有同時開
+  `TextTrimming` 時 WPF 才真的裁（語料裡 91 個宣告高度的換行元素只有 35 個是），其餘 56 個是
+  溢出，字照畫、看不看得見取決於祖先會不會裁。判定與嚴重度沒變，**baseline 不受影響**。
+
+### Added
+- **`LayoutOracle --vertical`：垂直那一側的真值。** `FitKind.VerticalClip` 是 Fail 級，卻一直
+  沒有任何 WPF 對照案例（憲法第 3 條），而行高用的是度量表的 hhea 公式、這支對照程式自己量
+  換行用的是 `FontSize × FontFamily.LineSpacing` —— 兩條對不上的話誤報會直接擋版。現在三關：
+  行高公式（三支字型逐位元組相同，**含一支 `lineGap` 不是 0 的**，不然那一項等於沒驗）、
+  WPF 對六種高度上界各做了什麼、以及 `VerticalClip` 說的話跟事實一不一致。
+  把現在**看不到**的形狀（固定 Grid 列、外層 Border、會裁的祖先、可以滾的 ScrollViewer）
+  也釘成案例 —— 漏看要是已知的。
+
+  ⚠ 少一支字型報 SKIP 不報紅（正黑體 UI 只有繁中 Windows 一定有），但「沒有 WRONG」不等於
+  通過：驗到 0 支、或驗到的全部 `lineGap` 都是 0，都算這一關失敗。
+  ⚠ `LayoutOracle` 整支在 CI 裡一次都沒跑過（既有的 285 案也一樣），所以這一關是手動驗收的一環。
+
 ### Added
 - **第二個入口多一種寫法：`xamlfit --screen <f> --expect-fingerprint <f> --expectations <f>`**，
   旗標直接放在根指令上，不用先打 `screen`。`xamlfit screen --screen …` 完全沒變，兩種寫法

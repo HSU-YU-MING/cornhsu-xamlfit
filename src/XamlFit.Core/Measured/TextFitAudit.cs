@@ -31,6 +31,22 @@ public enum FitGapReason
     UnverifiedFit,
 
     /// <summary>
+    /// 這段字會換行，而「最後一行看不看得見」需要**可用高度** —— 共用格式沒有那個欄位。
+    ///
+    /// ⚠ 這一條取代的是一句假話。以前換行又沒被切就 <c>Decided++</c>（通過），而 2026-12-10 拿真的
+    /// WPF 量過：宣告 <c>Height="40"</c> 的 TextBlock，8 行字排出來 <c>ActualHeight</c> 還是 121.92
+    /// （整段文字的高度），<c>DesiredSize</c> 才是 40，而且 glyph 一個都沒少 —— 也就是
+    /// <b><c>clipped</c> 是 false、字卻掉在框外面</b>（外層要是會裁就整段看不見）。所以「沒被切」
+    /// 完全不代表放得下，跟單行的坑 72 是同一回事。
+    ///
+    /// ⚠ 為什麼不改成自己算：<c>lineCount × 行高 == actualHeight</c> 是**恆等式**（實測每一案都相等，
+    /// 因為 <c>actualHeight</c> 就是文字自己的高度，不是框的高度），拿這兩個相減永遠得到 0。
+    /// 要判這件事得先有「祖先交集的可見高度」—— 寬度那一側有（<c>actualWidth</c> 就是），垂直沒有。
+    /// 那是上游（XamlAudit 的共用格式加兩支產出端）的工作，不是這裡繞得過去的。
+    /// </summary>
+    UnverifiedHeight,
+
+    /// <summary>
     /// 真的被切了，但這個控制項自己的寬度裝得下 —— 切它的是外層容器，而畫面資料裡沒有外層是誰。
     ///
     /// ⚠ 這一條刻意**不報成這個控制項的違規**：報了就是叫人去加寬一個本來就夠寬的按鈕，
@@ -172,13 +188,15 @@ public static class TextFitAudit
                     continue;
                 }
 
-                // 多行的字會換行，寬度相減沒有意義。但「有沒有被切」是**直接觀測**，而換行文字在這一版
-                // 唯一要判的就是這件事（高度不足排在單行之後，開工指令 §2 第 2 點），所以沒被切就是通過 ——
-                // 不像單行：單行的字可以一個像素都沒被裁、照樣溢出去疊到隔壁（坑 72），
-                // 所以單行的「沒被切」不等於「裝得下」，還要把寬度對完才算。
+                // 多行的字會換行，寬度相減沒有意義，所以寬度那一半這裡沒有話可說；而垂直那一半
+                // 需要可用高度，共用格式沒有那個欄位。兩半都答不出來 → 這個控制項就是沒判出來。
+                //
+                // ⚠ 以前這裡是 `result.Decided++`（通過）。那是一句假話：實測宣告 Height="40" 的
+                //   TextBlock 排 8 行，clipped 照樣是 false、字掉在框外面（見 UnverifiedHeight）。
+                //   「沒被切」不等於「放得下」—— 單行的坑 72 講的是同一件事。
                 if (text.IsMultiLine)
                 {
-                    result.Decided++;
+                    result.Gaps.Add(new FitGapSite(FitGapReason.UnverifiedHeight, where, control.Id));
                     continue;
                 }
 
@@ -238,6 +256,7 @@ public static class TextFitAudit
         FitGapReason.NoTextSection => "no-text-section",
         FitGapReason.NoPolicy => "no-policy",
         FitGapReason.UnverifiedFit => "unverified-fit",
+        FitGapReason.UnverifiedHeight => "unverified-height",
         FitGapReason.ClippedElsewhere => "clipped-elsewhere",
         _ => throw new ArgumentOutOfRangeException(nameof(reason)),
     };
