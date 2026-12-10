@@ -76,13 +76,48 @@ public sealed class FontMetrics
     /// <summary>後面接組合符號時字形會換成比較寬的字（GSUB 'ccmp'）：碼位 → 最寬的那個字形的寬度（Arial 的 ע + ִ）。</summary>
     public IReadOnlyDictionary<int, int>? MarkedWidths { get; init; }
 
+    /// <summary>
+    /// WPF 幫這支字面「合成粗體」時，**每個字**的前進寬度多出來的量（字型單位）。0 = 沒有合成。
+    ///
+    /// 家族裡一個粗體字面都沒有、而元素要粗體的時候，WPF 不會放棄，它把 Regular 加粗畫出來，
+    /// 並且把每個字的前進寬度加寬 —— 度量檔裡只有 Regular 的數字，照抄就會**每個字少 0.02 em**。
+    ///
+    /// ⚠ 這不是理論值，是 2026-12-10 在 WPF 上實量的（<c>docs/校準紀錄.md</c>）：
+    ///   <c>Segoe UI Emoji</c>（只有 Regular）在 8～72 DIP 共 11 個字級下，字重 600 比 400 寬
+    ///   **剛好 0.02 em**（只有 12 DIP 差 0.003 DIP）；<c>✓✓✓</c> 寬 3 × 0.02 em，所以是**每個字一次**，
+    ///   不是每段一次（代理對的 🎉 與帶變異選擇器的 ☀️ 都算一個字）。門檻在要求字重 **550**：
+    ///   500 不加寬、550 就加寬。<c>Segoe UI Symbol</c>、<c>Segoe MDL2 Assets</c> 一樣。
+    ///
+    /// ⚠ 只在 upem 2048 的字面上量過。存成整數單位（0.02 × 2048 = 40.96 → 41）在 16 DIP 差 0.0003 DIP，
+    ///   比容差小四個數量級；要再精確就得讓 <see cref="TryAdvance"/> 回小數。
+    /// </summary>
+    public int SyntheticBoldUnits { get; init; }
+
+    /// <summary>同一個字面，加上 WPF 合成粗體的加寬。<paramref name="units"/> = 0 時回自己。</summary>
+    public FontMetrics WithSyntheticBold(int units) => units == 0 ? this : new()
+    {
+        Family = Family, Weight = Weight, Style = Style, Stretch = Stretch, LegacyFamily = LegacyFamily, Aliases = Aliases,
+        Variable = Variable, UnitsPerEm = UnitsPerEm, Ascender = Ascender, Descender = Descender, LineGap = LineGap,
+        DefaultAdvance = DefaultAdvance, Ranges = Ranges, Kerning = Kerning, Arabic = Arabic, Indic = Indic, Hinted = Hinted,
+        LanguageGlyphs = LanguageGlyphs, MarkedWidths = MarkedWidths, SyntheticBoldUnits = units,
+    };
+
+    /// <summary>WPF 對這個家族會不會合成粗體：要求的字重到了門檻，而家族裡沒有任何字面到得了。</summary>
+    public static int SyntheticBoldFor(IEnumerable<FontMetrics> family, int weight, int unitsPerEm)
+    {
+        const int BoldThreshold = 550;   // 實量：500 不加寬、550 加寬
+        if (weight < BoldThreshold) return 0;
+        foreach (var f in family) if (f.Weight >= BoldThreshold) return 0;
+        return (int)Math.Round(0.02 * unitsPerEm, MidpointRounding.AwayFromZero);
+    }
+
     /// <summary>同一個字面，換上另一組 hinting 寬度（<c>fonts export --hinted</c> 補上 GDI 算的）。</summary>
     public FontMetrics WithHinted(IReadOnlyDictionary<int, IReadOnlyDictionary<int, int>> hinted) => new()
     {
         Family = Family, Weight = Weight, Style = Style, Stretch = Stretch, LegacyFamily = LegacyFamily, Aliases = Aliases,
         Variable = Variable, UnitsPerEm = UnitsPerEm, Ascender = Ascender, Descender = Descender, LineGap = LineGap,
         DefaultAdvance = DefaultAdvance, Ranges = Ranges, Kerning = Kerning, Arabic = Arabic, Indic = Indic, Hinted = hinted,
-        LanguageGlyphs = LanguageGlyphs, MarkedWidths = MarkedWidths,
+        LanguageGlyphs = LanguageGlyphs, MarkedWidths = MarkedWidths, SyntheticBoldUnits = SyntheticBoldUnits,
     };
 
     /// <summary>Display 模式下這個字在 ppem 像素大小時的寬度（整數像素）。這個 ppem 沒有 hinting 資料回 false。</summary>
@@ -110,7 +145,9 @@ public sealed class FontMetrics
             var r = Ranges[mid];
             if (codepoint < r.Start) hi = mid - 1;
             else if (codepoint > r.End) lo = mid + 1;
-            else { advance = r.Advance; return true; }
+            // 合成粗體的加寬加在這裡：所有量測路徑都走 TryAdvance，一個地方改就夠。
+            // 字距、印度系叢集差值、合字差值是「差」不是「寬」，它們不走這裡，所以不會被誤加。
+            else { advance = r.Advance + SyntheticBoldUnits; return true; }
         }
         advance = DefaultAdvance;
         return false;
@@ -225,6 +262,10 @@ public static class TextMeasure
                 {
                     if (Math.Abs(fb.Scale - 1) > 1e-9)
                         return new Measurement(0, 0, false) { Unsupported = "TextFormattingMode=\"Display\" with a scaled fallback font" };
+                    // 合成粗體的加寬只在 Ideal 模式下實量過（見 FontMetrics.SyntheticBoldUnits）。
+                    // Display 模式會把每個字對齊像素格，加寬跟進位怎麼互動沒有量過 —— 不要猜一個數字出來。
+                    if (fb.Face.SyntheticBoldUnits != 0)
+                        return new Measurement(0, 0, false) { Unsupported = "TextFormattingMode=\"Display\" with a synthetically emboldened fallback font" };
                     face = fb.Face;
                     usedFallback = true;
                 }
