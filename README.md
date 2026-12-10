@@ -838,6 +838,43 @@ and the last one is below the panel" needs the available height, which this vers
 | Window frame, scroll bar width | taken at the display scaling where they are largest in DIPs |
 | Default UI font per language | only Traditional Chinese was measured on a real system; the others are from Windows' font configuration. Override with `defaultFontByCulture` |
 
+## Asking what it reports
+
+```bash
+xamlfit --rules
+```
+
+No project path, nothing measured. Two sections, because mixing them would suggest the second one has
+pixel values:
+
+```
+── width, measured ──
+  overflow               fail
+      Text does not fit and is clipped
+  reflow                 info  [json only]
+      Wrapped text takes more lines than the source language
+  …
+── translation completeness (no pixels involved) ──
+  missing-translation    warn
+      String has no translation in this language
+  …
+```
+
+`[json only]` marks the three kinds **SARIF never carries**: `reflow` and `hard-coded-text` are info
+(not defects, and noise in a Security tab), and `missing-resource-file` is a project setting rather
+than a defect on one line. The catalogue says so, and says why it matters:
+
+> an empty Security tab is not a clean project
+
+They are still in `--json`, `--md` and the console. Not saying this is how 「not analysed」 becomes
+「no problem」.
+
+The catalogue also prints what the severities mean, the current safety margin behind `tight` (and the
+option that changes it), and what **exit 3** is — the one worth reading twice, because it means the
+run proves nothing, which is not the same as passing.
+
+This is the same table SARIF's rule list is built from, so the two cannot drift apart.
+
 ## Narrowing the scan
 
 Two flags, the same shape in all four tools of the set:

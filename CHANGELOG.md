@@ -6,6 +6,27 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`--rules`: print what this tool reports, without measuring anything.** The last of the four
+  tools' CLI differences. No project path needed — someone typing it does not yet know what to scan.
+
+  Two sections, because mixing them would suggest the second one has pixel values: **width, measured**
+  (the five width verdicts) and **translation completeness** (the four that have no pixels at all).
+
+  Three kinds are marked `[json only]`: `reflow` and `hard-coded-text` are info (not defects, and
+  noise in a Security tab), and `missing-resource-file` is a project setting rather than a defect on
+  one line. The catalogue says so, and says why it matters — **an empty Security tab is not a clean
+  project**. Not telling you is how "not analysed" gets read as "no problem".
+
+### Changed
+- **The SARIF rule list and `--rules` are now one table** (`Analysis.Rules.Catalogue`). It used to
+  live inside `ToSarif`; a second copy for the new catalogue would have drifted, and SARIF goes to
+  GitHub's Security tab where nobody compares it against the CLI's output. Tests tie the two together
+  and assert that the kinds declared to SARIF are exactly the ones its results can contain — declaring
+  more would list rules that never produce a result, declaring fewer would emit an undeclared
+  `ruleId`, which is invalid SARIF. The six existing rules' ids, names and both descriptions are
+  byte-for-byte what they were.
+
+### Added
 - **`--exclude <fragment>` and `--only <file|folder>`: path filtering on the command line.**
   `"exclude"` was already a config key; the flag adds to it (repeatable, case-insensitive), so CI can
   narrow a run without editing the file next to the code. `--only` is new, and deliberately **not** a
