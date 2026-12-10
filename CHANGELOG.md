@@ -6,6 +6,27 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`.axaml` is scanned.** It is Avalonia's own file extension, and this tool reads WPF only — so
+  scanning it is not about analysing it, it is about **being able to see it**. Before, a real
+  Avalonia project was `0 XAML file(s)` to this tool, and that sentence reads exactly like
+  *you pointed me at the wrong folder*. Now those files go down the path that already existed:
+  found, named, not analysed, exit 3 if that is all there is.
+
+  A WPF project has no `.axaml`, so its file list is byte-identical and its results cannot change.
+
+- **`--rules` now says which frameworks it reads**, in the same place it says what it reports:
+  `WPF` under *reads*, and `WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms` under
+  *found, named, not analysed*. The chrome table, the default font and every layout rule here were
+  measured against real WPF windows; **claiming a framework without measuring it is worse than not
+  supporting it**, so those files are named rather than guessed at.
+
+  The section also records that **.NET MAUI will not be added** — a decision, not a backlog item.
+  The same XAML measures differently per platform (`LineHeight` applies only to wrapped text on
+  Android and to single lines on Windows; `FontSize` can be `OnPlatform`; `FontAutoScalingEnabled`
+  lets the user's system text size change it at run time). *Does this text fit* has no single answer
+  there, so there is no honest one to give.
+
+### Added
 - **`--rules`: print what this tool reports, without measuring anything.** The last of the four
   tools' CLI differences. No project path needed — someone typing it does not yet know what to scan.
 

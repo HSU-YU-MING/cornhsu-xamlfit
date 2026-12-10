@@ -838,6 +838,38 @@ and the last one is below the panel" needs the available height, which this vers
 | Window frame, scroll bar width | taken at the display scaling where they are largest in DIPs |
 | Default UI font per language | only Traditional Chinese was measured on a real system; the others are from Windows' font configuration. Override with `defaultFontByCulture` |
 
+## Which frameworks it reads
+
+```bash
+xamlfit --rules      # the frameworks section is in here, next to what it reports
+```
+
+| | |
+|---|---|
+| **reads** | WPF |
+| **found, named, not analysed** | WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms |
+
+Both `.xaml` and `.axaml` are scanned. `.axaml` is Avalonia's own extension, and this tool reads
+WPF — so scanning it is not about analysing it, it is about being able to see it. A tool that never
+looks at `.axaml` tells an Avalonia project `0 XAML file(s)`, which reads exactly like *you pointed
+me at the wrong folder*.
+
+The chrome table, the default font and every layout rule here were measured against real WPF
+windows. **Claiming a framework without measuring it is worse than not supporting it**, so files
+from another framework are named rather than guessed at.
+
+### .NET MAUI will not be added
+
+This is a decision, not a backlog item. The same XAML measures differently per platform:
+
+- `LineHeight` applies only to wrapped text on Android, and to single lines on Windows
+- `FontSize` can be written as `OnPlatform`
+- `FontAutoScalingEnabled` lets the user's system text size change it **at run time**
+
+So *does this text fit* has no single answer in MAUI. Giving one answer anyway would break the two
+rules this tool is built on: tell measured apart from unmeasured, and ship no rule that was not
+checked against the real thing.
+
 ## Asking what it reports
 
 ```bash

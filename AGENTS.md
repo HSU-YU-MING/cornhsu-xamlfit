@@ -360,6 +360,20 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
   `missing-resource-file`（專案設定）不進 SARIF，所以 GitHub 的 Security tab 永遠不顯示它們。
   使用者在那裡看不到就當成沒這回事 —— 那正是「沒分析」被讀成「沒問題」（憲法第 2 條），
   所以目錄標 `[json only]` 並印一句「an empty Security tab is not a clean project」，測試釘著那句。
+- **`.axaml` 要掃，而且理由不是「支援 Avalonia」。** 這支讀 WPF；收 `.axaml` 是因為不收的時候,
+  一個真正的 Avalonia 專案在它眼裡是「0 個 XAML 檔」—— 那句話跟「掃描根目錄打錯了」長得一樣,
+  使用者沒辦法分辨。收進來之後走既有的 `DialectOf` 那條路：點名、不分析。
+  **憲法第 2 條要分開的兩件事裡，「工具沒看到」也包括「工具沒去找」。**
+  ⚠ `EnumerateFiltered` 收一組副檔名、走**一趟**。不要改成每種副檔名各走一趟再接起來：
+  排序是在最後一次做的，分兩趟會得到兩段各自排好的清單，而「同名定義取第一個」跟著順序走。
+- **`XamlScanner.ForeignDialects` 與 `--rules` 的框架一節是同一份。** 兩邊各寫一次的話，加一種
+  方言就會變成「報告點得出名字、但問它支援什麼的人看不到」。`RulesTests` 走那張表的每一筆去問
+  目錄，漏一個就紅。⚠ WinUI／UWP 不在那張表裡（它跟 WPF 共用預設命名空間 URI，靠 `using:` 對
+  `clr-namespace:` 的記號分，沒記號的還要看鄰居），但目錄照樣要提它 —— 另外一條測試釘著。
+- **MAUI 是明文不做，寫在 README 與 `--rules` 裡。** 理由是可查核的事實而不是「太難」：
+  `LineHeight` 在 Android 只影響換行的文字、Windows 連單行也算；`FontSize` 可以是 `OnPlatform`；
+  `FontAutoScalingEnabled` 讓系統字級在執行期改變它。「這段字放得下嗎」在那裡沒有單一答案。
+  測試釘著 `FontAutoScalingEnabled` 這個字樣，免得理由被縮成一句「不支援」。
 - 本機沒有 `jq`（**不要為此下載執行檔**）；CI 有。本機要斷言就用 `node`。
 - 專案裡有 `.claude/worktrees/` 的副本，掃描一定要排除點開頭的目錄，否則重複計算三倍。
 
