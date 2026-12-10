@@ -345,6 +345,14 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 - **`ScanResult.Only` 不縮盲區清單**（`MissingFonts`、`ExternalThemes`、`Strings`）。
   少看一個資料夾不會讓缺的字型變齊，而縮小「工具沒看到什麼」正是讓人把「沒分析」讀成
   「沒問題」的方式。`PathFilterTests` 兩條測試釘著，改成跟著縮會紅。
+- **目錄是雙語的，而 `RuleDoc.Full` 刻意只有英文。** 並排寫在同一個 `Lang.T` 呼叫裡（不走
+  `Zh` 的樣式表：那張表的前提是「句子只在某個計數器非零時才印、要掃原始碼才問得到」，而目錄
+  每一次都整份印出來）。⚠ `Full` 唯一的出口是 SARIF 的 `fullDescription`，進 GitHub 的
+  Security tab、是給程式讀的 —— 翻它等於讓一個機器讀的輸出隨語言分叉。
+  ⚠ 對齊的那幾欄（slug、判定、`[json only]`、框架名、退出碼）不翻：識別字，而且翻了欄就歪了。
+  守門的方向跟報告那邊**相反**：`The_catalogue_is_translated_line_by_line` 要求「兩種語言長得
+  一樣的行必須全部是那幾欄」，所以加英文而忘了中文會紅。左欄的空白數兩種語言各自算
+  （「讀取」4 欄、「找到、點名、不分析」18 欄，都補到 28）—— 不是同一個補法。
 - **`--rules` 與 SARIF 的規則清單是同一張表**（`Analysis.Rules.Catalogue`）。那張表原本住在
   `CheckReport.ToSarif` 裡；為了新目錄再抄一份，改了一邊另一邊就會靜靜變成舊文案，而 SARIF 進
   GitHub 的 Security tab，沒有人會把它跟 CLI 的輸出並排比對。`RulesTests` 釘著兩件事：兩邊同一份、

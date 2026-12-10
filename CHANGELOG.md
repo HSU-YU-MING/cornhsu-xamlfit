@@ -27,6 +27,27 @@ This project follows [Semantic Versioning](https://semver.org/).
   there, so there is no honest one to give.
 
 ### Added
+- **The rule catalogue speaks Chinese**: `xamlfit --rules --lang zh-Hant`. `--rules` took no other
+  argument before, so this is the one flag it accepts; an unknown language id is exit 2, not a quiet
+  fall back to English.
+
+  The slugs, severities, `[json only]`, option names and framework names stay English: they are
+  identifiers — `--json`, SARIF and CI scripts match on them — and the columns are aligned around
+  them, which double-width Chinese would break.
+
+  English and Chinese sit side by side in the same `Lang.T` call rather than going through `Zh`,
+  the table the report translation uses. That table exists because most of a report's sentences print
+  only when some counter is non-zero, so finding them means scanning the source; the catalogue prints
+  all of itself on every run. Side by side also lets each language wrap its own way — Chinese is
+  double-width, so wrapping it at the English line breaks leaves every line half a sentence.
+
+  ⚠ `RuleDoc.Full` stays English in both. Its only outlet is SARIF's `fullDescription`, which goes
+  to the GitHub Security tab and is read by machines; translating it would mean forking a
+  machine-readable output per language.
+
+  The gate is the other way round from the report's: a line that comes out **identical in both
+  languages** must be one of the aligned columns, so adding English prose without Chinese fails the
+  build. This brings the catalogue level with XamlA11y's and XamlKeys'.
 - **`--rules`: print what this tool reports, without measuring anything.** The last of the four
   tools' CLI differences. No project path needed — someone typing it does not yet know what to scan.
 

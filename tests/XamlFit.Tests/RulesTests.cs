@@ -16,10 +16,10 @@ namespace XamlFit.Tests;
 /// </summary>
 public class RulesTests
 {
-    private static string Catalogue()
+    private static string Catalogue(XamlFit.Core.Report.Lang? lang = null)
     {
         var w = new StringWriter();
-        Rules.Print(w, 5);
+        Rules.Print(w, 5, lang ?? XamlFit.Core.Report.Lang.En);
         return w.ToString();
     }
 
@@ -34,6 +34,10 @@ public class RulesTests
             Assert.NotNull(doc);
             Assert.NotEqual("", doc.Short);
             Assert.NotEqual("", doc.Full);
+            // 新增一種判定而只寫了英文說明，這裡會紅 —— 那一句會默默照英文印，
+            // 而只有讀中文的使用者看得到，他們會以為那一行本來就是英文
+            Assert.NotEqual("", doc.ShortZh);
+            Assert.NotEqual(doc.Short, doc.ShortZh);
         }
 
         Assert.Equal(Enum.GetValues<FitKind>().Length, Rules.Catalogue.Length);
@@ -169,7 +173,59 @@ public class RulesTests
         Assert.Contains("marginPercent", Catalogue(), StringComparison.Ordinal);
 
         var w = new StringWriter();
-        Rules.Print(w, 12.5);
+        Rules.Print(w, 12.5, XamlFit.Core.Report.Lang.En);
         Assert.Contains("is 12.5% of the slot", w.ToString(), StringComparison.Ordinal);
+
+        var zhW = new StringWriter();
+        Rules.Print(zhW, 12.5, XamlFit.Core.Report.Lang.ZhHant);
+        Assert.Contains("位子的 12.5%", zhW.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 目錄逐行都要翻到。
+    ///
+    /// 做法是**比對兩種語言的輸出**，而不是挑幾句來看：兩邊一模一樣的那些行，必須全部是
+    /// 對齊的那幾欄（slug ＋ 判定 ＋ `[json only]`，與框架名那兩列的右半）—— 那些刻意不翻，
+    /// 因為它們是識別字，而且中文是雙寬字、翻了欄就歪了。
+    ///
+    /// ⚠ 這個形狀是刻意選的：加一段英文而忘了中文，那一段在兩邊會**一模一樣**，於是這條紅。
+    /// 寫成「挑幾句英文確認不見了」的話，新加的那一段永遠不在那張清單上。
+    /// ⚠ 也不要改成「行數要一樣」：兩種語言各自折行，行數本來就可以不同。
+    /// </summary>
+    [Fact]
+    public void The_catalogue_is_translated_line_by_line()
+    {
+        static List<string> Lines(XamlFit.Core.Report.Lang lang) =>
+            [.. Catalogue(lang).Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0)];
+
+        var english = Lines(XamlFit.Core.Report.Lang.En);
+        var chinese = Lines(XamlFit.Core.Report.Lang.ZhHant);
+        Assert.True(english.Count > 35, $"目錄只有 {english.Count} 行 -- 接線是不是變了？");
+
+        var slugs = Enum.GetValues<FitKind>().Select(FitFinding.KindSlug).ToArray();
+        foreach (var line in english.Intersect(chinese, StringComparer.Ordinal))
+            Assert.True(slugs.Any(s => line.Contains(s, StringComparison.Ordinal))
+                        || line.Contains("WPF", StringComparison.Ordinal),
+                $"這一行兩種語言一模一樣，而它不是對齊的那幾欄 —— 中文漏了：{line}");
+
+        // 識別字在中文那一份照舊是它們本來的樣子
+        var zh = string.Join("\n", chinese);
+        foreach (var s in slugs) Assert.Contains(s, zh, StringComparison.Ordinal);
+        Assert.Contains("[json only]", zh, StringComparison.Ordinal);
+        Assert.Contains("marginPercent", zh, StringComparison.Ordinal);
+        Assert.Contains("FontAutoScalingEnabled", zh, StringComparison.Ordinal);
+    }
+
+    [Fact] // ⚠ SARIF 進 GitHub 的 Security tab，是給程式讀的 —— --lang 不能動它
+    public void The_sarif_descriptions_stay_english_whatever_the_language_is()
+    {
+        foreach (var (_, shortText, fullText) in Rules.SarifKinds)
+        {
+            var doc = Rules.Catalogue.Single(r => r.Short == shortText);
+            Assert.Equal(doc.Short, shortText);
+            Assert.Equal(doc.Full, fullText);
+            Assert.Equal(doc.Short, doc.ShortIn(XamlFit.Core.Report.Lang.En));
+            Assert.NotEqual(shortText, doc.ShortIn(XamlFit.Core.Report.Lang.ZhHant));
+        }
     }
 }
