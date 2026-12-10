@@ -1,7 +1,18 @@
 namespace XamlFit.Core.Analysis;
 
-/// <summary>一條規則的對外說明。<c>Short</c> 是一行，<c>Full</c> 是 SARIF 的 fullDescription。</summary>
-public sealed record RuleDoc(FitKind Kind, string Short, string Full);
+/// <summary>
+/// 一條規則的對外說明。<c>Short</c> 是一行，<c>Full</c> 是 SARIF 的 fullDescription。
+///
+/// ⚠ <c>ShortZh</c> 是 <c>Short</c> 的繁體中文，寫在它旁邊 —— 加一條規則時中文的位置就在眼前。
+/// ⚠ <b><c>Full</c> 刻意只有英文</b>：它唯一的出口是 SARIF，而 SARIF 是給程式讀的
+///   （進 GitHub 的 Security tab），不隨 <c>--lang</c> 變。要翻它就得先決定 SARIF 要不要
+///   隨語言分叉，那是另一件事，而且答案是不要。
+/// </summary>
+public sealed record RuleDoc(FitKind Kind, string Short, string ShortZh, string Full)
+{
+    /// <summary>一行說明，照語言挑。</summary>
+    public string ShortIn(Report.Lang lang) => lang.T(Short, ShortZh);
+}
 
 /// <summary>
 /// <c>--rules</c>（0.14）印的規則目錄，**同時也是 SARIF 的規則清單**。
@@ -23,22 +34,31 @@ public static class Rules
     public static readonly RuleDoc[] Catalogue =
     [
         new(FitKind.Overflow, "Text does not fit and is clipped",
+            "文字放不下，被切掉了",
             "The translated string is wider than its slot, the text does not wrap and no trimming is set, so it spills out or is cut off. This case does not raise IsTextTrimmedChanged at runtime, so only static measurement finds it."),
         new(FitKind.Trimmed, "Text is shortened with an ellipsis",
+            "文字被省略號截短了",
             "The translated string is wider than its slot. Trimming is set, so it renders as an ellipsis rather than spilling out, but information is lost."),
         new(FitKind.VerticalClip, "Wrapped text does not fit the fixed height",
+            "換行之後的文字放不進寫死的高度",
             "The string wraps to more lines than the declared height can show, so the tail is cut off."),
         new(FitKind.Reflow, "Wrapped text takes more lines than the source language",
+            "換行之後的行數比原文語言多",
             "The string wraps to more lines than the source language does, and the height is automatic, so the layout grows downward instead of clipping. Nothing is lost; the screen moves."),
         new(FitKind.Tight, "Text nearly fills its slot",
+            "文字幾乎把它的位子填滿了",
             "The string fits but leaves less slack than the configured safety margin, so a small change to the text or the font will break it."),
         new(FitKind.MissingTranslation, "String has no translation in this language",
+            "這個語言沒有這一句的翻譯",
             "The source-language string table has this key and this language's does not, so WPF shows the source text."),
         new(FitKind.PlaceholderMismatch, "Translation does not match the source's format items",
+            "翻譯裡的格式項目跟原文對不上",
             "The source string is a composite format string ({0}, {1}…). The translation uses an index the source does not have or has an unescaped brace, so String.Format throws FormatException (error); or it drops an index, so that value is not shown in this language (warning)."),
         new(FitKind.HardCodedText, "Text written into the XAML of a translated project",
+            "有在做翻譯的專案，卻把這段文字寫死在 XAML 裡",
             "The project has string tables, and this text is not in them: every language shows the same words. Not a width problem, and not always wrong (a product name), which is why it is info."),
         new(FitKind.MissingResourceFile, "A resource family is missing a whole expected language file",
+            "同一組資源檔少了整個語言的那一份",
             "One language of this string table has no file at all, so every string in it falls back to the source language. A project setting, not a defect on one line."),
     ];
 
@@ -57,63 +77,110 @@ public static class Rules
     public static bool IsMeasured(FitKind k) => k is
         FitKind.Overflow or FitKind.Trimmed or FitKind.VerticalClip or FitKind.Reflow or FitKind.Tight;
 
-    public static void Print(TextWriter o, double tightMargin)
+    /// <summary>
+    /// ⚠ 一段散文寫成**一個** <c>Lang.T</c>，裡面用 <c>\n</c> 自己斷行 —— 中文是雙寬字，
+    /// 折點跟英文不一樣，一行一個 <c>T</c> 的話每一行都是半句話，翻出來會散掉
+    /// （XamlContrast 的覆蓋率提示踩過同一件事）。
+    /// ⚠ 用 <c>"\n"</c> 跳脫，**不要用 raw string literal**：CRLF 的工作區會讓它的內容
+    /// 在本機與 CI 上不一樣（PolyMigrate 踩過）。
+    /// ⚠ 對齊的那幾欄（slug、判定、<c>[json only]</c>、框架名、退出碼）**刻意不翻**：
+    /// 那是識別字，而且翻了欄就歪了。
+    /// </summary>
+    public static void Print(TextWriter o, double tightMargin, Report.Lang lang)
     {
-        o.WriteLine("xamlfit measures what each string will actually be as wide as, in every language the");
-        o.WriteLine("project ships, and reports the ones that will not fit the slot the XAML gives them.");
-        o.WriteLine("It never starts your app: https://github.com/HSU-YU-MING/cornhsu-xamlfit");
-        o.WriteLine();
+        void Para(string text, string indent = "  ")
+        {
+            foreach (var line in text.Split('\n')) o.WriteLine(line.Length == 0 ? "" : indent + line);
+        }
+        void Head(string title) { o.WriteLine(); o.WriteLine($"── {title} ──"); }
 
-        o.WriteLine("── width, measured ──");
+        Para(lang.T(
+            "xamlfit measures what each string will actually be as wide as, in every language the\n"
+            + "project ships, and reports the ones that will not fit the slot the XAML gives them.\n"
+            + "It never starts your app: https://github.com/HSU-YU-MING/cornhsu-xamlfit",
+            "xamlfit 量每一句話實際上會有多寬 —— 專案出貨的每一個語言都量 —— 然後報出放不進\n"
+            + "XAML 給它的那個位子的那些。它不會啟動你的 App：\n"
+            + "https://github.com/HSU-YU-MING/cornhsu-xamlfit"), indent: "");
+
+        Head(lang.T("width, measured", "量得到寬度的"));
         foreach (var r in Catalogue.Where(r => IsMeasured(r.Kind))) One(r);
-        o.WriteLine();
 
-        o.WriteLine("── translation completeness (no pixels involved) ──");
+        Head(lang.T("translation completeness (no pixels involved)", "翻譯完整度（跟像素無關）"));
         foreach (var r in Catalogue.Where(r => !IsMeasured(r.Kind))) One(r);
-        o.WriteLine();
 
-        o.WriteLine("── what the severities mean ──");
-        o.WriteLine("  fail  information is lost or the app throws: this is what the gate stops");
-        o.WriteLine("  warn  the screen is wrong or fragile, but nothing is lost outright");
-        o.WriteLine("  info  counted and reported, never gated");
-        o.WriteLine($"  The safety margin behind 'tight' is {tightMargin:0.#}% of the slot (marginPercent in the config, or --margin).");
-        o.WriteLine();
+        Head(lang.T("what the severities mean", "判定是什麼意思"));
+        Para(lang.T(
+            "fail  information is lost or the app throws: this is what the gate stops\n"
+            + "warn  the screen is wrong or fragile, but nothing is lost outright\n"
+            + "info  counted and reported, never gated\n"
+            + $"The safety margin behind 'tight' is {tightMargin:0.#}% of the slot (marginPercent in the config, or --margin).",
+            "fail  資訊掉了，或 App 會丟例外：這是 gate 會擋的那一種\n"
+            + "warn  畫面是錯的、或很脆弱，但沒有東西整個不見\n"
+            + "info  會數、會報，永遠不擋\n"
+            + $"'tight' 背後那個安全邊界現在是位子的 {tightMargin:0.#}%（設定檔的 marginPercent，或 --margin）。"));
 
-        o.WriteLine("── not in code scanning ──");
-        o.WriteLine("  SARIF carries only the kinds above that are not marked [json only], so the GitHub");
-        o.WriteLine("  Security tab never shows those. They are still in --json, --md and the console:");
-        o.WriteLine("  an empty Security tab is not a clean project.");
-        o.WriteLine();
+        Head(lang.T("not in code scanning", "code scanning 看不到的"));
+        Para(lang.T(
+            "SARIF carries only the kinds above that are not marked [json only], so the GitHub\n"
+            + "Security tab never shows those. They are still in --json, --md and the console:\n"
+            + "an empty Security tab is not a clean project.",
+            "SARIF 只帶上面**沒有**標 [json only] 的那幾種，所以 GitHub 的 Security tab 從來不會\n"
+            + "顯示被標的那些。它們照舊在 --json、--md 與主控台裡：\n"
+            + "**Security tab 是空的，不代表專案是乾淨的。**"));
 
-        o.WriteLine("── frameworks ──");
-        o.WriteLine("  reads                       WPF");
-        o.WriteLine("  found, named, not analysed  WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms");
-        o.WriteLine("  Both .xaml and .axaml are scanned. Avalonia's own extension is .axaml, and a tool");
-        o.WriteLine("  that does not even look at it reports '0 XAML files' — which reads exactly like");
-        o.WriteLine("  'you pointed me at the wrong folder'. Found and named is the honest answer.");
+        Head(lang.T("frameworks", "框架"));
+        // ⚠ 左欄補到 28 欄寬。中文是雙寬字，所以空白數不一樣：「讀取」4 欄、
+        //   「找到、點名、不分析」18 欄 —— 兩種語言各自算過，不是同一個補法
+        Para(lang.T(
+            "reads                       WPF\n"
+            + "found, named, not analysed  WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms",
+            "讀取                        WPF\n"
+            + "找到、點名、不分析          WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms"));
+        Para(lang.T(
+            "Both .xaml and .axaml are scanned. Avalonia's own extension is .axaml, and a tool\n"
+            + "that does not even look at it reports '0 XAML files' — which reads exactly like\n"
+            + "'you pointed me at the wrong folder'. Found and named is the honest answer.",
+            ".xaml 與 .axaml 都會掃。.axaml 是 Avalonia 自己的副檔名，而一支連看都不看它的\n"
+            + "工具會回報「0 個 XAML 檔」—— 那句話跟「你把資料夾指錯了」長得一模一樣。\n"
+            + "找到並且點名，才是誠實的答案。"));
         o.WriteLine();
-        o.WriteLine("  The chrome table, the default font and every layout rule here were measured");
-        o.WriteLine("  against real WPF windows. Claiming a framework without measuring it is worse");
-        o.WriteLine("  than not supporting it, so those files are named rather than guessed at.");
+        Para(lang.T(
+            "The chrome table, the default font and every layout rule here were measured\n"
+            + "against real WPF windows. Claiming a framework without measuring it is worse\n"
+            + "than not supporting it, so those files are named rather than guessed at.",
+            "這裡的外框尺寸表、預設字型與每一條版面規則，都是對真的 WPF 視窗量出來的。\n"
+            + "宣稱支援一個框架而沒有真的去量，比不支援糟 —— 所以那些檔是被點名，不是被猜。"));
         o.WriteLine();
-        o.WriteLine("  .NET MAUI will not be added, and that is a decision, not a backlog item:");
-        o.WriteLine("  the same XAML measures differently per platform (LineHeight applies only to");
-        o.WriteLine("  wrapped text on Android, to single lines on Windows; FontSize can be OnPlatform;");
-        o.WriteLine("  FontAutoScalingEnabled lets the user's system text size change it at run time).");
-        o.WriteLine("  'Does this text fit' has no single answer there, so there is no honest one to give.");
+        Para(lang.T(
+            ".NET MAUI will not be added, and that is a decision, not a backlog item:\n"
+            + "the same XAML measures differently per platform (LineHeight applies only to\n"
+            + "wrapped text on Android, to single lines on Windows; FontSize can be OnPlatform;\n"
+            + "FontAutoScalingEnabled lets the user's system text size change it at run time).\n"
+            + "'Does this text fit' has no single answer there, so there is no honest one to give.",
+            ".NET MAUI **不會**加進來，而那是一個決定，不是待辦事項：同一份 XAML 在各平台量\n"
+            + "出來就是不一樣（LineHeight 在 Android 只影響換行的文字、在 Windows 連單行也算；\n"
+            + "FontSize 可以寫成 OnPlatform；而 FontAutoScalingEnabled 讓使用者的系統字級在\n"
+            + "**執行期**改變它）。「這段字放得下嗎」在那裡沒有單一答案，所以也沒有一個誠實的\n"
+            + "答案可以給。"));
+
+        Head(lang.T("exit codes", "退出碼"));
+        Para(lang.T(
+            "0 pass   1 findings at or above --fail-on   2 usage, config or input error\n"
+            + "3 result not trustworthy (nothing could be measured, or coverage below the floor)",
+            "0 通過   1 有達到 --fail-on 的發現   2 用法、設定或輸入檔錯誤\n"
+            + "3 結果不能信（什麼都量不到，或可解析率低於下限）"));
         o.WriteLine();
-        o.WriteLine("── exit codes ──");
-        o.WriteLine("  0 pass   1 findings at or above --fail-on   2 usage, config or input error");
-        o.WriteLine("  3 result not trustworthy (nothing could be measured, or coverage below the floor)");
-        o.WriteLine();
-        o.WriteLine("Exit 3 is the one worth reading twice: it means this run proves nothing, which is");
-        o.WriteLine("different from passing. Missing font metrics are the usual cause.");
+        Para(lang.T(
+            "Exit 3 is the one worth reading twice: it means this run proves nothing, which is\n"
+            + "different from passing. Missing font metrics are the usual cause.",
+            "exit 3 是值得讀兩次的那一個：它的意思是**這一跑什麼都證明不了**，而那跟通過是\n"
+            + "兩件事。最常見的原因是缺字型度量。"), indent: "");
 
         void One(RuleDoc r)
         {
             var tags = InSarif(r.Kind) ? "" : "  [json only]";
             o.WriteLine($"  {FitFinding.KindSlug(r.Kind),-22} {FitFinding.SeveritySlug(DefaultSeverity(r.Kind))}{tags}");
-            o.WriteLine($"      {r.Short}");
+            o.WriteLine($"      {r.ShortIn(lang)}");
         }
     }
 

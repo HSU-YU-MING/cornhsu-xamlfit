@@ -42,15 +42,32 @@ switch (args[0])
     // ⚠ 安全邊界（tight 的門檻）可以用設定檔改，但這裡刻意不讀設定檔：讀了就要先要一個
     //   專案路徑才知道讀哪一份，而這個旗標存在的意義就是「還不知道要掃什麼的時候可以問」。
     //   所以印的是預設值，並且講明它可以被設定檔改。
+    // ⚠ 這裡收 --lang，而且只收它：目錄是雙語的（0.14 只有英文）。形狀照 XamlA11y 的
+    //   `rules [--lang …]` —— 四支要同一個寫法。
     case "--rules":
-        if (args.Length > 1)
+    {
+        var ids = XamlFit.Core.Report.Lang.Ids;
+        if (args.Length > 1 && args[1] != "--lang")
         {
             // 悄悄忽略更糟：打 `--rules check x` 的人會以為順便檢查了
             Console.Error.WriteLine($"--rules prints the rule catalogue and measures nothing -- drop {string.Join(" ", args[1..])}");
             return 2;
         }
-        XamlFit.Core.Analysis.Rules.Print(Console.Out, new CommonOptions().MarginPercent);
+        // 認不得的代號是用法錯誤，不是默默退回英文 —— 那會讓使用者以為翻譯沒做
+        var rulesLang = args[1..] switch
+        {
+            [] => XamlFit.Core.Report.Lang.En,
+            ["--lang", var id] => XamlFit.Core.Report.Lang.ById(id),
+            _ => null,
+        };
+        if (rulesLang is null)
+        {
+            Console.Error.WriteLine($"usage: xamlfit --rules [--lang {ids.Replace(", ", "|", StringComparison.Ordinal)}]");
+            return 2;
+        }
+        XamlFit.Core.Analysis.Rules.Print(Console.Out, new CommonOptions().MarginPercent, rulesLang);
         return 0;
+    }
 
     case "fonts":
         return FontsCommand.Run(args[1..]);

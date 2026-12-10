@@ -694,6 +694,14 @@ xamlfit --rules
 
 這張表就是 SARIF 規則清單用的那一份，所以兩邊不會漂開。
 
+```bash
+xamlfit --rules --lang zh-Hant      # 整份目錄講中文
+```
+
+slug、判定、`[json only]`、選項名與框架名**刻意留英文**：那些是識別字（`--json`、SARIF
+與 CI 腳本比對的就是它們），而且那幾欄是對齊的，中文是雙寬字、翻了欄就歪了。
+SARIF 的 `fullDescription` 在兩種語言下都是英文 —— 它是給程式讀的，不是給人讀的。
+
 ## 縮小掃描範圍
 
 兩個旗標，四支工具同一個形狀：

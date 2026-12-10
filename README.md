@@ -892,6 +892,11 @@ pixel values:
   …
 ```
 
+`--rules --lang zh-Hant` prints the catalogue in Traditional Chinese. The slugs, severities,
+`[json only]`, option names and framework names stay English: they are identifiers, and the columns
+are aligned around them. SARIF's `fullDescription` stays English in every language — it is read by
+machines, not people.
+
 `[json only]` marks the three kinds **SARIF never carries**: `reflow` and `hard-coded-text` are info
 (not defects, and noise in a Security tab), and `missing-resource-file` is a project setting rather
 than a defect on one line. The catalogue says so, and says why it matters:

@@ -236,6 +236,13 @@ expect_output 'empty Security tab is not a clean project'
 run 2 "rules, does not quietly also run a check" --rules check "$DEMO"
 expect_output 'measures nothing'
 
+run 0 "rules, in Chinese" --rules --lang zh-Hant
+expect_output '退出碼'
+
+# 認不得的語言代號是用法錯誤，不是默默退回英文
+run 2 "rules, an unknown language is an error" --rules --lang de
+expect_output 'usage: xamlfit --rules'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"
