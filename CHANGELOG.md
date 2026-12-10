@@ -6,6 +6,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **第二個入口多一種寫法：`xamlfit --screen <f> --expect-fingerprint <f> --expectations <f>`**，
+  旗標直接放在根指令上，不用先打 `screen`。`xamlfit screen --screen …` 完全沒變，兩種寫法
+  同一條路、同一份輸出。
+
+  **為什麼要多這一種**：四件套的第二個入口以前有四種形狀 —— XamlContrast 與 XamlKeys 是裸
+  旗標、這支是 `screen` + 旗標、XamlA11y 是 `recording` + 三個位置參數。旗標是唯一四支都容
+  得下的形狀：XamlContrast 與 XamlKeys 的第一個位置參數是掃描根，裸的 `screen` 關鍵字會跟
+  專案裡同名的資料夾撞，而命令列語法是 XamlContrast 1.x 的凍結面 —— 它永遠加不了子指令。
+  以 `-` 開頭的字則永遠不可能是子指令名，所以這個方向只能是**加別名**，不是改名。
+
+  ⚠ `screen` 子指令**不會**被移除。
+
 - **`.axaml` is scanned.** It is Avalonia's own file extension, and this tool reads WPF only — so
   scanning it is not about analysing it, it is about **being able to see it**. Before, a real
   Avalonia project was `0 XAML file(s)` to this tool, and that sentence reads exactly like

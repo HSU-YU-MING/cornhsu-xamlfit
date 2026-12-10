@@ -226,6 +226,17 @@ expect_output 'no-text-section'
 run 3 "screen, a fit this tool cannot cross-check" screen --screen "$SHARED/pass.json" "${FP[@]}"
 expect_output 'unverified-fit'
 
+# 四件套對齊：旗標那一組是四支共同的寫法。螢幕那一段每一條都要兩種寫法同結果，
+# 這裡抽三條代表：沒有輸入、判定會擋、以及「對不了帳不採信」。
+run 2 "--screen at root, no scenario list" --screen "$SHARED/pass.json" --expect-fingerprint "$TMP/screen/fp.json"
+expect_output '--screen needs --expectations'
+
+run 1 "--screen at root, text clipped where the scenario list forbids it" --screen "$SHARED/violation.json" "${FP[@]}"
+expect_output 'text-clipped'
+
+run 3 "--screen at root, a fit this tool cannot cross-check" --screen "$SHARED/pass.json" "${FP[@]}"
+expect_output 'unverified-fit'
+
 # --rules（四件套對齊）：印目錄就走。不量東西，所以後面跟別的參數是用法錯誤。
 run 0 "rules, no project path needed" --rules
 expect_output 'exit codes'

@@ -107,6 +107,8 @@ internal static class Usage
               Files pair by directory and base name, with neutral, en-US or en as the source.
               Invalid .resx input exits 2; missing inputs or unpaired families can exit 3.
             SCREEN
+              Two spellings, both supported: `xamlfit screen --screen <f> …` and
+              `xamlfit --screen <f> …`. The second is the shape all four tools share.
               --screen <path>      One screen recording (shared screen format). Repeatable; required.
               --expectations <f>   The scenario list: which controls may be ellipsised. Required.
               --expect-fingerprint <f>
