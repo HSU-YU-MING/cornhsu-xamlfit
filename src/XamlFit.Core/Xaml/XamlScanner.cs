@@ -103,6 +103,58 @@ public sealed record ScanResult(
     public IReadOnlyList<CultureStrings> Strings { get; init; } = [];
 
     /// <summary>
+    /// 把結果縮到 --only 指名的那些檔案或資料夾（專案內相對路徑；root 底下的絕對路徑也收）。
+    /// 掃描本身**不能**只掃那幾個檔 —— 樣式、字型、字串表與兄弟元素的寬度都在別的檔案裡，
+    /// 只掃一個檔會靜默量錯。所以是「全部掃完、只報一部分」。
+    ///
+    /// ⚠ 只縮「有檔案歸屬」的那幾項（文字位置、解析失敗、非 WPF 的檔、開了 UseLayoutRounding 的檔）。
+    ///   <see cref="MissingFonts"/>、<see cref="ExternalThemes"/>、<see cref="Strings"/> 與
+    ///   <see cref="FilesScanned"/> **不縮**：前三個是「工具沒看到什麼」與「這個專案的前提是什麼」，
+    ///   而縮小盲區清單是危險的方向（少講一條，使用者就會把「沒分析」讀成「沒問題」）；
+    ///   FilesScanned 的意思就是「掃過幾個檔」，而它真的掃了那麼多。
+    ///   ⚠ 所以 summary.files 會大於「報告涵蓋的檔數」—— CLI 必須把 --only 印出來說明這件事，
+    ///     不然兩個數字擺在一起看起來自相矛盾。
+    /// </summary>
+    /// <param name="unmatched">對不到任何檔案的那幾個值（原樣）。非空時呼叫端要當成輸入錯誤 ——
+    /// 路徑打錯會得到 0 個文字位置，而那是 exit 3，看起來像「這個專案沒有文字」而不是「旗標打錯了」。</param>
+    public ScanResult Only(IReadOnlyList<string> only, string root, out List<string> unmatched)
+    {
+        var wanted = only
+            .Select(o => (Given: o, Rel: Rel(Path.IsPathRooted(o) ? Path.GetRelativePath(root, Path.GetFullPath(o)) : o)))
+            .ToList();
+        var hit = new bool[wanted.Count];
+
+        bool Here(string file)
+        {
+            var rel = Rel(file);
+            var any = false;
+            for (var k = 0; k < wanted.Count; k++)
+                // 檔案本身，或那個資料夾底下。整段比對（Dialogs 不吃 DialogsOld），不分大小寫（Windows）
+                if (string.Equals(rel, wanted[k].Rel, StringComparison.OrdinalIgnoreCase) ||
+                    rel.StartsWith(wanted[k].Rel + "/", StringComparison.OrdinalIgnoreCase)) { hit[k] = true; any = true; }
+            return any;
+        }
+
+        var sites = Sites.Where(s => Here(s.File)).ToList();
+        var parseErrorFiles = ParseErrorFiles.Where(Here).ToList();
+        var foreign = ForeignFiles.Where(f => Here(f.File)).ToList();
+        var rounding = LayoutRoundingFiles.Where(Here).ToList();
+
+        unmatched = [.. wanted.Where((_, k) => !hit[k]).Select(w => w.Given)];
+
+        return this with
+        {
+            Sites = sites,
+            ParseErrors = parseErrorFiles.Count,
+            ParseErrorFiles = parseErrorFiles,
+            ForeignFiles = foreign,
+            LayoutRoundingFiles = rounding,
+        };
+
+        static string Rel(string path) => path.Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/');
+    }
+
+    /// <summary>
     /// 量兄弟元素時，有幾次用到（或想用卻查不到）在地化字串。
     /// 大於 0 代表版面寬度跟著語言變：check 要用每個語言自己的字串表重掃一次才準。
     /// </summary>

@@ -5,6 +5,32 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **`--exclude <fragment>` and `--only <file|folder>`: path filtering on the command line.**
+  `"exclude"` was already a config key; the flag adds to it (repeatable, case-insensitive), so CI can
+  narrow a run without editing the file next to the code. `--only` is new, and deliberately **not** a
+  config key: "only look here this time" is a momentary intent, and in a config file it becomes a
+  permanent shrinking of the report that nothing shows.
+
+  The two are different mechanisms on purpose. `--exclude` filters the **scan** (excluded folders are
+  never entered, so a style defined there goes missing and shows up as an unresolved width).
+  `--only` filters the **report**: the whole project is still scanned, because styles, fonts, string
+  tables and neighbouring elements' widths live in other files — scanning only the named file would
+  measure it wrong, silently.
+
+  Consequences, all pinned by tests (`ScanResult.Only`, `PathFilterTests`): `summary.files` keeps
+  counting every file scanned, so it is larger than what the report covers, and the tool prints the
+  active `--only` to stderr so the two numbers do not look like a contradiction; text sites, parse
+  errors, non-WPF files and the `UseLayoutRounding` list narrow with it; the **blind-spot lists do
+  not** (missing fonts, external themes, string tables) — looking at one folder fewer does not make a
+  missing font appear, and shrinking "what the tool could not see" is how "not analysed" gets read as
+  "no problem". An `--only` that matches no XAML file is **exit 2**, because zero text sites is exit 3
+  and that reads as "this project has no text" instead of "you typed the path wrong".
+
+  `--exclude` and `--only` belong to `check` and `budget`; `screen` and `resources` reject them
+  (there are no XAML paths to filter there), rather than ignoring them silently. Eight new cases in
+  `scripts/verify-cli.sh`.
+
 ### Fixed
 
 - **Text in a bold control was measured too narrow by 0.02 em for every emoji in it**, which could report a

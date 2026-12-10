@@ -34,6 +34,12 @@ internal sealed class CommonOptions
     public List<string> ResxDirs { get; } = [];
     public List<string> Cultures { get; } = [];
     public List<string> Exclude { get; } = [];
+
+    /// <summary>--only：只報這些檔案或資料夾底下的問題（專案內相對路徑）。空 = 全部。
+    /// ⚠ 全專案照舊掃完 —— 樣式、字型與字串表在別的檔案裡，只掃一個檔會量錯。
+    /// 刻意不做成 config 欄位：「這次只看哪裡」是當下的意圖，寫進設定檔會變成一個
+    /// 長期生效、而且在報告裡看不出來的縮水。</summary>
+    public List<string> Only { get; } = [];
     public List<string> AbsentFonts { get; } = [];
     public Dictionary<string, double> Chrome { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> DefaultFontByCulture { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -158,6 +164,13 @@ internal sealed class CommonOptions
                 case "--source-only": o.SourceOnly = true; break;
                 case "--csv-raw": o.CsvRaw = true; break;
                 case "--config": o.ConfigPath = Next(a); break;
+                // 路徑篩選（四件套對齊）。可重複。--exclude 跟 config 的 exclude 取聯集
+                case "--exclude":
+                    if (Next(a) is not { Length: > 0 } ex) { err ??= "--exclude needs a path fragment"; break; }
+                    o.Exclude.Add(ex); break;
+                case "--only":
+                    if (Next(a) is not { Length: > 0 } on) { err ??= "--only needs a file or folder"; break; }
+                    o.Only.Add(on); break;
                 case "--sarif": o.SarifPath = Next(a); break;
                 case "--md": o.MdPath = Next(a); break;
                 case "--msbuild": o.MsBuild = true; break;
