@@ -58,20 +58,29 @@ internal static class Vertical
         Console.WriteLine($"{"family",-26} {"WPF",11} {"metrics",11} {"diff",11}  verdict");
         Console.WriteLine(new string('-', 80));
         var bad = 0;
+        var checked_ = 0;
+        var withGap = 0;
 
-        // ⚠ 要有一支 lineGap 不是 0 的，不然公式裡的 `+ gap` 等於沒驗到（Segoe UI 與正黑體 UI 都是 0，
-        //   Consolas 是 350）。Program.LoadFonts 的清單裡沒有 Consolas，而那份清單餵著另外 285 個
-        //   寬度案例 —— 為了這一關去動它會連帶改掉那些案例的字型鏈，所以這裡自己讀那個檔。
+        // ⚠ 這份清單裡要有一支 lineGap 不是 0 的，不然公式裡的 `+ gap` 等於沒驗到
+        //   （Segoe UI 與正黑體 UI 都是 0，Consolas 是 350）。Program.LoadFonts 的清單裡沒有
+        //   Consolas，而那份清單餵著另外 285 個寬度案例 —— 為了這一關去動它會連帶改掉那些案例的
+        //   字型鏈，所以 Metrics 自己去系統字型資料夾讀。
+        //
+        // ⚠ **少一支字型不算這一關失敗。** 正黑體 UI 是繁中 Windows 才一定有的；在別的機器
+        //   （GitHub 的 windows runner）上找不到它而判紅，是為了跟這一關無關的理由擋人，
+        //   而假警報會讓人把整關關掉（憲法第 4 條）。少的那一支報成 SKIP。
+        //   擋的是另一件事：**最後要真的驗到東西**，而且要驗到一支 lineGap 不是 0 的 —— 見迴圈後面。
         foreach (var family in (string[])["Segoe UI", "Microsoft JhengHei UI", "Consolas"])
         {
             var wpf = new FontFamily(family).LineSpacing;
             var m = Metrics(fonts, family);
             if (m is null)
             {
-                Console.WriteLine($"{family,-26} {wpf,11:F6} {"(no metrics)",11} {"-",11}  WRONG: 這一支量不到，公式就沒驗到");
-                bad++;
+                Console.WriteLine($"{family,-26} {wpf,11:F6} {"(no metrics)",11} {"-",11}  SKIP (這台機器沒有這支字型)");
                 continue;
             }
+            checked_++;
+            if (m.LineGap != 0) withGap++;
             var mine = m.UnitsPerEm == 0 ? 0 : (double)m.LineHeight / m.UnitsPerEm;
             var gap = m.LineGap == 0 ? "" : $"  (lineGap {m.LineGap})";
             var diff = Math.Abs(wpf - mine);
@@ -80,6 +89,19 @@ internal static class Vertical
             if (!ok) bad++;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{family,-26} {wpf,11:F6} {mine,11:F6} {diff,11:E2}  {(ok ? "exact" : "WRONG: 公式對不上")}{gap}"));
+        }
+
+        // 全部 SKIP 掉的話上面一行 WRONG 都不會印，而「沒有 WRONG」看起來就像通過了 ——
+        // 那正是憲法第 2 條要分開的兩件事。驗到 0 支、或一支 lineGap 都沒驗到，都是這一關失敗。
+        if (checked_ == 0)
+        {
+            Console.WriteLine("WRONG: 一支字型都量不到，這一關什麼都沒驗 —— 不要讀成通過");
+            bad++;
+        }
+        else if (withGap == 0)
+        {
+            Console.WriteLine($"WRONG: 量到的 {checked_} 支 lineGap 都是 0，公式裡的 + gap 這一項沒驗到");
+            bad++;
         }
         return bad;
     }

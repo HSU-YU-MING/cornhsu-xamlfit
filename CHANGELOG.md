@@ -36,6 +36,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   把現在**看不到**的形狀（固定 Grid 列、外層 Border、會裁的祖先、可以滾的 ScrollViewer）
   也釘成案例 —— 漏看要是已知的。
 
+  ⚠ 少一支字型報 SKIP 不報紅（正黑體 UI 只有繁中 Windows 一定有），但「沒有 WRONG」不等於
+  通過：驗到 0 支、或驗到的全部 `lineGap` 都是 0，都算這一關失敗。
+  ⚠ `LayoutOracle` 整支在 CI 裡一次都沒跑過（既有的 285 案也一樣），所以這一關是手動驗收的一環。
+
 ### Added
 - **第二個入口多一種寫法：`xamlfit --screen <f> --expect-fingerprint <f> --expectations <f>`**，
   旗標直接放在根指令上，不用先打 `screen`。`xamlfit screen --screen …` 完全沒變，兩種寫法
