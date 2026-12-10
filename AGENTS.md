@@ -391,12 +391,27 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 
 ```bash
 dotnet test XamlFit.slnx -c Release          # 987 個單元測試（改到語言相關的程式時，再用 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 跑一次）
+dotnet format XamlFit.slnx --verify-no-changes   # CI 的一關，不過直接紅（見下面「dotnet format 是 CI 的一關」）
 bash scripts/verify-demo.sh                  # 示範專案：預期 exit 1 + 五種判定各一個
 bash scripts/verify-budget.sh                # budget 不擋門 + 每列都有具名 status
 bash scripts/verify-cli.sh                   # 50 條 CLI 路徑的退出碼
 bash scripts/verify-readme-facts.sh          # README 的 Action 範例釘的版本 = CHANGELOG 最新版（--update 重貼）
 dotnet run -c Release --project prototype/LayoutOracle   # 285 案 vs 真的 WPF 視窗（--check 用檢查模式的排法再跑一次；--wrap 比換行的行數；--popups 量快顯的內距）（Windows）；有高估就回 1
 ```
+
+## `dotnet format` 是 CI 的一關（2026-12-10 起）
+
+**送 PR 前跑一次 `dotnet format XamlFit.slnx`**，不然會為了縮排來回一趟。XamlContrast 從一開始
+就有這個 job，另外三支沒有，於是風格一路漂 —— 這一關是把四支拉到同一個位子。
+
+⚠ 它守的是**既有一致的排版**：縮排、空白，以及**初始化一行一個元素**。主觀的風格規則
+（`var`、大括號、this 限定）在 `.editorconfig` 裡留 suggestion，刻意不強制改寫。
+
+⚠ **一行塞多個元素的查表會被攤開成一行一個。** 補這一關的時候真的攤了幾張
+（最明顯的是對照表那一類），讀起來比原本鬆 —— 那是這一關的代價，不是誰寫錯了。
+XamlContrast 早就是這個樣子（實查：它一個一行多元素的初始化都沒有），所以攤開才叫對齊。
+⚠ 想把那種表留成一行的話，`.editorconfig` 裡**沒有**關得掉它的那一格（實測加了沒用）。
+要留就得整個不要這一關，而那就是回到風格繼續漂。
 
 **來源語言自我檢驗**（沒有腳本，手動跑）：對一個已經出貨的 App 跑
 `xamlfit check <root> --source-only`。寫死的文字理應都裝得下 —— 報出溢出就先懷疑工具。

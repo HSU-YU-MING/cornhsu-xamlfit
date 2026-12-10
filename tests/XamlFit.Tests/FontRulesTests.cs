@@ -97,7 +97,12 @@ public class StrictFontResolutionTests
 
     private static FontMetrics Face(string family, int weight, int start, int end, int advance) => new()
     {
-        Family = family, Weight = weight, UnitsPerEm = 1000, Ascender = 800, Descender = -200, DefaultAdvance = 500,
+        Family = family,
+        Weight = weight,
+        UnitsPerEm = 1000,
+        Ascender = 800,
+        Descender = -200,
+        DefaultAdvance = 500,
         Ranges = [new AdvanceRange(0x20, 0x7E, 500), new AdvanceRange(start, end, advance)],
     };
 
@@ -173,7 +178,11 @@ public class StrictFontResolutionTests
 
     private static FontMetrics KanaFont(string family, int kanaAdvance) => new()
     {
-        Family = family, UnitsPerEm = 1000, Ascender = 800, Descender = -200, DefaultAdvance = 500,
+        Family = family,
+        UnitsPerEm = 1000,
+        Ascender = 800,
+        Descender = -200,
+        DefaultAdvance = 500,
         Ranges = [new AdvanceRange(0x20, 0x7E, 500), new AdvanceRange(0x3040, 0x30FF, kanaAdvance), new AdvanceRange(0x4E00, 0x9FFF, 1000)],
     };
 

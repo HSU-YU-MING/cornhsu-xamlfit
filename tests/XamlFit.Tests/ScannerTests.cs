@@ -602,7 +602,8 @@ public class ScannerTests
         var aliased = Scan(
             new ScanOptions
             {
-                DefaultFontFamily = MonoFamily, DefaultFontSize = MonoSize,
+                DefaultFontFamily = MonoFamily,
+                DefaultFontSize = MonoSize,
                 TreatAs = new Dictionary<string, string> { ["GridEx"] = "Grid" },
             },
             ("Main.xaml", Window(page)));

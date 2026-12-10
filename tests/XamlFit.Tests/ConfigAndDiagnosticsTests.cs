@@ -93,16 +93,16 @@ public class DiagnosticsTests
     private static FitFinding Finding(
         FitKind kind = FitKind.Overflow, FitSeverity sev = FitSeverity.Fail,
         string text = "Speichern", string site = "Views/Main.xaml:42") => new()
-    {
-        Kind = kind,
-        Severity = sev,
-        Key = "Save",
-        Culture = "de",
-        Text = text,
-        Site = site,
-        LimitPx = 70,
-        ActualPx = 83.6,
-    };
+        {
+            Kind = kind,
+            Severity = sev,
+            Key = "Save",
+            Culture = "de",
+            Text = text,
+            Site = site,
+            LimitPx = 70,
+            ActualPx = 83.6,
+        };
 
     [Theory]
     [InlineData("Views/Main.xaml:42", "Views/Main.xaml", 42)]

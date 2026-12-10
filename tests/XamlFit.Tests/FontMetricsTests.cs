@@ -416,13 +416,19 @@ public class FontResolverTests
     /// <summary>只有 Regular 一個字重的 emoji 字型；<c>✓</c> 的寬度用真的 Segoe UI Emoji 量到的 1534 單位。</summary>
     private static FontMetrics OneWeightEmoji(int weight) => new()
     {
-        Family = "Segoe UI Emoji", Weight = weight, UnitsPerEm = 2048, DefaultAdvance = 2048,
+        Family = "Segoe UI Emoji",
+        Weight = weight,
+        UnitsPerEm = 2048,
+        DefaultAdvance = 2048,
         Ranges = [new AdvanceRange(0x2713, 0x2714, 1534)],
     };
 
     private static FontMetrics Plain(string family, int weight) => new()
     {
-        Family = family, Weight = weight, UnitsPerEm = 1000, DefaultAdvance = 500,
+        Family = family,
+        Weight = weight,
+        UnitsPerEm = 1000,
+        DefaultAdvance = 500,
         Ranges = [new AdvanceRange(0x20, 0x7E, weight == 700 ? 600 : 500)],
     };
 
@@ -487,7 +493,11 @@ public class FontResolverTests
         var face = Plain("Indic", 400);
         face = new FontMetrics
         {
-            Family = face.Family, Weight = 400, UnitsPerEm = 1000, DefaultAdvance = 500, Ranges = face.Ranges,
+            Family = face.Family,
+            Weight = 400,
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
+            Ranges = face.Ranges,
             Indic = new Dictionary<string, IReadOnlyDictionary<string, int>>
             {
                 ["deva"] = new Dictionary<string, int> { ["2325"] = 10, ["2326"] = 20, ["+2325,2359"] = -300 },

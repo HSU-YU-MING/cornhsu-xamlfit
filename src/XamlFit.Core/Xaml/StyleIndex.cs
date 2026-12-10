@@ -176,7 +176,8 @@ public sealed class StyleIndex
             _ => "Normal",
         };
         var record = new StyleRecord($"({theme.Id})", keyed ? name : null, control.TargetType, null, null, false, setters,
-            false, null, null, null) { Theme = control };
+            false, null, null, null)
+        { Theme = control };
         _themeRecords[(theme, name, keyed)] = record;
         return record;
     }

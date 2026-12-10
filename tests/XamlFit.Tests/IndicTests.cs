@@ -104,7 +104,9 @@ public class IndicTests
         const int Na = 0x0B28, Pha = 0x0B2B, Ya = 0x0B2F, Halant = 0x0B4D, Nukta = 0x0B3C;
         var face = new FontMetrics
         {
-            Family = "Orya", UnitsPerEm = 1000, DefaultAdvance = 500,
+            Family = "Orya",
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
             Ranges = [new AdvanceRange(0x0B00, 0x0B7F, 400)],
             Indic = new Dictionary<string, IReadOnlyDictionary<string, int>>
             {
@@ -128,7 +130,9 @@ public class IndicTests
         Assert.Equal(0, IndicClusters.Match([0x1798, 0x17B6, 0x17CC], 0, k));          // 接在母音後面也不行
         var face = new FontMetrics
         {
-            Family = "Khmr", UnitsPerEm = 1000, DefaultAdvance = 500,
+            Family = "Khmr",
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
             Ranges = [new AdvanceRange(0x1780, 0x17FF, 400)],
             Indic = new Dictionary<string, IReadOnlyDictionary<string, int>> { ["khmr"] = new Dictionary<string, int>() },
         };
@@ -209,7 +213,9 @@ public class IndicTests
         const int Da = 0x0AA6, Dda = 0x0AA1, Anusvara = 0x0A82;
         var face = new FontMetrics
         {
-            Family = "Gujr", UnitsPerEm = 1000, DefaultAdvance = 500,
+            Family = "Gujr",
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
             Ranges = [new AdvanceRange(0x0A80, 0x0AFF, 400)],
             Indic = new Dictionary<string, IReadOnlyDictionary<string, int>> { ["gujr"] = new Dictionary<string, int> { [IndicClusters.BoundaryKey([Da, Anusvara])] = 80 } },
         };
@@ -395,7 +401,9 @@ public class IndicTests
         };
         FontMetrics Gujr() => new()
         {
-            Family = "Gujr", UnitsPerEm = 1000, DefaultAdvance = 500,
+            Family = "Gujr",
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
             Ranges = [new AdvanceRange(0x0A80, 0x0AFF, 400)],
             Indic = new Dictionary<string, IReadOnlyDictionary<string, int>> { ["gujr"] = data },
         };

@@ -162,9 +162,15 @@ public class TranslationCompletenessTests
         // 鍵名、譯文、路徑都來自 repo：貼成 PR 留言時不能變成連結、圖片或 @ 提及（Parity、XamlContrast 都出過這個安全修正）
         var finding = new FitFinding
         {
-            Kind = FitKind.MissingTranslation, Severity = FitSeverity.Warn,
-            Key = hostile, Culture = "de", Text = hostile, Site = hostile + ".resx:3",
-            LimitPx = 0, ActualPx = 0, Warning = "no value",
+            Kind = FitKind.MissingTranslation,
+            Severity = FitSeverity.Warn,
+            Key = hostile,
+            Culture = "de",
+            Text = hostile,
+            Site = hostile + ".resx:3",
+            LimitPx = 0,
+            ActualPx = 0,
+            Warning = "no value",
         };
         var result = new CheckResult(new CheckSummary(), [finding]);
         var md = XamlFit.Core.Report.CheckMarkdown.ToMarkdown(result, [finding], 0, 0, [], []);

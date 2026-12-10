@@ -15,18 +15,18 @@ public class ArabicTests
 
     private static ArabicShapes Shapes(
         Dictionary<long, int>? pairs = null, Dictionary<long, int>? triples = null, int[]? pairLetters = null) => new()
-    {
-        Forms = new Dictionary<int, int[]>
         {
-            [Beh] = [400, 300, 300, 350],          // 獨立、字首、字中、字尾
-            [Meem] = [450, 350, 350, 400],
-            [YehBarree] = [600, 600, 600, 500],    // 只接右邊：字首＝獨立、字中＝字尾
-        },
-        Pairs = pairs ?? [],
-        PairLetters = (pairLetters ?? [Beh, Meem, YehBarree]).ToHashSet(),
-        Triples = triples ?? [],
-        TripleLetters = new HashSet<int> { YehBarree },
-    };
+            Forms = new Dictionary<int, int[]>
+            {
+                [Beh] = [400, 300, 300, 350],          // 獨立、字首、字中、字尾
+                [Meem] = [450, 350, 350, 400],
+                [YehBarree] = [600, 600, 600, 500],    // 只接右邊：字首＝獨立、字中＝字尾
+            },
+            Pairs = pairs ?? [],
+            PairLetters = (pairLetters ?? [Beh, Meem, YehBarree]).ToHashSet(),
+            Triples = triples ?? [],
+            TripleLetters = new HashSet<int> { YehBarree },
+        };
 
     private static FontMetrics Face(ArabicShapes? dflt = null, ArabicShapes? ara = null, KerningTable? kerning = null)
     {
@@ -234,7 +234,9 @@ public class ArabicTests
             triples: new() { [ArabicShapes.Key3(Beh, 1, Meem, 2, YehBarree, 3)] = 70 });
         var face = new FontMetrics
         {
-            Family = "ArabicTest", UnitsPerEm = 1000, Ranges = [new AdvanceRange(0x0621, 0x06D2, 400)],
+            Family = "ArabicTest",
+            UnitsPerEm = 1000,
+            Ranges = [new AdvanceRange(0x0621, 0x06D2, 400)],
             Arabic = new Dictionary<string, ArabicShapes> { ["dflt"] = dflt, ["URD "] = urd, ["ARA "] = ara },
         };
         var json = MetricsFile.FromMetrics([face], "test", new DateOnly(2026, 11, 15)).ToJson();

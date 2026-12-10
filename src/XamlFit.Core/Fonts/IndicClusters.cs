@@ -328,8 +328,11 @@ public static class IndicClusters
         Ra = 0x0CB0,
         Split = new()
         {
-            [0x0CC0] = [0x0CBF, 0x0CD5], [0x0CC7] = [0x0CC6, 0x0CD5], [0x0CC8] = [0x0CC6, 0x0CD6],
-            [0x0CCA] = [0x0CC6, 0x0CC2], [0x0CCB] = [0x0CC6, 0x0CC2, 0x0CD5],
+            [0x0CC0] = [0x0CBF, 0x0CD5],
+            [0x0CC7] = [0x0CC6, 0x0CD5],
+            [0x0CC8] = [0x0CC6, 0x0CD6],
+            [0x0CCA] = [0x0CC6, 0x0CC2],
+            [0x0CCB] = [0x0CC6, 0x0CC2, 0x0CD5],
         },
     };
 
@@ -565,9 +568,24 @@ public static class IndicClusters
     public static string? LanguageSystem(string? language) =>
         (language ?? "").Split('-', '_')[0].ToLowerInvariant() switch
         {
-            "mr" => "MAR", "hi" => "HIN", "ne" => "NEP", "ta" => "TAM", "sa" => "SAN", "kok" => "KOK",
-            "bn" => "BEN", "as" => "ASM", "pa" => "PAN", "gu" => "GUJ", "or" => "ORI", "te" => "TEL", "kn" => "KAN",
-            "ml" => "MAL", "si" => "SNH", "km" => "KHM", "my" => "BRM", "bo" => "TIB",
+            "mr" => "MAR",
+            "hi" => "HIN",
+            "ne" => "NEP",
+            "ta" => "TAM",
+            "sa" => "SAN",
+            "kok" => "KOK",
+            "bn" => "BEN",
+            "as" => "ASM",
+            "pa" => "PAN",
+            "gu" => "GUJ",
+            "or" => "ORI",
+            "te" => "TEL",
+            "kn" => "KAN",
+            "ml" => "MAL",
+            "si" => "SNH",
+            "km" => "KHM",
+            "my" => "BRM",
+            "bo" => "TIB",
             _ => null,
         };
 

@@ -26,7 +26,8 @@ public sealed class MetricsFile
     [JsonPropertyName("schemaVersion")] public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     [JsonPropertyName("generatedBy")] public string GeneratedBy { get; set; } = "xamlfit";
     [JsonPropertyName("generatedOn")] public string GeneratedOn { get; set; } = "";
-    [JsonPropertyName("note")] public string Note { get; set; } =
+    [JsonPropertyName("note")]
+    public string Note { get; set; } =
         "Advance widths, kerning adjustments and the widths of shaped letters and clusters only. Contains no glyph outlines and no font software.";
     [JsonPropertyName("fonts")] public List<FontEntry> Fonts { get; set; } = [];
 
