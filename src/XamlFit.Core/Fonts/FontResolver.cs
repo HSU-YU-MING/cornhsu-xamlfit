@@ -179,11 +179,26 @@ public sealed class FontResolver
                 if (_absent.Contains(key) || !_byFamily.TryGetValue(key, out var faces)) continue;
                 // 後備的那個家族也一樣：挑最接近、而且畫得出這個字的字面
                 foreach (var face in OrderedFaces(faces, weight, style))
-                    if (face.TryAdvance(cp, out _)) { found = (face, scale); break; }
+                    if (face.TryAdvance(cp, out _)) { found = (Embolden(face, faces), scale); break; }
                 if (found is not null) break;
             }
             cache[cp] = found;
             return found;
+        }
+
+        // ⚠ 後備字型的寬度**會**隨字重變，即使那個家族只有一個字重。
+        //   emoji 的字型（Segoe UI Emoji、Segoe UI Symbol）只有 Regular，元素要粗體的時候
+        //   WPF 自己合成粗體，並且把每個字加寬 0.02 em（2026-12-10 實量，見 FontMetrics.SyntheticBoldUnits）。
+        //   照 Regular 的數字抄就會每個 emoji 少 0.02 em —— 兩個 emoji 配 16pt 就是 0.64 DIP，
+        //   超過預設容差 0.5，消費端會誤報「結果不可信」。那是假警報，而假警報會讓人把閘門關掉（第 4 條憲法）。
+        //   ⚠ 不要改成「把容差調大」：那會連著放寬所有非 emoji 的字，而那些字現在的差值是 0。
+        // 同一個字面只做一次，之後拿同一個實例 —— 量測用 ReferenceEquals 判斷「還在同一支字型裡」才套字距。
+        var emboldened = new Dictionary<FontMetrics, FontMetrics>();
+        FontMetrics Embolden(FontMetrics face, List<FontMetrics> family)
+        {
+            if (emboldened.TryGetValue(face, out var hit)) return hit;
+            var units = FontMetrics.SyntheticBoldFor(family, weight, face.UnitsPerEm);
+            return emboldened[face] = face.WithSyntheticBold(units);
         }
 
         return new FontLookup(chain, FontMissReason.None, null, declared)

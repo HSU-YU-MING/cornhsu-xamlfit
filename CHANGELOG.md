@@ -7,6 +7,26 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Text in a bold control was measured too narrow by 0.02 em for every emoji in it**, which could report a
+  perfectly good screen recording as `result not trustworthy` (exit 3). Emoji fonts on Windows
+  (`Segoe UI Emoji`, `Segoe UI Symbol`, `Segoe MDL2 Assets`) ship **Regular only**; when the element asks for
+  bold, WPF does not give up — it synthesises the bold and widens every glyph's advance by 0.02 em. The metrics
+  file holds the Regular numbers, so this tool came out 0.02 em short per emoji. Buttons are the common case:
+  button text is usually SemiBold, and two emoji at 16 pt is 0.64 DIP, over the 0.5 default tolerance. A false
+  alarm, and false alarms get gates switched off.
+
+  Measured on WPF, 2026-12-10: the threshold is a **requested weight of 550** (500 does not widen, 550 does), the
+  widening is **per glyph** (`✓✓✓` is 3 × 0.02 em, a surrogate pair counts as one), and it is **exactly 0.02 em at
+  all 11 sizes from 8 to 72 DIP**. It is a property of the face, not of fallback: using those fonts directly as the
+  element's own font widens the same way. The earlier guess — that WPF draws colour emoji (COLR/CBDT) with advances
+  that differ from `hmtx` — was wrong, and the measurement that refutes it is in `docs/校準紀錄.md`:
+  `FormattedText` (Ideal) and `TextBlock.DesiredSize` both agree with the metrics table to within 0.003 DIP.
+
+  *`TextFormattingMode="Display"` now says it cannot measure such a run rather than guessing: how the widening
+  interacts with pixel-grid rounding has not been measured. The widening has only been measured on 2048-unit faces.
+  A declared font that has Regular only, with a bold element, still measures as "not measurable" — that path is
+  unchanged.*
+
 - `screen` printed the same measurement two ways: `needs 97.494140625` on a clipped finding and `needs 97.49` on an
   overflow one, because one path rounded when it built the record and the other did not. Both records now carry the
   recomputed width unrounded and the console formats it, so the two lines of one report agree. Found by feeding the

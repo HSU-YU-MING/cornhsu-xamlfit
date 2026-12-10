@@ -334,6 +334,92 @@ public class FontResolverTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>
+    /// 家族裡一個粗體字面都沒有、而元素要粗體：WPF 自己合成粗體，並且把**每個字**加寬 0.02 em。
+    ///
+    /// ⚠ 這一條守的是一個**真的誤報**。emoji 的字型（Segoe UI Emoji、Segoe UI Symbol）只有 Regular，
+    ///   而按鈕文字幾乎都是 SemiBold。照 Regular 的數字抄，每個 emoji 少 0.02 em ——
+    ///   兩個 emoji 配 16pt 就是 0.64 DIP，超過預設容差 0.5，消費端會說「結果不可信」。
+    ///   那是假警報，而假警報會讓人把閘門關掉（第 4 條憲法）。
+    ///
+    /// 2026-12-10 在 WPF 上實量到的規律（<c>docs/校準紀錄.md</c>）：門檻在要求字重 550（500 不加寬），
+    /// 每個字一次（✓✓✓ 寬 3 × 0.02 em），8～72 DIP 共 11 個字級都是剛好 0.02 em。
+    ///
+    /// ⚠ 這些數字是合成的字面，不是這台機器的字型 —— 度量檔不進 repo（授權），CI 也沒有那些字型。
+    /// </summary>
+    [Theory]
+    [InlineData(400, 1534)]   // 沒到門檻
+    [InlineData(500, 1534)]   // 實量：500 還不加寬
+    [InlineData(600, 1575)]   // 加寬 +41 = 0.02 × 2048（四捨五入）
+    [InlineData(700, 1575)]
+    public void A_fallback_family_without_a_bold_face_gets_wpfs_synthetic_bold_widening(int weight, int expected)
+    {
+        var r = new FontResolver(
+        [
+            FontMetricsExtractor.FromBytes(SyntheticFont.Build("Test Sans", 400)).Single(),
+            FontMetricsExtractor.FromBytes(SyntheticFont.Build("Test Sans", 700)).Single(),
+            OneWeightEmoji(400),
+        ]);
+
+        var fallback = r.Resolve("Test Sans", weight, FontStyleKind.Normal, "Test Sans").Fallback!;
+        var face = fallback(0x2713)!.Value.Face;
+        Assert.True(face.TryAdvance(0x2713, out var advance));
+        Assert.Equal(expected, advance);
+        Assert.Equal(expected - 1534, face.SyntheticBoldUnits);
+    }
+
+    [Fact]
+    public void A_fallback_family_that_has_a_real_bold_face_is_not_emboldened()
+    {
+        var r = new FontResolver(
+        [
+            FontMetricsExtractor.FromBytes(SyntheticFont.Build("Test Sans", 400)).Single(),
+            FontMetricsExtractor.FromBytes(SyntheticFont.Build("Test Sans", 700)).Single(),
+            OneWeightEmoji(400),
+            OneWeightEmoji(700),
+        ]);
+
+        var face = r.Resolve("Test Sans", 600, FontStyleKind.Normal, "Test Sans").Fallback!(0x2713)!.Value.Face;
+        Assert.Equal(0, face.SyntheticBoldUnits);
+        Assert.True(face.TryAdvance(0x2713, out var advance));
+        Assert.Equal(1534, advance);        // 真的粗體字面：照它自己的數字，不加寬
+        Assert.Equal(700, face.Weight);
+    }
+
+    [Fact]
+    public void The_same_emboldened_face_comes_back_as_one_instance()
+    {
+        // 量測用 ReferenceEquals 判斷「還在同一支字型裡」才套字距 ——
+        // 每次都回一個新實例，同一段 emoji 之間的字距就會整段不見。
+        var r = new FontResolver(
+        [
+            FontMetricsExtractor.FromBytes(SyntheticFont.Build("Test Sans", 400)).Single(),
+            FontMetricsExtractor.FromBytes(SyntheticFont.Build("Test Sans", 700)).Single(),
+            OneWeightEmoji(400),
+        ]);
+        var fallback = r.Resolve("Test Sans", 600, FontStyleKind.Normal, "Test Sans").Fallback!;
+        Assert.Same(fallback(0x2713)!.Value.Face, fallback(0x2714)!.Value.Face);
+    }
+
+    [Fact]
+    public void The_widening_is_two_percent_of_the_em_whatever_the_design_units_are()
+    {
+        // 0.02 em：2048 單位的字型是 41（40.96 進位），1000 單位的是 20。
+        FontMetrics[] onlyRegular = [Plain("One Weight", 400)];
+        Assert.Equal(41, FontMetrics.SyntheticBoldFor(onlyRegular, 600, 2048));
+        Assert.Equal(20, FontMetrics.SyntheticBoldFor(onlyRegular, 600, 1000));
+        Assert.Equal(0, FontMetrics.SyntheticBoldFor(onlyRegular, 500, 2048));
+        Assert.Equal(41, FontMetrics.SyntheticBoldFor(onlyRegular, 550, 2048));   // 實量：門檻就在這裡
+        Assert.Equal(0, FontMetrics.SyntheticBoldFor([Plain("Both", 400), Plain("Both", 700)], 600, 2048));
+    }
+
+    /// <summary>只有 Regular 一個字重的 emoji 字型；<c>✓</c> 的寬度用真的 Segoe UI Emoji 量到的 1534 單位。</summary>
+    private static FontMetrics OneWeightEmoji(int weight) => new()
+    {
+        Family = "Segoe UI Emoji", Weight = weight, UnitsPerEm = 2048, DefaultAdvance = 2048,
+        Ranges = [new AdvanceRange(0x2713, 0x2714, 1534)],
+    };
+
     private static FontMetrics Plain(string family, int weight) => new()
     {
         Family = family, Weight = weight, UnitsPerEm = 1000, DefaultAdvance = 500,

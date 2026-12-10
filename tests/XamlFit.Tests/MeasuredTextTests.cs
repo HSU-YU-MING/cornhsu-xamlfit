@@ -292,24 +292,26 @@ public class MeasuredTextTests
     /// <summary>
     /// 七個共用樣本在這支工具上的實際判定。
     ///
-    /// ⚠ 三個樣本跟 XamlAudit 的 <c>expectations.json</c> 不一樣，而且**不是這支工具判錯**：
-    /// <c>pass.json</c>、<c>operation-complete.json</c>、<c>operation-interrupted.json</c> 的
-    /// <c>text-fits</c> 欄寫著 <c>pass</c>，實際是「不可信」。
+    /// ⚠ 這七個樣本**沒有一個拿得到 pass**，而且不是這支工具判錯（violation.json 判得出違規，見下面）。
+    /// 共用樣本是合成資料（第 1.7 條自己說的），<c>text.requiredWidth</c> 是手寫的整數 146，
+    /// 而這支工具**不採信匯出端的數字，自己用字型度量重算一次再對帳**。
     ///
-    /// 原因是結構性的：這些樣本是**合成資料**（第 1.7 條自己說的），裡面的 <c>requiredWidth</c>
-    /// 是編出來的數字。而四支消費者裡只有這一支會**自己重算一次**再跟匯出端對帳 —— 編出來的寬度
-    /// 無論用哪一份度量檔都重算不出來，所以這支工具只能說「匯出端說裝得下，我對不了帳，不採信」。
+    /// 2026-12-10 拿真的 Segoe UI 度量實量：重算是 <c>143.94</c>，差 2.06 px，遠超預設容差 0.5 ——
+    /// 判定 <c>measurement-disagrees</c>，整份 exit 3。沒有度量檔的時候走 <c>unverified-fit</c>，
+    /// 0 decided，照樣 exit 3。兩條路都到不了 pass。
     ///
-    /// 換成真資料就不會這樣（真的產出端量的是真字型的真寬度）。要讓共用樣本也能走完這支的判定，
-    /// 上游得二選一：
-    /// <list type="number">
-    /// <item>樣本附一份合成度量檔，讓那些寬度真的重算得出來；或</item>
-    /// <item>把這三個樣本的 <c>text-fits</c> 改成 <c>missing-measurement</c> —— 那才是誠實的預期，
-    ///   而且跟表裡 <c>text-contrast</c> 在同一個樣本上已經寫 <c>missing-measurement</c> 是同一條道理。</item>
-    /// </list>
+    /// 所以上游（XamlAudit）2026-12-10 把 <c>pass.json</c>、<c>operation-complete.json</c>、
+    /// <c>operation-interrupted.json</c> 的 <c>text-fits</c> 三格從 pass 改成 missing-measurement，
+    /// 四份副本跟著換。改法有兩種，選的是這一種：另一種是讓那些寬度真的重算得出來（附一份合成字型的
+    /// 度量檔，或改用真的量出來的數字），但前者會把一支工具專屬的度量檔塞進共用樣本，
+    /// 後者會把樣本綁在某一台機器的字型版本上 —— 寧可那一欄誠實地空著。
     ///
-    /// 在上游決定之前，這個案例釘的是**實際行為**，不是預期表。所以上游改了表、或改了樣本，
-    /// 這裡都會紅 —— 那正是要的：落差不可以靜靜地存在。
+    /// ⚠ <c>violation.json</c> 的 <c>rule-violation</c> **沒有跟著改，不要去「對齊」它**：那一格靠的是
+    /// <c>text.clipped: true</c>，是觀測到的事實，不必重算就報得出來（沒有度量檔實測 exit 1）。
+    /// 匯出端說「裝不下」可以採信，說「裝得下」要消費端自己確認 —— 憲法第 2 條長在資料上就是這個樣子。
+    /// （有度量檔時它會先撞上數字不合而 exit 3；表寫的是沒有度量檔那條路拿得到的答案。）
+    ///
+    /// 這一案釘的是**實際行為**。上游改了表、或改了樣本，這裡與下面那一案都會紅 —— 那正是要的。
     /// </summary>
     [Theory]
     [InlineData("pass", 0, 0, 1)]
@@ -338,14 +340,17 @@ public class MeasuredTextTests
     }
 
     [Fact]
-    public void The_shared_expectations_still_say_pass_for_the_three_samples_this_tool_cannot_confirm()
+    public void The_shared_expectations_say_this_tool_cannot_decide_the_three_synthetic_samples()
     {
-        // 上游一旦改了那三欄（兩種改法都可以，見上面那一案的說明），這裡就會紅，
-        // 提醒把上面的 InlineData 與這一案一起更新。沒有這一案，落差會變成「大家都忘了」。
+        // 上游 2026-12-10 把那三格從 pass 改成 missing-measurement（理由見上面那一案）。
+        // 這一案守的是兩個方向：三格被改回 pass 會紅，violation 那一格被「順手對齊」成
+        // missing-measurement 也會紅 —— 後者是觀測到的事實，跟前三個不是同一種東西。
         var path = Path.Combine(DataFileTests.RepoRoot()!, "samples", "shared-screens", "expectations.json");
         var samples = JsonNode.Parse(File.ReadAllText(path))!["samples"]!.AsObject();
 
         foreach (var sample in new[] { "pass.json", "operation-complete.json", "operation-interrupted.json" })
-            Assert.Equal("pass", samples[sample]!["text-fits"]!.GetValue<string>());
+            Assert.Equal("missing-measurement", samples[sample]!["text-fits"]!.GetValue<string>());
+
+        Assert.Equal("rule-violation", samples["violation.json"]!["text-fits"]!.GetValue<string>());
     }
 }
