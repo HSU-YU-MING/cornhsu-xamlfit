@@ -36,6 +36,22 @@ switch (args[0])
         Console.WriteLine(CommonOptions.ToolVersion());
         return 0;
 
+    // --rules（四件套對齊）：印規則目錄就走，不量任何東西，所以不需要專案路徑。
+    // 刻意是旗標不是子指令 —— 另外三支的第一個位置參數是掃描根，裸的 rules 關鍵字會跟
+    // 同名資料夾撞；這支雖然有子指令，但四支要同一個寫法才叫站在同一個位子。
+    // ⚠ 安全邊界（tight 的門檻）可以用設定檔改，但這裡刻意不讀設定檔：讀了就要先要一個
+    //   專案路徑才知道讀哪一份，而這個旗標存在的意義就是「還不知道要掃什麼的時候可以問」。
+    //   所以印的是預設值，並且講明它可以被設定檔改。
+    case "--rules":
+        if (args.Length > 1)
+        {
+            // 悄悄忽略更糟：打 `--rules check x` 的人會以為順便檢查了
+            Console.Error.WriteLine($"--rules prints the rule catalogue and measures nothing -- drop {string.Join(" ", args[1..])}");
+            return 2;
+        }
+        XamlFit.Core.Analysis.Rules.Print(Console.Out, new CommonOptions().MarginPercent);
+        return 0;
+
     case "fonts":
         return FontsCommand.Run(args[1..]);
 

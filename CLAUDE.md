@@ -345,6 +345,21 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 - **`ScanResult.Only` 不縮盲區清單**（`MissingFonts`、`ExternalThemes`、`Strings`）。
   少看一個資料夾不會讓缺的字型變齊，而縮小「工具沒看到什麼」正是讓人把「沒分析」讀成
   「沒問題」的方式。`PathFilterTests` 兩條測試釘著，改成跟著縮會紅。
+- **`--rules` 與 SARIF 的規則清單是同一張表**（`Analysis.Rules.Catalogue`）。那張表原本住在
+  `CheckReport.ToSarif` 裡；為了新目錄再抄一份，改了一邊另一邊就會靜靜變成舊文案，而 SARIF 進
+  GitHub 的 Security tab，沒有人會把它跟 CLI 的輸出並排比對。`RulesTests` 釘著兩件事：兩邊同一份、
+  以及**宣告給 SARIF 的種類剛好等於它的結果可能出現的種類**（多宣告會列出永遠沒有結果的規則，
+  少宣告會吐出沒宣告過的 `ruleId`，那是不合規的 SARIF）。
+  ⚠ 搬動的時候我把 `placeholder-mismatch` 的 fullDescription 順手改寫了一句，靠「搬完拿舊文案逐字比對」
+  才抓到。已出貨的文案不要在搬動的同時改 —— 搬完先比對，要改另外一次改。
+- **這支工具沒有一張 `DefaultSeverity` 表**，判定在分析時逐筆決定（`placeholder-mismatch` 同一種
+  還有 fail 與 warn 兩個結果，看是多了索引還是少了）。所以 `Rules.DefaultSeverity` 印的是「這一種
+  通常是哪一級」，而且九種都要逐一對 `CheckAnalyzer` 與 `ResourceAudit` 實際指派的值查過（測試釘著），
+  不然目錄會變成一份沒人驗的文件。
+- **目錄要講 SARIF 看不到哪三種，以及為什麼要講。** `reflow`、`hard-coded-text`（info）與
+  `missing-resource-file`（專案設定）不進 SARIF，所以 GitHub 的 Security tab 永遠不顯示它們。
+  使用者在那裡看不到就當成沒這回事 —— 那正是「沒分析」被讀成「沒問題」（憲法第 2 條），
+  所以目錄標 `[json only]` 並印一句「an empty Security tab is not a clean project」，測試釘著那句。
 - 本機沒有 `jq`（**不要為此下載執行檔**）；CI 有。本機要斷言就用 `node`。
 - 專案裡有 `.claude/worktrees/` 的副本，掃描一定要排除點開頭的目錄，否則重複計算三倍。
 

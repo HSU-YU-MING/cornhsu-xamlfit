@@ -226,6 +226,16 @@ expect_output 'no-text-section'
 run 3 "screen, a fit this tool cannot cross-check" screen --screen "$SHARED/pass.json" "${FP[@]}"
 expect_output 'unverified-fit'
 
+# --rules（四件套對齊）：印目錄就走。不量東西，所以後面跟別的參數是用法錯誤。
+run 0 "rules, no project path needed" --rules
+expect_output 'exit codes'
+
+run 0 "rules, says what code scanning never shows" --rules
+expect_output 'empty Security tab is not a clean project'
+
+run 2 "rules, does not quietly also run a check" --rules check "$DEMO"
+expect_output 'measures nothing'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

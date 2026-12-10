@@ -638,6 +638,33 @@ xamlfit screen --screen recordings/preferences.de.json \
 | 視窗邊框、捲軸寬度 | 取 DIP 值最大的那個顯示縮放比例 |
 | 各語言的預設 UI 字型 | 只有繁體中文是在真實系統上量過的；其他來自 Windows 的字型設定。可用 `defaultFontByCulture` 蓋掉 |
 
+## 問它會報什麼
+
+```bash
+xamlfit --rules
+```
+
+不用給專案路徑，什麼都不量。分兩段 —— 混在一起會讓人以為第二段也量了寬度：
+
+```
+── width, measured ──                                     五種寬度判定
+── translation completeness (no pixels involved) ──   四種沒有像素值的
+```
+
+`[json only]` 標的是 **SARIF 永遠不帶**的那三種：`reflow` 與 `hard-coded-text` 是 info
+（不是缺陷，灌進 Security tab 是噪音），`missing-resource-file` 是專案設定、不是某一行的缺陷。
+目錄會講這件事，也會講為什麼要講：
+
+> an empty Security tab is not a clean project（Security tab 空的不等於專案乾淨）
+
+它們照舊在 `--json`、`--md` 與主控台裡。不講才是讓「沒分析」變成「沒問題」的那條路。
+
+目錄還會印判定各代表什麼、`tight` 的安全邊界現在是多少（以及改它的那個選項），
+還有 **exit 3** 是什麼 —— 那一段值得看兩次，因為它的意思是「這次執行證明不了任何事」，
+不等於通過。
+
+這張表就是 SARIF 規則清單用的那一份，所以兩邊不會漂開。
+
 ## 縮小掃描範圍
 
 兩個旗標，四支工具同一個形狀：

@@ -105,21 +105,10 @@ public static partial class CheckDiagnostics
     /// </summary>
     public static string ToSarif(IReadOnlyList<FitFinding> reported, string toolVersion)
     {
-        var kinds = new[]
-        {
-            (FitKind.Overflow, "Text does not fit and is clipped",
-                "The translated string is wider than its slot, the text does not wrap and no trimming is set, so it spills out or is cut off. This case does not raise IsTextTrimmedChanged at runtime, so only static measurement finds it."),
-            (FitKind.VerticalClip, "Wrapped text does not fit the fixed height",
-                "The string wraps to more lines than the declared height can show, so the tail is cut off."),
-            (FitKind.Trimmed, "Text is shortened with an ellipsis",
-                "The translated string is wider than its slot. Trimming is set, so it renders as an ellipsis rather than spilling out, but information is lost."),
-            (FitKind.Tight, "Text nearly fills its slot",
-                "The string fits but leaves less slack than the configured safety margin, so a small change to the text or the font will break it."),
-            (FitKind.PlaceholderMismatch, "Translation does not match the source's format items",
-                "The source string is a composite format string ({0}, {1}…). The translation uses an index the source does not have or has an unescaped brace, so String.Format throws FormatException (error); or it drops an index, so that value is not shown in this language (warning)."),
-            (FitKind.MissingTranslation, "String has no translation in this language",
-                "The source-language string table has this key and this language's does not, so WPF shows the source text."),
-        };
+        // 這張表搬到 Analysis.Rules.Catalogue 了：--rules 與 SARIF 必須是同一份。
+        // 兩邊各留一份的話，改了一邊另一邊會靜靜地變成舊文案,而 SARIF 進 GitHub 的
+        // Security tab,沒有人會把它跟 CLI 的輸出並排比對。RulesTests 釘著兩邊同一份。
+        var kinds = Analysis.Rules.SarifKinds;
 
         var rules = kinds.Select(k => new
         {

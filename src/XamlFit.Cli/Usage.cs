@@ -16,6 +16,8 @@ internal static class Usage
               xamlfit check  <root> [options]     Measure real translations, gate CI (after translation)
               xamlfit resources <root> [options]  Check .resx translations without XAML or font metrics
               xamlfit screen [options]            Judge text in screen data an app export recorded
+              xamlfit --rules                     Print what it reports: every kind with its severity,
+                                                  consequence and whether code scanning sees it
                                                   `--` ends the options: the next argument is <root> even if it starts with -
 
             FONTS EXPORT
