@@ -68,6 +68,49 @@ public class ScannerTests
         Assert.Equal(dialect, scan.ForeignFiles.Single().Dialect);
     }
 
+    [Fact] // ⚠ .axaml 是 Avalonia 的慣用副檔名。只收 .xaml 的時候，一個真正的 Avalonia 專案
+           // 在這支工具眼裡是「0 個 XAML 檔」—— 而那句話跟「掃描根目錄打錯了」長得一模一樣。
+           // 憲法第 2 條要分開的兩件事裡，「工具沒看到」也包括「工具沒去找」
+    public void Avalonias_own_file_extension_is_scanned_and_named()
+    {
+        var scan = Scan(("Views/MainWindow.axaml", "<Window xmlns=\"https://github.com/avaloniaui\"><TextBlock Text=\"x\"/></Window>"));
+
+        var foreign = Assert.Single(scan.ForeignFiles);
+        Assert.Equal("Avalonia", foreign.Dialect);
+        Assert.Contains(".axaml", foreign.File, StringComparison.Ordinal);
+        // 點名了，但一個位置都沒分析：這支工具的內距表、預設字型與版面規則都是 WPF 的
+        Assert.Empty(scan.Sites);
+    }
+
+    [Fact] // 一個 WPF 專案不會有 .axaml，所以多收這個副檔名不該動到 WPF 的答案
+    public void Adding_the_avalonia_extension_does_not_change_a_wpf_project()
+    {
+        var scan = Scan(("MainWindow.xaml", Window(ButtonPage)));
+
+        Assert.Empty(scan.ForeignFiles);
+        Assert.Single(scan.Sites);
+    }
+
+    [Fact] // ⚠ 排序是在列舉的最後一次做的。分兩趟（一趟 .xaml、一趟 .axaml）再接起來會得到
+           // 兩段各自排好的清單，而「同名定義取第一個」這類規則跟著順序走
+    public void Both_extensions_come_back_as_one_sorted_list()
+    {
+        var dir = TempProject(
+            ("b.axaml", "<Window xmlns=\"https://github.com/avaloniaui\"/>"),
+            ("a.xaml", Window(string.Empty)),
+            ("c.xaml", Window(string.Empty)));
+        try
+        {
+            var found = XamlScanner
+                .EnumerateFiltered(dir, XamlScanner.XamlExtensions, [])
+                .Select(Path.GetFileName)
+                .ToList();
+
+            Assert.Equal(["a.xaml", "b.axaml", "c.xaml"], found);
+        }
+        finally { Cleanup(dir); }
+    }
+
     // ───────────────────────── 外部佈景 ─────────────────────────
 
     private const string ButtonPage = "<Button Width=\"100\" Content=\"Save\"/>";

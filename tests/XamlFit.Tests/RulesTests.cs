@@ -112,6 +112,47 @@ public class RulesTests
         }
     }
 
+    [Fact] // ⚠ 這一條把「認得哪些方言」與「目錄印出哪些」綁成同一份。加一種方言而忘了寫進
+           // 目錄，使用者就只能從報告裡偶然看到它 —— 問「你支援什麼」的人看不到
+    public void Every_dialect_it_recognises_is_named_in_the_catalogue()
+    {
+        var text = Catalogue();
+        foreach (var (_, name) in XamlFit.Core.Xaml.XamlScanner.ForeignDialects)
+            Assert.Contains(name, text, StringComparison.Ordinal);
+
+        // WinUI 不在那張表裡（它跟 WPF 共用命名空間），但照樣要提
+        Assert.Contains(XamlFit.Core.Xaml.XamlScanner.WinUiDialect, text, StringComparison.Ordinal);
+    }
+
+    [Fact] // 這支只讀 WPF，而目錄要講清楚「讀」與「找到但不分析」是兩件事
+    public void The_catalogue_says_which_framework_it_actually_measures()
+    {
+        var text = Catalogue();
+        Assert.Contains("reads", text, StringComparison.Ordinal);
+        Assert.Contains("found, named, not analysed", text, StringComparison.Ordinal);
+        // 宣稱支援而沒實查過比不支援糟（憲法第 3 條）—— 目錄要寫出理由，不是只寫結論
+        Assert.Contains("worse", text, StringComparison.Ordinal);
+    }
+
+    [Fact] // ⚠ .axaml 是 Avalonia 的慣用副檔名。收它的理由要寫在目錄裡，不然下一個人會
+           // 覺得這支 WPF 工具掃一個非 WPF 的副檔名是多餘的、順手拿掉
+    public void The_catalogue_says_both_extensions_are_scanned_and_why()
+    {
+        var text = Catalogue();
+        Assert.Contains(".axaml", text, StringComparison.Ordinal);
+        Assert.Contains("wrong folder", text, StringComparison.Ordinal);
+    }
+
+    [Fact] // MAUI 是明文不做，不是還沒做 —— 目錄要說得出為什麼，不然它看起來像待辦
+    public void The_catalogue_says_maui_is_a_decision_not_a_backlog_item()
+    {
+        var text = Catalogue();
+        Assert.Contains("will not be added", text, StringComparison.Ordinal);
+        Assert.Contains("not a backlog item", text, StringComparison.Ordinal);
+        // 理由必須是可查核的事實，不是「太難」
+        Assert.Contains("FontAutoScalingEnabled", text, StringComparison.Ordinal);
+    }
+
     [Fact] // exit 3 是這支工具的核心防線：它說的是「這次執行證明不了任何事」，不是通過
     public void The_catalogue_explains_exit_three()
     {

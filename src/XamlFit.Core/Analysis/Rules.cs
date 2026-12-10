@@ -85,6 +85,23 @@ public static class Rules
         o.WriteLine("  an empty Security tab is not a clean project.");
         o.WriteLine();
 
+        o.WriteLine("── frameworks ──");
+        o.WriteLine("  reads                       WPF");
+        o.WriteLine("  found, named, not analysed  WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms");
+        o.WriteLine("  Both .xaml and .axaml are scanned. Avalonia's own extension is .axaml, and a tool");
+        o.WriteLine("  that does not even look at it reports '0 XAML files' — which reads exactly like");
+        o.WriteLine("  'you pointed me at the wrong folder'. Found and named is the honest answer.");
+        o.WriteLine();
+        o.WriteLine("  The chrome table, the default font and every layout rule here were measured");
+        o.WriteLine("  against real WPF windows. Claiming a framework without measuring it is worse");
+        o.WriteLine("  than not supporting it, so those files are named rather than guessed at.");
+        o.WriteLine();
+        o.WriteLine("  .NET MAUI will not be added, and that is a decision, not a backlog item:");
+        o.WriteLine("  the same XAML measures differently per platform (LineHeight applies only to");
+        o.WriteLine("  wrapped text on Android, to single lines on Windows; FontSize can be OnPlatform;");
+        o.WriteLine("  FontAutoScalingEnabled lets the user's system text size change it at run time).");
+        o.WriteLine("  'Does this text fit' has no single answer there, so there is no honest one to give.");
+        o.WriteLine();
         o.WriteLine("── exit codes ──");
         o.WriteLine("  0 pass   1 findings at or above --fail-on   2 usage, config or input error");
         o.WriteLine("  3 result not trustworthy (nothing could be measured, or coverage below the floor)");

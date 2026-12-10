@@ -638,6 +638,35 @@ xamlfit screen --screen recordings/preferences.de.json \
 | 視窗邊框、捲軸寬度 | 取 DIP 值最大的那個顯示縮放比例 |
 | 各語言的預設 UI 字型 | 只有繁體中文是在真實系統上量過的；其他來自 Windows 的字型設定。可用 `defaultFontByCulture` 蓋掉 |
 
+## 它讀哪些框架
+
+```bash
+xamlfit --rules      # 框架那一節就在裡面，跟「它報什麼」放在一起
+```
+
+| | |
+|---|---|
+| **讀** | WPF |
+| **找到、點名、不分析** | WinUI／UWP、Avalonia、.NET MAUI、Xamarin.Forms |
+
+`.xaml` 與 `.axaml` 都會掃。`.axaml` 是 Avalonia 的慣用副檔名，而這支工具讀的是 WPF ——
+所以掃它不是為了分析，是為了**看得見**。從來不看 `.axaml` 的工具會對一個 Avalonia 專案說
+「0 個 XAML 檔」，而那句話跟「你把掃描根目錄打錯了」長得一模一樣。
+
+這裡的內距表、預設字型與每一條版面規則都是對真的 WPF 視窗量出來的。
+**宣稱支援而沒有實查過，比不支援糟** —— 所以別的框架的檔案是被點名，不是被猜。
+
+### .NET MAUI 明文不做
+
+這是一個決定，不是待辦。同一份 XAML 在各平台量出來就是不一樣：
+
+- `LineHeight` 在 Android 只影響換行的文字，在 Windows 連單行也算
+- `FontSize` 可以寫成 `OnPlatform`
+- `FontAutoScalingEnabled` 讓使用者的系統字級在**執行期**改變它
+
+所以「這段字放得下嗎」在 MAUI 沒有單一答案。硬給一個答案會同時違反這支工具立足的兩條：
+量到的與沒量到的要分得開，以及沒實查過的規則不出貨。
+
 ## 問它會報什麼
 
 ```bash

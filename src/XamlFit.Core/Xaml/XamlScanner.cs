@@ -725,12 +725,32 @@ public sealed partial class XamlScanner
     /// <c>xmlns:x="using:…"</c>（WinUI／UWP）對 <c>clr-namespace:</c>（WPF）。
     /// 兩種記號都沒有的檔案交給 <see cref="ResolveAmbiguousDialects"/> 看鄰居決定。
     /// </summary>
+    /// <summary>
+    /// 這支工具認得、但不分析的方言 —— 根元素的命名空間 URI 裡的記號 → 報告裡顯示的名字。
+    ///
+    /// ⚠ **這張表與 <c>--rules</c> 印的框架一節必須是同一份。** 兩邊各寫一次的話，加一種方言
+    ///   就會變成「報告點得出名字、但問它支援什麼的人看不到」—— 而那正是使用者沒辦法知道
+    ///   工具讀不讀他的專案的方式。<c>RulesTests</c> 走這張表的每一筆去問目錄，漏一個就紅。
+    ///
+    /// ⚠ WinUI／UWP 不在這張表裡，因為它認不出來的方式不一樣：它跟 WPF **共用同一個預設命名空間
+    ///   URI**，唯一的記號是 <c>xmlns:x="using:…"</c> 對 <c>clr-namespace:</c>，兩種記號都沒有的小檔案
+    ///   還要看鄰居（<see cref="ResolveAmbiguousDialects"/>）。目錄那一節照樣要提它。
+    /// </summary>
+    internal static readonly (string Marker, string Name)[] ForeignDialects =
+    [
+        ("avaloniaui", "Avalonia"),
+        ("/dotnet/2021/maui", ".NET MAUI"),
+        ("xamarin.com/schemas", "Xamarin.Forms"),
+    ];
+
+    /// <summary>命名空間記號認不出來的那一種：見 <see cref="ForeignDialects"/> 的第二個警示。</summary>
+    internal const string WinUiDialect = "WinUI/UWP";
+
     private static (string? Dialect, bool Marked) DialectOf(XElement root)
     {
         var ns = root.Name.NamespaceName;
-        if (ns.Contains("avaloniaui", StringComparison.OrdinalIgnoreCase)) return ("Avalonia", true);
-        if (ns.Contains("/dotnet/2021/maui", StringComparison.OrdinalIgnoreCase)) return (".NET MAUI", true);
-        if (ns.Contains("xamarin.com/schemas", StringComparison.OrdinalIgnoreCase)) return ("Xamarin.Forms", true);
+        foreach (var (marker, name) in ForeignDialects)
+            if (ns.Contains(marker, StringComparison.OrdinalIgnoreCase)) return (name, true);
 
         var sawUsing = false;
         var sawClr = false;
@@ -744,7 +764,7 @@ public sealed partial class XamlScanner
             }
         }
 
-        if (sawUsing && !sawClr) return ("WinUI/UWP", true);
+        if (sawUsing && !sawClr) return (WinUiDialect, true);
         return (null, sawClr);
     }
 
@@ -1099,7 +1119,24 @@ public sealed partial class XamlScanner
     /// .claude/worktrees 裡是同一個專案的副本，不排除會重複計算好幾倍（M0 實查踩到）。
     /// </summary>
     public IEnumerable<string> EnumerateXaml(string root) =>
-        EnumerateFiltered(root, ".xaml", _options.ExcludeGlobs);
+        EnumerateFiltered(root, XamlExtensions, _options.ExcludeGlobs);
+
+    /// <summary>
+    /// XAML 檔的兩種副檔名。
+    ///
+    /// ⚠ **<c>.axaml</c> 是 Avalonia 的慣用副檔名**（它的範本產生的就是這個），而這支工具只讀 WPF ——
+    ///   所以收它不是為了分析，是為了**看得見**。只收 <c>.xaml</c> 的時候，一個真正的 Avalonia 專案
+    ///   在這支工具眼裡是「0 個 XAML 檔」，而那句話跟「掃描根目錄打錯了」長得一模一樣。
+    ///   收進來之後它們走既有的 <see cref="DialectOf"/> 那條路：不分析、點名、整份都是這樣就 exit 3 ——
+    ///   使用者看到的是「這 12 個檔是 Avalonia，我只讀 WPF」，那是一句可以行動的話。
+    ///   **憲法第 2 條要分開的兩件事裡，「工具沒看到」也包括「工具沒去找」。**
+    ///
+    /// ⚠ 這個改動是純粒的「多收一種副檔名」：没有 <c>.axaml</c> 的專案，掃到的檔案清單逐位元相同，
+    ///   因此 WPF 專案的結果不可能變。測試醬著這一點（<c>Adding_the_avalonia_extension_does_not_change_a_wpf_project</c>），
+    ///   示範專案的五支把關腸本與全套測試也没有一條變動。
+    ///   ⚠ **没有拿公開語料跑過**（語料不在 repo 裡）—— 上面那句是從改動的形狀推的，不是量的。
+    /// </summary>
+    internal static readonly string[] XamlExtensions = [".xaml", ".axaml"];
 
     /// <summary>
     /// 列舉指定副檔名的檔案，套用預設排除。
@@ -1120,6 +1157,16 @@ public sealed partial class XamlScanner
     /// </summary>
     internal static IEnumerable<string> EnumerateFiltered(
         string root, string extension, IReadOnlyList<string> excludeGlobs, Action<string>? onUnreadableDirectory = null)
+        => EnumerateFiltered(root, [extension], excludeGlobs, onUnreadableDirectory);
+
+    /// <summary>
+    /// 同上，一次收好幾種副檔名。⚠ **不要改成「每種副檔名各走一趟」** —— 排序是在最後一次做的
+    /// （見函式尾端的理由），分兩趟再接起來會得到兩段各自排好的清單，而「同名定義取第一個」
+    /// 這類規則跟著順序走。走一趟、最後一起排，順序才跟只有一種副檔名時一致。
+    /// </summary>
+    internal static IEnumerable<string> EnumerateFiltered(
+        string root, IReadOnlyList<string> extensions, IReadOnlyList<string> excludeGlobs,
+        Action<string>? onUnreadableDirectory = null)
     {
         // ⚠ 目錄剪枝，不要「列舉全部再過濾」。被排除的目錄根本不進去 ——
         //   一個帶 node_modules 的 repo 可能有十幾萬個檔案，而我們要找的只有幾十個 XAML。
@@ -1160,7 +1207,11 @@ public sealed partial class XamlScanner
 
             foreach (var f in files)
             {
-                if (!f.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) continue;
+                // ⚠ 比的是整個副檔名，不是「結尾符合任一個」。兩種寫法在這兩個副檔名上答案相同
+                //   （"x.axaml" 不以 ".xaml" 結尾），但結尾比對在以後加第三種時會默默出錯。
+                //   不分大小寫的理由見檔頭第 2 點。
+                var ext = Path.GetExtension(f);
+                if (!extensions.Any(e => ext.Equals(e, StringComparison.OrdinalIgnoreCase))) continue;
                 var rel = "/" + Path.GetRelativePath(root, f).Replace('\\', '/');
                 if (excludeGlobs.Any(g => rel.Contains(g, StringComparison.OrdinalIgnoreCase))) continue;
                 found.Add(f);
