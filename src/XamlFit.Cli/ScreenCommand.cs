@@ -16,19 +16,23 @@ internal static class ScreenCommand
 {
     public static int Run(string[] args)
     {
+        // ⚠ 使用者可能是打 `xamlfit screen --screen …`，也可能是打 `xamlfit --screen …`（四件套
+        //   共同的寫法）。訊息裡要回他**打過的那個字** —— 說 "screen needs …" 給一個沒打過
+        //   screen 的人看，他會去找那個子指令在哪裡拼錯了。
+        var how = args.Length > 0 && args[0] == "--screen" ? "--screen" : "screen";
         var opts = CommonOptions.Parse(args, out var error);
-        error ??= opts.UnsupportedFlag("screen", "--screen", "--expect-fingerprint", "--expectations",
+        error ??= opts.UnsupportedFlag(how, "--screen", "--expect-fingerprint", "--expectations",
             "--tolerance", "--metrics", "--fail-on", "--lang");
         if (error is not null) { Console.Error.WriteLine(error); return 2; }
 
         if (opts.Root is not null)
         {
-            Console.Error.WriteLine($"screen reads measured data, not a project directory: {opts.Root}");
+            Console.Error.WriteLine($"{how} reads measured data, not a project directory: {opts.Root}");
             return 2;
         }
-        if (opts.ScreenPaths.Count == 0) { Console.Error.WriteLine("screen needs at least one --screen <file>"); return 2; }
-        if (opts.ExpectFingerprintPath is null) { Console.Error.WriteLine("screen needs --expect-fingerprint <file>"); return 2; }
-        if (opts.ExpectationsPath is null) { Console.Error.WriteLine("screen needs --expectations <file>"); return 2; }
+        if (opts.ScreenPaths.Count == 0) { Console.Error.WriteLine($"{how} needs at least one --screen <file>"); return 2; }
+        if (opts.ExpectFingerprintPath is null) { Console.Error.WriteLine($"{how} needs --expect-fingerprint <file>"); return 2; }
+        if (opts.ExpectationsPath is null) { Console.Error.WriteLine($"{how} needs --expectations <file>"); return 2; }
 
         // 同一個檔案給兩次會讓每一筆判定算兩遍，而摘要的數字看起來只是「比較多」。
         var duplicate = opts.ScreenPaths.GroupBy(p => Path.GetFullPath(p), StringComparer.OrdinalIgnoreCase)

@@ -387,6 +387,22 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 
 ---
 
+## 第二個入口的共同寫法是**旗標**
+
+```bash
+xamlfit --screen <f> --expect-fingerprint <f> --expectations <f>   # 四支同一個寫法
+xamlfit screen --screen <f> …                                      # 0.13 就有的，留著當別名
+```
+
+**為什麼是旗標而不是子指令**：XamlContrast 與 XamlKeys 的第一個位置參數是掃描根，裸的
+`screen` 關鍵字會跟專案裡同名的資料夾撞，而命令列語法是 XamlContrast 1.x 的凍結面 ——
+它永遠加不了子指令。以 `-` 開頭的字則永遠不可能是子指令名，所以旗標是唯一四支都容得下
+的形狀。（跟 `--rules` 同一個推理。）
+
+⚠ `ScreenCommand` 的錯誤訊息會回**使用者打過的那個字**（`screen` 或 `--screen`，看
+`args[0]`）。對一個沒打過 `screen` 的人說「screen needs --expectations」，他會去找那個
+子指令在哪裡拼錯了。
+
 ## 驗收怎麼跑
 
 ```bash

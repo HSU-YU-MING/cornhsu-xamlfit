@@ -84,6 +84,15 @@ switch (args[0])
     case "screen":
         return ScreenCommand.Run(args[1..]);
 
+    // 四件套對齊：第二個入口的共同寫法是**旗標**，因為另外三支只能是旗標 —— XamlContrast 與
+    // XamlKeys 的第一個位置參數是掃描根，裸的 screen 關鍵字會跟同名資料夾撞，而命令列語法是
+    // XamlContrast 1.x 的凍結面，它永遠加不了子指令。這支的子指令先有、不能拿掉，所以是加別名
+    // 不是改名（跟 --rules 同一個處理）。
+    // ⚠ 以 - 開頭的字永遠不可能是子指令名，所以這一格不會跟任何東西撞。
+    // ⚠ 傳 args 而不是 args[1..]：--screen 本身就是 ScreenCommand 要解析的那個旗標。
+    case "--screen":
+        return ScreenCommand.Run(args);
+
     default:
         Console.Error.WriteLine($"unknown command: {args[0]}");
         Console.Error.WriteLine("run 'xamlfit --help' for usage");
