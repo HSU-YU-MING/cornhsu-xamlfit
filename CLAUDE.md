@@ -296,6 +296,10 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 | 183 | **容差 0.5 不是「驗證過的安全值」，是「這批樣本剛好都在裡面」** | 2026-12-09 拿三個真 App 校準（264 筆對帳）：238 筆差 0、最大 0.32 DIP，看起來 0.5 很寬鬆。但差值不為 0 的 16 筆**全部**是字串裡有 emoji，每一段恰好 0.02 em。已知誤差是 `0.02 × 字級 × emoji 字數`，**兩個 emoji 配 16pt（0.64）或一個配 32pt 就超出 0.5，會誤報 exit 3**。**2026-12-10 查到原因並修掉了（見坑 184），那 16 筆歸零。** 但這一條沒有過期：容差守的是**未知**的誤差，修好之後還是不要調大 —— 調大會連著放寬另外 248 筆現在差 0 的字（憲法第 4 條：假警報會讓人把閘門關掉） | `docs/校準紀錄.md`（三個 App、41 個畫面） |
 | 184 | **只有 Regular 一個字重的字型，WPF 會自己合成粗體，而且把每個字加寬 0.02 em** | 坑 183 那 0.02 em 的來源。**原本猜的「彩色字層（COLR／CBDT）進位寬度跟 hmtx 不同」是錯的**：`FormattedText`（Ideal）與 `TextBlock.DesiredSize` 兩條路、15 個字串實量，跟字型表加總最大只差 0.003 DIP。真正的原因是**字重** —— 校準那批是按鈕文字（SemiBold 600），而 `Segoe UI Emoji`／`Segoe UI Symbol`／`Segoe MDL2 Assets` 都只有 Regular，WPF 只能合成粗體，每個字加寬 0.02 em（同一個 `✓`：400 是 11.983、600 是 12.303）。⚠ **門檻是要求字重 550，不是 600**（實量：500 不加寬、550 加寬）。⚠ **是每個字一次，不是每段一次**（`✓✓✓` 寬 3 × 0.02 em）—— 那 16 筆每段剛好只有一個 emoji，所以兩種說法在那批資料上分不開。⚠ **是字面的性質，不是後援的性質**：直接拿那些 face 當基底字型也一樣加寬。修法是 `FontMetrics.SyntheticBoldUnits` 加在 `TryAdvance` 裡（一個地方改，所有量測路徑都對；字距與叢集差值是「差」不是「寬」，不走那裡）。⚠ Display 模式沒量過，那條路明說量不到；⚠ 只在 upem 2048 上量過 | `docs/校準紀錄.md`「原因」、`FontMetrics.SyntheticBoldUnits`、`FontResolverTests` 的四個案例 |
 
+| 185 | **`ActualHeight` 不是「框有多高」，所以「換行又沒被切」當成通過是一句假話** | 量測入口原本 `if (text.IsMultiLine) { Decided++; }`。2026-12-10 拿真的 WPF 量（`LayoutOracle --vertical`）：宣告 `Height="40"` 的 TextBlock 排 8 行，**`DesiredSize` 是 40 而 `ActualHeight` 是 121.92**（整段文字的高度），而且 glyph 一個都沒少 —— 也就是 **`clipped` 是 false、字卻掉在框外面**，外層會裁的話整段看不見。所以「沒被切」完全不代表放得下（單行的坑 72 同一回事，只是垂直的）。⚠ **不要改成自己算**：`lineCount × 行高 == actualHeight` 是**恆等式**（實測每一案都相等，因為 `actualHeight` 就是文字自己的高度，不是框的高度），相減永遠得到 0。要判這件事得先有「祖先交集的可見高度」—— 寬度那一側有（`actualWidth` 就是），垂直的共用格式沒有。現在走 `UnverifiedHeight`（計數、不擋門） | `LayoutOracle --vertical`（9 案）、語料 49 個專案 |
+| 186 | **`VerticalClip` 是 Fail 級，卻一個 WPF 對照案例都沒有** | 它是分析器裡唯一會擋別人 PR、卻沒有真值撐著的規則（憲法第 3 條），而且行高用的是度量表的 hhea 公式，LayoutOracle 自己量換行用的是另一條（`FontSize × FontFamily.LineSpacing`）—— 兩條對不上的話誤報會直接擋版。2026-12-10 補了 `--vertical`：三支字型逐位元組相同（`(asc − desc + gap) / upem`，差 0.00E+000），**含一支 lineGap 不是 0 的（Consolas 350）**，不然公式裡那一項等於沒驗到。⚠ 那支不在 `Program.LoadFonts` 的清單裡，而那份清單餵著另外 285 個寬度案例 —— 所以 `Vertical.Metrics` 自己去系統字型資料夾讀，**不要為了這一關去動 `LoadFonts`** | `LayoutOracle --vertical` |
+| 187 | **說明文案講「所以尾巴被裁掉」，而實測不是** | `VerticalClip` 的 `RuleDoc` 原本寫 "so the tail is cut off"。語料裡 91 個宣告高度的換行元素，只有 35 個同時開 `TextTrimming`（WPF 唯一真的會裁的形狀）—— 另外 56 個是**溢出**，字照畫、看不看得見取決於祖先會不會裁。標題「放不進寫死的高度」是對的，所以改的是說明不是判定（沒有 baseline 變動） | 語料 + `--vertical` |
+
 ### 中文輸出（`--lang en|zh-Hant`，`Report/Lang.cs` + `Report/Zh.cs`）
 
 只動**主控台與 Markdown 報告**。形狀與語言代號跟 XamlKeys、XamlA11y 一樣（四支要站在同一個位子）。
@@ -387,6 +391,38 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 
 ---
 
+## 高度：判到哪裡、為什麼不再往下
+
+**靜態入口判得了**「元素自己宣告的 `Height`／`MaxHeight` 裝不裝得下換行後的行數」
+（`FitKind.VerticalClip`，Fail）。行高公式 2026-12-10 才第一次驗過，三支字型逐位元組相同
+（`LayoutOracle --vertical`）。
+
+**量測入口判不了垂直**，而且 2026-12-10 起它**不再假裝判得了**（坑 185）：換行的字走
+`UnverifiedHeight`，計數、不擋門。
+
+### 兩件刻意不做的事，以及它們有多大
+
+語料實查（借 XamlA11y 的 49 個公開專案、6088 個 XAML 檔，`TextWrapping=Wrap` 的元素 3824 個）：
+
+| 高度上界來自 | 筆數 | 現在 |
+|---|---|---|
+| 元素自己的 `Height`／`MaxHeight` | **91** | 判得到 |
+| 　其中又開 `TextTrimming` | 35 | 判得到，而且這是 WPF 唯一真的會裁的形狀 |
+| 沒宣告，但同檔有固定高度的 Grid 列 | **582** | 看不到 |
+| 沒宣告，但外面有 `ScrollViewer` | **1377** | 看不到，而且**本來就不該報** |
+
+1. **走祖先拿可用高度**（582 筆，是現在判得到的 6.4 倍）—— 值得做，但那 1377 筆說明
+   它**必須先認得 `ScrollViewer`**：可以滾的位置報出去就是假警報，而假警報會讓人把閘門
+   關掉（憲法第 4 條）。寬度那一側的 `WidthResolver` 花了整個 M6 才站穩，垂直的不會更便宜。
+
+2. **共用格式補一個「可見高度」**（祖先交集，`actualWidth` 的垂直對應）—— 量測入口要判垂直
+   就缺這一個欄位。那是**上游的工作**：真相源在 `cornhsu-xaml-audit`，四份逐位元組相同的副本
+   加兩支產出端（`uiaoracle` 與 `CorpusRender`）要一起換。這個 repo 改不了它。
+
+⚠ 兩件都不是「太難所以不做」，是**先做會錯在哪裡**講得出來。別把表裡的 91 讀成「這條規則沒用」：
+那 35 筆是 WPF 真的會裁的，而且它們現在擋得住。
+
+
 ## 第二個入口的共同寫法是**旗標**
 
 ```bash
@@ -412,7 +448,7 @@ bash scripts/verify-demo.sh                  # 示範專案：預期 exit 1 + �
 bash scripts/verify-budget.sh                # budget 不擋門 + 每列都有具名 status
 bash scripts/verify-cli.sh                   # 50 條 CLI 路徑的退出碼
 bash scripts/verify-readme-facts.sh          # README 的 Action 範例釘的版本 = CHANGELOG 最新版（--update 重貼）
-dotnet run -c Release --project prototype/LayoutOracle   # 285 案 vs 真的 WPF 視窗（--check 用檢查模式的排法再跑一次；--wrap 比換行的行數；--popups 量快顯的內距）（Windows）；有高估就回 1
+dotnet run -c Release --project prototype/LayoutOracle   # 285 案 vs 真的 WPF 視窗（--check 用檢查模式的排法再跑一次；--wrap 比換行的行數；--vertical 比高度；--popups 量快顯的內距）（Windows）；有高估就回 1
 ```
 
 ## `dotnet format` 是 CI 的一關（2026-12-10 起）
@@ -437,6 +473,7 @@ M6 裡它兩次不是零，兩次都是工具錯。
 
 - `LayoutOracle` —— **版面語意的真值**：同一段 XAML 給真的 WPF 視窗（顯示在螢幕外）與解析器，逐案比對。
   `-- --wrap` 比換行的行數（寬度比對看不出「換行有沒有發生」），`-- --defaults` 印佈景預設的 Padding／Border，`-- --text` 印快速鍵、模擬粗體、Display 模式的實測，
+  `-- --vertical` 比垂直那一側（行高公式對不對、WPF 怎麼處理放不下的高度、`VerticalClip` 說的話跟事實一不一致），
   `-- --fallback` 印補字與看不見的字，`-- --probe "家族|字重|Italic" 字級 "文字"` 印整句與逐字的寬度、
   主字型缺哪些字、哪支已安裝的字型寬度完全一樣（找 WPF 實際拿來補字的字面）（Windows only）
 - `CorpusRender` —— **真實專案的真值**：把專案的 XAML 連同它的 `App.xaml` 合併字典、來源與各語言字串載進真的 WPF，

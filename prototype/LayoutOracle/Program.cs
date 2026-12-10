@@ -345,6 +345,13 @@ internal static class Program
         Console.WriteLine($"system message font: {DefaultFamily} {SystemFonts.MessageFontSize}");
         Console.WriteLine();
 
+        if (args.Length > 0 && args[0] == "--vertical")
+        {
+            var bad = Vertical.Run(fonts, chrome);
+            app.Shutdown();
+            return bad > 0 ? 1 : 0;
+        }
+
         if (args.Length > 0 && args[0] == "--wrap")
         {
             var mismatches = WrapChecks(fonts, chrome);

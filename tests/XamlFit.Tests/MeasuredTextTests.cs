@@ -153,16 +153,52 @@ public class MeasuredTextTests
         Assert.Empty(result.Violations);
     }
 
+    // ⚠ 這一案以前叫 A_wrapped_string_that_was_not_cut_passes，斷言 `Decided == 1`、`Gaps` 是空的。
+    // 2026-12-10 拿真的 WPF 量過之後改掉：那個「通過」是假的。宣告 Height="40" 的 TextBlock 排 8 行，
+    // ActualHeight 回報 121.92（整段文字的高度）、glyph 一個都沒少，也就是 clipped=false 而字掉在框外面。
+    // 「沒被切」不等於「放得下」——單行的坑 72 講的是同一件事，只是這裡是垂直的。
+    // 舊斷言紅掉正是它的用途，所以是改掉它並寫下理由，不是刪掉這一案。
     [Fact]
-    public void A_wrapped_string_that_was_not_cut_passes()
+    public void A_wrapped_string_that_was_not_cut_is_still_not_verified()
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 2, actualHeight: 48,
             continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
 
         Assert.Empty(result.Violations);
-        Assert.Empty(result.Gaps);
-        Assert.Equal(1, result.Decided);
+        Assert.Equal(1, result.CountOf(FitGapReason.UnverifiedHeight));
+        Assert.Equal(0, result.Decided);
+    }
+
+    // 可用高度是唯一缺的東西，而它缺得很徹底：actualHeight 給多大都不會改變答案。
+    // 這一案釘住「不要自己算」——lineCount × 行高 == actualHeight 是恆等式（actualHeight 就是
+    // 文字自己的高度，不是框的高度），所以拿這兩個相減永遠得到 0，寫了也永遠不會觸發。
+    [Theory]
+    [InlineData(48)]     // 剛好兩行
+    [InlineData(24)]     // 只放得下一行 —— 看起來「應該報」，但資料證明不了
+    [InlineData(4800)]   // 大得離譜
+    public void The_recorded_height_alone_cannot_decide_a_wrapped_string(double actualHeight)
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 2, actualHeight: actualHeight,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+
+        Assert.Empty(result.Violations);
+        Assert.Equal(1, result.CountOf(FitGapReason.UnverifiedHeight));
+    }
+
+    // 落差不擋門（憲法第 2 條）：這一條是新的，所以要自己釘一次。
+    [Fact]
+    public void An_unverified_height_is_counted_and_never_a_violation()
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 3, actualHeight: 72,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+
+        Assert.Empty(result.Violations);
+        Assert.Empty(result.Disagreements);
+        Assert.Single(result.Gaps);
+        Assert.Equal("unverified-height", TextFitAudit.ReasonSlug(result.Gaps[0].Reason));
     }
 
     [Fact]
