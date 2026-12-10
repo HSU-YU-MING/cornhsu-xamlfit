@@ -475,7 +475,7 @@ public sealed class CheckAnalyzer
                 : TextMeasure.Measure(line, lookup, site.FontSize, site.DisplayScales);
             if (!whole.IsReliable)
                 return new TextLayout(0, 0, 0, 0, false, false, whole.UnreliableReason)
-                    { FirstMissing = whole.ComplexScript || whole.Unsupported is not null ? -1 : whole.FirstMissing };
+                { FirstMissing = whole.ComplexScript || whole.Unsupported is not null ? -1 : whole.FirstMissing };
 
             usedAuto |= whole.UsedAutoFallback;
             widest = Math.Max(widest, whole.WidthPx);

@@ -26,7 +26,9 @@ public class GridPanelTests
         {
             return new XamlScanner(Chrome, new ScanOptions
             {
-                DefaultFontFamily = MonoFamily, DefaultFontSize = MonoSize, GridPanels = panels ?? GridEx,
+                DefaultFontFamily = MonoFamily,
+                DefaultFontSize = MonoSize,
+                GridPanels = panels ?? GridEx,
             }, Fonts()).Scan(dir);
         }
         finally { Cleanup(dir); }

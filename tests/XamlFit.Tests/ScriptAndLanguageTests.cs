@@ -14,7 +14,9 @@ public class ScriptAndLanguageTests
 
     private static FontMetrics Face(KerningTable? kern = null, Dictionary<string, IReadOnlyDictionary<int, int>>? languageGlyphs = null) => new()
     {
-        Family = "Test", UnitsPerEm = 1000, DefaultAdvance = 500,
+        Family = "Test",
+        UnitsPerEm = 1000,
+        DefaultAdvance = 500,
         Ranges = [new AdvanceRange(0x20, 0x7E, 500), new AdvanceRange(0x00C0, 0x024F, 500), new AdvanceRange(0x0300, 0x036F, 0),
                   new AdvanceRange(0x0370, 0x03FF, 500), new AdvanceRange(0x0400, 0x04FF, 500), new AdvanceRange(0x0600, 0x06FF, 500)],
         Kerning = kern,
@@ -85,7 +87,9 @@ public class ScriptAndLanguageTests
         // Arial 的「ע + ִ」WPF 畫成另一個 ע（1096，原本 1084）
         var face = new FontMetrics
         {
-            Family = "Hebr", UnitsPerEm = 1000, DefaultAdvance = 500,
+            Family = "Hebr",
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
             Ranges = [new AdvanceRange(0x0591, 0x05C7, 0), new AdvanceRange(0x05D0, 0x05EA, 500)],
             MarkedWidths = new Dictionary<int, int> { [0x05E2] = 520 },
         };
@@ -101,7 +105,10 @@ public class ScriptAndLanguageTests
         var shapes = new ArabicShapes { Forms = forms, Pairs = new Dictionary<long, int>(), PairLetters = new HashSet<int> { 0x0628, 0x063F } };
         FontMetrics F(string name, int cp) => new()
         {
-            Family = name, UnitsPerEm = 1000, DefaultAdvance = 500, Ranges = [new AdvanceRange(cp, cp, 400)],
+            Family = name,
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
+            Ranges = [new AdvanceRange(cp, cp, 400)],
             Arabic = new Dictionary<string, ArabicShapes> { ["dflt"] = shapes },
         };
         var one = F("One", 0x0628);

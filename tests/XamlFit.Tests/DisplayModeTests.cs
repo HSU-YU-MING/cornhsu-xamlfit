@@ -108,7 +108,10 @@ public class DisplayModeTests
         // WPF 對可變字型的 Display 寬度：每個字的線性寬度四捨五入（.49x 也可能進位：多加 0.015），字距往零的方向取整
         var face = new FontMetrics
         {
-            Family = "Var", UnitsPerEm = 1000, DefaultAdvance = 500, Variable = true,
+            Family = "Var",
+            UnitsPerEm = 1000,
+            DefaultAdvance = 500,
+            Variable = true,
             Ranges = [new AdvanceRange('A', 'A', 600), new AdvanceRange('B', 'B', 649), new AdvanceRange('V', 'V', 640)],
             Kerning = new KerningTable { Lookups = [new KerningLookup { Subtables = [new KerningPairs { Pairs = new Dictionary<long, int> { [KerningPairs.Key('A', 'V')] = -160 } }] }] },
         };

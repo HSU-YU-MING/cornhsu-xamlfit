@@ -49,9 +49,17 @@ public static class FontMetricsExtractor
             if (wantFamily is not null && !wantFamily(m.Family) && !wantFamily(inst.Family)) continue;
             result.Add(new FontMetrics
             {
-                Family = inst.Family, Weight = inst.Weight, Style = inst.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, Stretch = m.Stretch,
-                LegacyFamily = inst.LegacyFamily, Aliases = [], Variable = true,
-                UnitsPerEm = m.UnitsPerEm, Ascender = m.Ascender, Descender = m.Descender, LineGap = m.LineGap,
+                Family = inst.Family,
+                Weight = inst.Weight,
+                Style = inst.Italic ? FontStyleKind.Italic : FontStyleKind.Normal,
+                Stretch = m.Stretch,
+                LegacyFamily = inst.LegacyFamily,
+                Aliases = [],
+                Variable = true,
+                UnitsPerEm = m.UnitsPerEm,
+                Ascender = m.Ascender,
+                Descender = m.Descender,
+                LineGap = m.LineGap,
                 DefaultAdvance = inst.Advances.Length > 0 ? inst.Advances[0] : m.DefaultAdvance,
                 Ranges = inst.IsDefault ? m.Ranges : BuildRanges(cmap, inst.Advances),
                 Kerning = inst.IsDefault ? m.Kerning : GposKerning.Read(r, GlyphToCodepoints(cmap), inst.Normalized),
@@ -363,8 +371,14 @@ public static class FontMetricsExtractor
             var widthClass = r.U16(os2 + 6);
             stretch = widthClass switch
             {
-                1 => "UltraCondensed", 2 => "ExtraCondensed", 3 => "Condensed", 4 => "SemiCondensed",
-                6 => "SemiExpanded", 7 => "Expanded", 8 => "ExtraExpanded", 9 => "UltraExpanded",
+                1 => "UltraCondensed",
+                2 => "ExtraCondensed",
+                3 => "Condensed",
+                4 => "SemiCondensed",
+                6 => "SemiExpanded",
+                7 => "Expanded",
+                8 => "ExtraExpanded",
+                9 => "UltraExpanded",
                 _ => "Normal",
             };
             var fsSelection = r.U16(os2 + 62);

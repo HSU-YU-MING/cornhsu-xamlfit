@@ -45,29 +45,29 @@ switch (args[0])
     // ⚠ 這裡收 --lang，而且只收它：目錄是雙語的（0.14 只有英文）。形狀照 XamlA11y 的
     //   `rules [--lang …]` —— 四支要同一個寫法。
     case "--rules":
-    {
-        var ids = XamlFit.Core.Report.Lang.Ids;
-        if (args.Length > 1 && args[1] != "--lang")
         {
-            // 悄悄忽略更糟：打 `--rules check x` 的人會以為順便檢查了
-            Console.Error.WriteLine($"--rules prints the rule catalogue and measures nothing -- drop {string.Join(" ", args[1..])}");
-            return 2;
+            var ids = XamlFit.Core.Report.Lang.Ids;
+            if (args.Length > 1 && args[1] != "--lang")
+            {
+                // 悄悄忽略更糟：打 `--rules check x` 的人會以為順便檢查了
+                Console.Error.WriteLine($"--rules prints the rule catalogue and measures nothing -- drop {string.Join(" ", args[1..])}");
+                return 2;
+            }
+            // 認不得的代號是用法錯誤，不是默默退回英文 —— 那會讓使用者以為翻譯沒做
+            var rulesLang = args[1..] switch
+            {
+                [] => XamlFit.Core.Report.Lang.En,
+                ["--lang", var id] => XamlFit.Core.Report.Lang.ById(id),
+                _ => null,
+            };
+            if (rulesLang is null)
+            {
+                Console.Error.WriteLine($"usage: xamlfit --rules [--lang {ids.Replace(", ", "|", StringComparison.Ordinal)}]");
+                return 2;
+            }
+            XamlFit.Core.Analysis.Rules.Print(Console.Out, new CommonOptions().MarginPercent, rulesLang);
+            return 0;
         }
-        // 認不得的代號是用法錯誤，不是默默退回英文 —— 那會讓使用者以為翻譯沒做
-        var rulesLang = args[1..] switch
-        {
-            [] => XamlFit.Core.Report.Lang.En,
-            ["--lang", var id] => XamlFit.Core.Report.Lang.ById(id),
-            _ => null,
-        };
-        if (rulesLang is null)
-        {
-            Console.Error.WriteLine($"usage: xamlfit --rules [--lang {ids.Replace(", ", "|", StringComparison.Ordinal)}]");
-            return 2;
-        }
-        XamlFit.Core.Analysis.Rules.Print(Console.Out, new CommonOptions().MarginPercent, rulesLang);
-        return 0;
-    }
 
     case "fonts":
         return FontsCommand.Run(args[1..]);

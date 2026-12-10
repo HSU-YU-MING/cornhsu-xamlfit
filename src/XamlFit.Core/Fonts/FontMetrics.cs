@@ -96,10 +96,26 @@ public sealed class FontMetrics
     /// <summary>同一個字面，加上 WPF 合成粗體的加寬。<paramref name="units"/> = 0 時回自己。</summary>
     public FontMetrics WithSyntheticBold(int units) => units == 0 ? this : new()
     {
-        Family = Family, Weight = Weight, Style = Style, Stretch = Stretch, LegacyFamily = LegacyFamily, Aliases = Aliases,
-        Variable = Variable, UnitsPerEm = UnitsPerEm, Ascender = Ascender, Descender = Descender, LineGap = LineGap,
-        DefaultAdvance = DefaultAdvance, Ranges = Ranges, Kerning = Kerning, Arabic = Arabic, Indic = Indic, Hinted = Hinted,
-        LanguageGlyphs = LanguageGlyphs, MarkedWidths = MarkedWidths, SyntheticBoldUnits = units,
+        Family = Family,
+        Weight = Weight,
+        Style = Style,
+        Stretch = Stretch,
+        LegacyFamily = LegacyFamily,
+        Aliases = Aliases,
+        Variable = Variable,
+        UnitsPerEm = UnitsPerEm,
+        Ascender = Ascender,
+        Descender = Descender,
+        LineGap = LineGap,
+        DefaultAdvance = DefaultAdvance,
+        Ranges = Ranges,
+        Kerning = Kerning,
+        Arabic = Arabic,
+        Indic = Indic,
+        Hinted = Hinted,
+        LanguageGlyphs = LanguageGlyphs,
+        MarkedWidths = MarkedWidths,
+        SyntheticBoldUnits = units,
     };
 
     /// <summary>WPF 對這個家族會不會合成粗體：要求的字重到了門檻，而家族裡沒有任何字面到得了。</summary>
@@ -114,10 +130,26 @@ public sealed class FontMetrics
     /// <summary>同一個字面，換上另一組 hinting 寬度（<c>fonts export --hinted</c> 補上 GDI 算的）。</summary>
     public FontMetrics WithHinted(IReadOnlyDictionary<int, IReadOnlyDictionary<int, int>> hinted) => new()
     {
-        Family = Family, Weight = Weight, Style = Style, Stretch = Stretch, LegacyFamily = LegacyFamily, Aliases = Aliases,
-        Variable = Variable, UnitsPerEm = UnitsPerEm, Ascender = Ascender, Descender = Descender, LineGap = LineGap,
-        DefaultAdvance = DefaultAdvance, Ranges = Ranges, Kerning = Kerning, Arabic = Arabic, Indic = Indic, Hinted = hinted,
-        LanguageGlyphs = LanguageGlyphs, MarkedWidths = MarkedWidths, SyntheticBoldUnits = SyntheticBoldUnits,
+        Family = Family,
+        Weight = Weight,
+        Style = Style,
+        Stretch = Stretch,
+        LegacyFamily = LegacyFamily,
+        Aliases = Aliases,
+        Variable = Variable,
+        UnitsPerEm = UnitsPerEm,
+        Ascender = Ascender,
+        Descender = Descender,
+        LineGap = LineGap,
+        DefaultAdvance = DefaultAdvance,
+        Ranges = Ranges,
+        Kerning = Kerning,
+        Arabic = Arabic,
+        Indic = Indic,
+        Hinted = hinted,
+        LanguageGlyphs = LanguageGlyphs,
+        MarkedWidths = MarkedWidths,
+        SyntheticBoldUnits = SyntheticBoldUnits,
     };
 
     /// <summary>Display 模式下這個字在 ppem 像素大小時的寬度（整數像素）。這個 ppem 沒有 hinting 資料回 false。</summary>
@@ -395,7 +427,15 @@ public static class TextMeasure
     // 其他文字系統回 null：照舊每個 lookup 都套
     private static string? OpenTypeScript(int run) => run switch
     {
-        1 or -1 => "latn", 2 => "grek", 3 => "cyrl", 4 => "armn", 5 => "hebr", 6 => "arab", 7 => "thai", 8 => "geor", _ => null,
+        1 or -1 => "latn",
+        2 => "grek",
+        3 => "cyrl",
+        4 => "armn",
+        5 => "hebr",
+        6 => "arab",
+        7 => "thai",
+        8 => "geor",
+        _ => null,
     };
 
     // -1 = 共用（空白、標點、數字、符號、修飾字母），-2 = 組合符號，其他 = 文字系統
@@ -823,7 +863,7 @@ public static class TextMeasure
     ///
     /// 希伯來文（U+0590–05FF、表現形式 FB1D–FB4F）、泰文（U+0E00–0E7F）與寮文（U+0E80–0EFF）**不在這裡**：WpfOracle --scripts 拿真實譯文（寮文是依音節結構產生的 3,000 個字）實測，
     /// 把 advance 加起來（含字距）跟 WPF 只差 0.02% 以內（Segoe UI／Arial／Tahoma；Leelawadee UI／Tahoma）。
-/// 高棉文、緬甸文、藏文走 <see cref="IndicClusters"/>，不會到這裡。
+    /// 高棉文、緬甸文、藏文走 <see cref="IndicClusters"/>，不會到這裡。
     /// 它們不換字形，附加符號的 advance 本來就是 0。</summary>
     public static bool IsComplexScript(int cp) =>
         cp is (>= 0x0600 and <= 0x08FF)   // 阿拉伯文（含補充與擴充）、敘利亞文、它拿文、N'Ko
@@ -834,7 +874,7 @@ public static class TextMeasure
            or (>= 0x1800 and <= 0x18AF)   // 蒙古文
            or (>= 0xFB50 and <= 0xFDFF)   // 阿拉伯表現形式 A
            or (>= 0xFE70 and <= 0xFEFF)   // 阿拉伯表現形式 B
-           // 也要組字、這支工具沒建模（也沒拿 WPF 對照過）的文字系統：量不到，不拿 advance 相加充數
+                                          // 也要組字、這支工具沒建模（也沒拿 WPF 對照過）的文字系統：量不到，不拿 advance 相加充數
            or (>= 0x1100 and <= 0x11FF) or (>= 0xA960 and <= 0xA97F) or (>= 0xD7B0 and <= 0xD7FF)   // 韓文的組合字母（不是組好的音節）
            or (>= 0x1900 and <= 0x194F)   // 林布文
            or (>= 0x1980 and <= 0x19DF)   // 新傣仂文

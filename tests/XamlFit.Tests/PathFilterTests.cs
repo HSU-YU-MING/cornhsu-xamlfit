@@ -20,7 +20,11 @@ public class PathFilterTests
 
     private static TextSite Site(string file) => new()
     {
-        File = file, Line = 1, Element = "TextBlock", Source = TextSource.Literal, Text = "hi",
+        File = file,
+        Line = 1,
+        Element = "TextBlock",
+        Source = TextSource.Literal,
+        Text = "hi",
         Width = new AvailableWidth(WidthStatus.Known, 100, "Grid", 1, false, ""),
     };
 

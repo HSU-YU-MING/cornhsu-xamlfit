@@ -22,7 +22,8 @@ public class ControlWidthsTests
         {
             var scan = new XamlScanner(Chrome, new ScanOptions
             {
-                DefaultFontFamily = MonoFamily, DefaultFontSize = MonoSize,
+                DefaultFontFamily = MonoFamily,
+                DefaultFontSize = MonoSize,
                 ControlWidths = widths ?? new Dictionary<string, double>(),
             }, Fonts()).Scan(dir);
             return scan.Sites.Single(s => s.Text == "Label").Width;

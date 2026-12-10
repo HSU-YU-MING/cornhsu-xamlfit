@@ -495,43 +495,43 @@ public sealed class WidthResolver
                         return null;
 
                     case "ToolTip" when owner.PopupMaxWidth is { } tipMax && !EndsWithAny(cur.Name.LocalName, "ToolTip"):
-                    {
-                        // <Button.ToolTip><TextBlock/></Button.ToolTip>：WPF 把內容包進一個 ToolTip 控制項，它的內距照表
-                        var tip = owner._chrome.Lookup(XName.Get("ToolTip", cur.Name.NamespaceName), ThemeOf(cur));
-                        if (tip.Kind != ChromeKind.Control) { exit = Unknown(WidthStatus.Unmeasurable, "the chrome of the implicit ToolTip is unknown"); return null; }
-                        _usedChrome = true;
-                        Candidate(tipMax, $"popupMaxWidth={tipMax:G} (declared) on the implicit <ToolTip>", cur, _deductions + tip.Chrome, definitive: true);
-                        exit = Open("popup content (ToolTip, popupMaxWidth)");
-                        return null;
-                    }
+                        {
+                            // <Button.ToolTip><TextBlock/></Button.ToolTip>：WPF 把內容包進一個 ToolTip 控制項，它的內距照表
+                            var tip = owner._chrome.Lookup(XName.Get("ToolTip", cur.Name.NamespaceName), ThemeOf(cur));
+                            if (tip.Kind != ChromeKind.Control) { exit = Unknown(WidthStatus.Unmeasurable, "the chrome of the implicit ToolTip is unknown"); return null; }
+                            _usedChrome = true;
+                            Candidate(tipMax, $"popupMaxWidth={tipMax:G} (declared) on the implicit <ToolTip>", cur, _deductions + tip.Chrome, definitive: true);
+                            exit = Open("popup content (ToolTip, popupMaxWidth)");
+                            return null;
+                        }
 
                     case "ToolTip" or "ContextMenu":
                         exit = Open($"popup content (<{full}>)");
                         return null;
 
                     case "Header" when holder is not null:
-                    {
-                        var holderName = holder.Name.LocalName;
-                        if (EndsWithAny(holderName, "TabItem"))
                         {
-                            exit = Open("tab headers size to their content");
-                            return null;
-                        }
-                        if (ColumnHeaderKey(holderName) is { } key)
-                        {
-                            var column = owner.ResolveColumnHeader(holder, key);
-                            exit = column.Status switch
+                            var holderName = holder.Name.LocalName;
+                            if (EndsWithAny(holderName, "TabItem"))
                             {
-                                WidthStatus.Known => Closed(column.Px, column.BoundSource, holder),
-                                WidthStatus.NoDeclaredLimit => Open(column.Reason),
-                                _ => Unknown(column.Status, column.Reason),
-                            };
-                            if (column.Status == WidthStatus.Known) _usedChrome = true;
-                            return null;
+                                exit = Open("tab headers size to their content");
+                                return null;
+                            }
+                            if (ColumnHeaderKey(holderName) is { } key)
+                            {
+                                var column = owner.ResolveColumnHeader(holder, key);
+                                exit = column.Status switch
+                                {
+                                    WidthStatus.Known => Closed(column.Px, column.BoundSource, holder),
+                                    WidthStatus.NoDeclaredLimit => Open(column.Reason),
+                                    _ => Unknown(column.Status, column.Reason),
+                                };
+                                if (column.Status == WidthStatus.Known) _usedChrome = true;
+                                return null;
+                            }
+                            headerOwner = holder;
+                            break;
                         }
-                        headerOwner = holder;
-                        break;
-                    }
 
                     default:
                         if (!ContentProperties.Contains(prop))
@@ -598,23 +598,23 @@ public sealed class WidthResolver
             switch (pLocal)
             {
                 case "StackPanel" or "VirtualizingStackPanel":
-                {
-                    var o = owner._styles.ResolveEx(parent, "Orientation", inheritable: false);
-                    if (o.IsUnreadable)
-                        Block(WidthStatus.Unmeasurable, $"Orientation of <{pLocal}> is not statically readable");
-                    else if (o.IsValue && IsOneOf(o.Value, "Horizontal"))
                     {
-                        // WPF 實測：水平 StackPanel 用無限寬量子元素 —— 沒有自己的寬度時 Wrap 不會換行，
-                        // 排在前面的兄弟把它往右推，整排超出面板的部分被裁掉。
-                        // 預算 = 面板寬 − 其他**所有**兄弟（讓後面的兄弟也留在畫面裡）。
-                        Unconstrained();
-                        Share(parent, child, $"a horizontal <{pLocal}>", _ => true, depth);
-                        if (owner.Sharing == RowSharing.Preceding && _trailingAllowed && _trailing > 0)
-                            _deductions -= _trailing;
-                        _trailing = 0;
+                        var o = owner._styles.ResolveEx(parent, "Orientation", inheritable: false);
+                        if (o.IsUnreadable)
+                            Block(WidthStatus.Unmeasurable, $"Orientation of <{pLocal}> is not statically readable");
+                        else if (o.IsValue && IsOneOf(o.Value, "Horizontal"))
+                        {
+                            // WPF 實測：水平 StackPanel 用無限寬量子元素 —— 沒有自己的寬度時 Wrap 不會換行，
+                            // 排在前面的兄弟把它往右推，整排超出面板的部分被裁掉。
+                            // 預算 = 面板寬 − 其他**所有**兄弟（讓後面的兄弟也留在畫面裡）。
+                            Unconstrained();
+                            Share(parent, child, $"a horizontal <{pLocal}>", _ => true, depth);
+                            if (owner.Sharing == RowSharing.Preceding && _trailingAllowed && _trailing > 0)
+                                _deductions -= _trailing;
+                            _trailing = 0;
+                        }
+                        return null;
                     }
-                    return null;
-                }
 
                 case "StatusBar":
                     // 預設的 ItemsPanel 是 DockPanel：項目往左靠、各自依內容決定寬度
@@ -627,51 +627,51 @@ public sealed class WidthResolver
                     return null;
 
                 case "BulletDecorator":
-                {
-                    // 項目符號（核取方塊的方框、選項按鈕的圓點）排在左邊，內容拿剩下的寬度
-                    foreach (var bullet in parent.Elements()
-                                 .Where(e => e.Name.LocalName == "BulletDecorator.Bullet")
-                                 .SelectMany(e => e.Elements()))
                     {
-                        if (owner._measurer?.DesiredWidth(bullet, depth + 1) is { } w) { _deductions += w; continue; }
-                        Block(WidthStatus.Unmeasurable,
-                            $"shares the width of a <BulletDecorator> with its bullet <{bullet.Name.LocalName}>, whose width is not statically knowable");
-                        break;
-                    }
-                    return null;
-                }
-
-                case "WrapPanel":
-                {
-                    // 子元素用 ItemWidth（沒設就是無限寬）去量，超出面板寬的部分被裁掉。
-                    // 有 ItemWidth 時它就是換行寬度（先記候選再標無限寬，不然會被當成換行失效）
-                    var item = owner._styles.ResolveEx(parent, "ItemWidth", inheritable: false);
-                    if (item.IsUnreadable)
-                        Block(WidthStatus.Unmeasurable, "ItemWidth of <WrapPanel> is not statically readable");
-                    else if (item.IsValue && TryLength(item.Value, out var itemWidth))
-                        Candidate(itemWidth, $"ItemWidth={itemWidth:G} on <WrapPanel>", parent, _deductions, definitive: true);
-                    Unconstrained();
-                    return null;
-                }
-
-                case "UniformGrid":
-                {
-                    if (owner.UniformColumns(parent) is not { } columns)
-                    {
-                        Block(WidthStatus.Unmeasurable, "the column count of <UniformGrid> is not statically knowable");
+                        // 項目符號（核取方塊的方框、選項按鈕的圓點）排在左邊，內容拿剩下的寬度
+                        foreach (var bullet in parent.Elements()
+                                     .Where(e => e.Name.LocalName == "BulletDecorator.Bullet")
+                                     .SelectMany(e => e.Elements()))
+                        {
+                            if (owner._measurer?.DesiredWidth(bullet, depth + 1) is { } w) { _deductions += w; continue; }
+                            Block(WidthStatus.Unmeasurable,
+                                $"shares the width of a <BulletDecorator> with its bullet <{bullet.Name.LocalName}>, whose width is not statically knowable");
+                            break;
+                        }
                         return null;
                     }
-                    if (_pending is not null) return null;
 
-                    var own = owner.Resolve(parent, depth + 1);
-                    return own.Status switch
+                case "WrapPanel":
                     {
-                        WidthStatus.Known => ClosedVia(own, own.Px / columns, $"UniformGrid cell (1/{columns} of {own.Px:F1})", parent),
-                        WidthStatus.NoDeclaredLimit => Open(own.Reason),
-                        WidthStatus.InTemplate => TemplateExit(own.Reason),
-                        _ => Unknown(own.Status, own.Reason),
-                    };
-                }
+                        // 子元素用 ItemWidth（沒設就是無限寬）去量，超出面板寬的部分被裁掉。
+                        // 有 ItemWidth 時它就是換行寬度（先記候選再標無限寬，不然會被當成換行失效）
+                        var item = owner._styles.ResolveEx(parent, "ItemWidth", inheritable: false);
+                        if (item.IsUnreadable)
+                            Block(WidthStatus.Unmeasurable, "ItemWidth of <WrapPanel> is not statically readable");
+                        else if (item.IsValue && TryLength(item.Value, out var itemWidth))
+                            Candidate(itemWidth, $"ItemWidth={itemWidth:G} on <WrapPanel>", parent, _deductions, definitive: true);
+                        Unconstrained();
+                        return null;
+                    }
+
+                case "UniformGrid":
+                    {
+                        if (owner.UniformColumns(parent) is not { } columns)
+                        {
+                            Block(WidthStatus.Unmeasurable, "the column count of <UniformGrid> is not statically knowable");
+                            return null;
+                        }
+                        if (_pending is not null) return null;
+
+                        var own = owner.Resolve(parent, depth + 1);
+                        return own.Status switch
+                        {
+                            WidthStatus.Known => ClosedVia(own, own.Px / columns, $"UniformGrid cell (1/{columns} of {own.Px:F1})", parent),
+                            WidthStatus.NoDeclaredLimit => Open(own.Reason),
+                            WidthStatus.InTemplate => TemplateExit(own.Reason),
+                            _ => Unknown(own.Status, own.Reason),
+                        };
+                    }
             }
 
             if (!IsGrid(pLocal)) return null;
@@ -1549,34 +1549,34 @@ public sealed class WidthResolver
                 return new(0, false, false, $"chrome of <{DisplayName(el)}> is unknown: it {template.Why}");
 
             case TemplateKind.Theme:
-            {
-                // 量過的佈景（prototype/ThemeChrome）：只用在量的那種控制項上
-                var t = template.Theme!;
-                if (!ChromeTable.IsWpf(el) || t.TargetType != local)
-                    return new(0, false, false, $"chrome of <{DisplayName(el)}> is unknown: {template.Why} was measured on <{t.TargetType}>");
-                if (t.Chrome is not { } measured)
-                    return new(0, false, false, $"chrome of <{DisplayName(el)}> is unknown: {template.Why} does not pass its content width through");
-                // ScrollViewer 量的是捲軸關掉時；捲軸在的時候再加佈景的捲軸寬（DefaultChrome 依 VerticalScrollBarVisibility 決定扣不扣）
-                if (local == "ScrollViewer")
                 {
-                    if (ThemeScrollBarWidth(el) is not { } bar)
-                        return new(0, false, false, $"chrome of <{DisplayName(el)}> is unknown: the theme's scroll bar width was not measured");
-                    measured += bar;
+                    // 量過的佈景（prototype/ThemeChrome）：只用在量的那種控制項上
+                    var t = template.Theme!;
+                    if (!ChromeTable.IsWpf(el) || t.TargetType != local)
+                        return new(0, false, false, $"chrome of <{DisplayName(el)}> is unknown: {template.Why} was measured on <{t.TargetType}>");
+                    if (t.Chrome is not { } measured)
+                        return new(0, false, false, $"chrome of <{DisplayName(el)}> is unknown: {template.Why} does not pass its content width through");
+                    // ScrollViewer 量的是捲軸關掉時；捲軸在的時候再加佈景的捲軸寬（DefaultChrome 依 VerticalScrollBarVisibility 決定扣不扣）
+                    if (local == "ScrollViewer")
+                    {
+                        if (ThemeScrollBarWidth(el) is not { } bar)
+                            return new(0, false, false, $"chrome of <{DisplayName(el)}> is unknown: the theme's scroll bar width was not measured");
+                        measured += bar;
+                    }
+                    var themed = DefaultChrome(el, new ChromeInfo(ChromeKind.Control, measured, "", t.PaddingMode, t.Padding, t.BorderMode, t.Border), theme);
+                    return themed.Blocked is not null ? themed : new(themed.Inset + frame, true, themed.AssumedScrollBar, null);
                 }
-                var themed = DefaultChrome(el, new ChromeInfo(ChromeKind.Control, measured, "", t.PaddingMode, t.Padding, t.BorderMode, t.Border), theme);
-                return themed.Blocked is not null ? themed : new(themed.Inset + frame, true, themed.AssumedScrollBar, null);
-            }
 
             case TemplateKind.Custom:
-            {
-                var (custom, why, trailing) = AgreedTemplateChrome(el, template, header: false, () => DefaultChrome(el, info, theme));
-                // 換了範本的 ScrollViewer：範本算內距時把垂直捲軸當成在（Auto 時那是假設，要在結果裡講出來）
-                var assumedBar = EndsWithAny(local, "ScrollViewer") && VerticalBarIsAssumed(el);
-                return custom is { } c
-                    ? new(c + frame, frame > 0, assumedBar, null) { Trailing = trailing }
-                    : new(0, false, false,
-                        $"chrome of <{DisplayName(el)}> is unknown: {template.Why} replaces the ControlTemplate, and {why}");
-            }
+                {
+                    var (custom, why, trailing) = AgreedTemplateChrome(el, template, header: false, () => DefaultChrome(el, info, theme));
+                    // 換了範本的 ScrollViewer：範本算內距時把垂直捲軸當成在（Auto 時那是假設，要在結果裡講出來）
+                    var assumedBar = EndsWithAny(local, "ScrollViewer") && VerticalBarIsAssumed(el);
+                    return custom is { } c
+                        ? new(c + frame, frame > 0, assumedBar, null) { Trailing = trailing }
+                        : new(0, false, false,
+                            $"chrome of <{DisplayName(el)}> is unknown: {template.Why} replaces the ControlTemplate, and {why}");
+                }
         }
 
         var byTable = DefaultChrome(el, info, theme);
@@ -1692,13 +1692,13 @@ public sealed class WidthResolver
                 return new(0, false, false, $"chrome of the header of <{DisplayName(el)}> is unknown: it {template.Why}");
 
             case TemplateKind.Custom:
-            {
-                var (custom, why, _) = AgreedTemplateChrome(el, template, header: true, () => DefaultHeader(el, theme));
-                return custom is { } c
-                    ? new(c, false, false, null)
-                    : new(0, false, false,
-                        $"chrome of the header of <{DisplayName(el)}> is unknown: {template.Why} replaces the ControlTemplate, and {why}");
-            }
+                {
+                    var (custom, why, _) = AgreedTemplateChrome(el, template, header: true, () => DefaultHeader(el, theme));
+                    return custom is { } c
+                        ? new(c, false, false, null)
+                        : new(0, false, false,
+                            $"chrome of the header of <{DisplayName(el)}> is unknown: {template.Why} replaces the ControlTemplate, and {why}");
+                }
         }
 
         return DefaultHeader(el, theme);
