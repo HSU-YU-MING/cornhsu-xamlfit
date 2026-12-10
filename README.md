@@ -838,6 +838,35 @@ and the last one is below the panel" needs the available height, which this vers
 | Window frame, scroll bar width | taken at the display scaling where they are largest in DIPs |
 | Default UI font per language | only Traditional Chinese was measured on a real system; the others are from Windows' font configuration. Override with `defaultFontByCulture` |
 
+## Narrowing the scan
+
+Two flags, the same shape in all four tools of the set:
+
+```bash
+xamlfit check src/MyApp --exclude Legacy --exclude .Designer   # don't scan these
+xamlfit check src/MyApp --only Views/Dialogs                   # report only these
+```
+
+They are **not** the same mechanism, and the difference matters:
+
+- `--exclude <fragment>` (repeatable, case-insensitive; the config's `"exclude"` adds to it) is a
+  **scan** filter — excluded folders are never entered. So a style or a merged dictionary defined in
+  there goes missing, and that shows up as an unresolved width, not as a pass.
+- `--only <file|folder>` (repeatable) is a **report** filter — the whole project is still scanned,
+  because styles, fonts, string tables and the widths of neighbouring elements live in other files.
+  Scanning only the named file would measure it wrong, silently.
+
+Because `--only` still scans everything, `summary.files` keeps counting every file scanned, which is
+more than the report covers; the tool prints the active `--only` to stderr so the two numbers don't
+look like a contradiction. What does narrow with it: text sites, parse errors, non-WPF files and the
+`UseLayoutRounding` list. What does **not**: the blind-spot lists (missing fonts, external themes,
+the string tables). Looking at one folder fewer does not make a missing font appear — and shrinking
+the "what the tool could not see" list is how "not analysed" gets read as "no problem".
+
+An `--only` value that matches no XAML file is **exit 2**. It has to be: zero text sites is exit 3
+("the result can't be trusted"), which reads as "this project has no text" rather than "you typed the
+path wrong".
+
 ## Configuration
 
 `xamlfit.config.json` next to the scanned root, or `--config <path>`. Besides the keys under

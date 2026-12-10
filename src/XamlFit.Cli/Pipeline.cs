@@ -50,8 +50,34 @@ internal static class Pipeline
             VisibilityConverters = opts.VisibilityConverters,
         }, fonts);
 
-        return new Prepared(chrome, fonts, scanner, scanner.Scan(opts.Root!));
+        var scan = scanner.Scan(opts.Root!);
+
+        // --only：全專案掃完之後才篩，不是只掃那幾個檔 —— 樣式、字型、字串表與兄弟元素的
+        // 寬度都在別的檔案裡，只掃一個檔會量錯（而且是靜默量錯，比沒有這個旗標糟）。
+        if (opts.Only.Count > 0)
+        {
+            var kept = scan.Only(opts.Only, opts.Root!, out var unmatched);
+            if (unmatched.Count > 0)
+            {
+                // 對不到任何檔是**輸入錯誤**，不是「那就都不報」：路徑打錯會得到 0 個文字位置，
+                // 而那在這支工具是 exit 3（結果不可信）—— 看起來像專案沒有文字，而不是旗標打錯了
+                Console.Error.WriteLine($"--only matched no XAML file under {opts.Root}: " +
+                                        string.Join(", ", unmatched.Select(u => $"'{u}'")));
+                exitCode = 2;
+                return null;
+            }
+            scan = kept;
+            // ⚠ 這一行是必要的，不是裝飾：摘要的 files 寫的是**掃過**幾個檔（照舊是全專案），
+            //   而 findings 只來自 --only 的那幾個。兩個數字擺在一起會看起來自相矛盾，
+            //   不說的話使用者會以為「2 個檔都報過了」。--exclude 不需要這行：它讓 files 自己就少。
+            Console.Error.WriteLine($"only: {string.Join(", ", opts.Only)} " +
+                                    "(the whole project is still scanned for styles, fonts and strings; " +
+                                    "summary.files counts what was scanned)");
+        }
+
+        return new Prepared(chrome, fonts, scanner, scan);
     }
+
 
     /// <summary>把一個語言的字串疊在來源語言上面：那個語言沒翻的鍵，執行期顯示的就是來源語言的字。</summary>
     public static Dictionary<string, string> Overlay(

@@ -112,6 +112,16 @@ run 0 "check --write-baseline"     check "$DEMO" --resx "$RESX" --write-baseline
 run 0 "check --baseline absorbs known debt" check "$DEMO" --resx "$RESX" --baseline "$TMP/bl.json"
 run 2 "check, missing baseline"    check "$DEMO" --resx "$RESX" --baseline "$TMP/nope.json"
 
+# ===== 路徑篩選（四件套對齊） =====
+run 1 "--only one file"            check "$DEMO" --resx "$RESX" --only MainWindow.xaml
+run 3 "--only a file with no text" check "$DEMO" --resx "$RESX" --only AboutPanel.xaml
+run 2 "--only matches nothing"     check "$DEMO" --resx "$RESX" --only Nope.xaml
+run 2 "--only needs a value"       check "$DEMO" --resx "$RESX" --only
+run 1 "--exclude drops a file"     check "$DEMO" --resx "$RESX" --exclude AboutPanel
+run 2 "--exclude needs a value"    check "$DEMO" --resx "$RESX" --exclude
+run 2 "--only is not a screen option" screen --screen x.json --only MainWindow.xaml
+run 2 "--exclude is not a resources option" resources --resx "$RESX" --exclude Legacy
+
 # ===== config =====
 printf '{ "defaultFontSizes": 12 }' > "$TMP/bad.json"
 run 2 "config, misspelled property" check "$DEMO" --resx "$RESX" --config "$TMP/bad.json"

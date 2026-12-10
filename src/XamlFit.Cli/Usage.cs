@@ -45,6 +45,15 @@ internal static class Usage
                                    Default 0 for budget (an export, not a gate), 60 for check.
               --config <path>      Config file (default: xamlfit.config.json next to <root>).
                                    Command-line flags always win over the file.
+              --exclude <fragment> Do not scan XAML whose project-relative path contains this.
+                                   Repeatable, case-insensitive; the config's "exclude" adds to it.
+                                   Excluded folders are not entered at all, so a style defined
+                                   there goes missing: that shows up as unresolved, not as a pass.
+              --only <file|folder> Report only these (repeatable). The whole project is still
+                                   scanned - styles, fonts, strings and neighbouring widths live
+                                   in other files - so summary.files still counts every file
+                                   scanned. A value matching no XAML file is exit 2, not an
+                                   empty run.
               --default-font <s>   Font family assumed where XAML sets none (default: Segoe UI)
               --default-size <n>   Font size assumed where XAML sets none (default: 12)
               --source-culture <c> The language the app is written in. WPF's default font follows
