@@ -49,6 +49,13 @@ public static class Zh
          "可用的寬度是這個語言下同一列其他字串剩給它的"),
 
         ("@ line(s)", "@ 行"),
+        // 高度上界走祖先（1.x）。⚠ 第一句一定要說來源：上界來自祖先時，使用者去那個元素上找 Height 會找不到。
+        ("the height limit is @ (@ px), not a Height on the text element itself",
+            "高度上界是 @（@ px），不是這個文字元素自己的 Height"),
+        ("that element's Padding/BorderThickness is not deducted, so the real budget is smaller than this",
+            "那個元素的 Padding／BorderThickness 沒有扣掉，所以實際的預算比這個還小"),
+        ("earlier siblings in the same vertical stack also take part of that height, and they are not deducted here",
+            "同一疊裡排在前面的兄弟元素也會吃掉那個高度，這裡沒有扣掉它們"),
 
         ("this language has no translation for it, so WPF shows the source text in this language's layout",
          "這個語言沒有它的翻譯，所以 WPF 會用這個語言的版面顯示原文"),

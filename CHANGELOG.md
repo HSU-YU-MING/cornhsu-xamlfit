@@ -5,6 +5,30 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **靜態入口的垂直裁切改成走祖先拿可用高度**（`HeightResolver`）。在這之前它只看元素**自己**宣告的
+  `Height`／`MaxHeight`，而真實專案幾乎不那樣寫高度 —— 高度住在外面那顆 `Border` 或 `Grid` 的列上。
+  現在從文字所在的元素往上走，找出第一個真的約束它的上界。
+  - **是最近的那一個上界，不是最緊的那一個**（實量：固定 40 的列裡放 `Border Height="200"`，
+    裡面文字的 `ActualHeight` 是 **200**）。取最緊的話那一案會報出一筆螢幕上不存在的裁切。
+  - **走到會垂直捲動的祖先就停，沒有上界**。⚠ `ScrollViewer` 的垂直捲軸**預設會捲**，
+    `Hidden` 也照樣捲，只有明寫 `Disabled` 才不捲 —— **跟水平那一側剛好相反**（那邊預設 `Disabled`）。
+    清單（`ListBox`／`ListView`／`TreeView`／`DataGrid`）的高度**從來不是**項目內文字的上界，
+    連明寫 `Disabled` 也一樣（實量：`ActualHeight` 照舊是 121.92，不是 40）。
+  - **可捲的祖先要在「文字與上界之間」才算數**：`ScrollViewer` 裡面放固定 40 的列，那一列還是 40，
+    文字照樣溢出去蓋到下一列。
+  - **刻意不當上界的**：視窗自己的 `Height`（可以被拉大，宣告的是初始大小 —— 照寬度那一側
+    `assumeWindowMinWidth` 預設關的先例）、`Auto` 列（會長高）、`*` 列與 `SharedSizeGroup` 列（算不出來）。
+  - 報告會說出上界是誰給的（`<Border>`'s Height、`Grid row 0`…），不然使用者去那個元素上找
+    `Height` 會找不到；`Padding`／`BorderThickness` 沒扣、同一疊前面的兄弟沒扣，兩件都印出來。
+  - **二十案拿真的 WPF 對過**（`prototype/LayoutOracle --vertical`，0 WRONG），跨平台那一半由
+    `HeightResolverTests`（26 條）守 —— oracle 只在 Windows 上跑、而且不在方案裡。
+  - **語料（49 個公開專案）實測**：4909 個換行位置裡，**258 個拿到祖先宣告的上界、42 個拿到固定列的**，
+    另外 **983 個正確地在可捲的祖先停下**（那些報出去就是假警報）。
+    原文語言下 finding **一筆都沒變**（英文原文放得下那些框）；`--pseudo` 模擬膨脹時
+    wpfsamples 的 `Graphics/Vector/MainWindow.xaml:106` 從 `reflow` 升成 `vertical-clip`，
+    逐行對過原始碼：那個 `TextBlock` 在 `Height="20"` 的 Grid 列裡、自己沒宣告高度、中間沒有可捲的祖先。
+
 ### Changed
 - **共用畫面格式動了，所以這裡的副本跟著動**（上游
   [cornhsu-xaml-audit#19](https://github.com/HSU-YU-MING/cornhsu-xaml-audit/pull/19)）。

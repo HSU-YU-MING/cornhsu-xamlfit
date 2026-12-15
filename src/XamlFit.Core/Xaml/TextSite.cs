@@ -58,6 +58,14 @@ public sealed class TextSite
     /// <summary>宣告的高度（垂直裁切判定要用）。</summary>
     public double? Height { get; init; }
 
+    /// <summary>
+    /// 可用高度是誰給的，以及路上遇到了什麼（<see cref="Height"/> 是它的 <c>Px</c>）。
+    ///
+    /// ⚠ 報告一定要印出來源：上界來自祖先的時候，使用者去那個元素上找 <c>Height</c> 會找不到，
+    ///   然後以為工具算錯了。1.x 之前這條規則只看得到元素自己宣告的那一種。
+    /// </summary>
+    public Layout.HeightBound? HeightBound { get; init; }
+
     public required AvailableWidth Width { get; set; }
 
     /// <summary>換一個寬度的複本（check 拿 <see cref="AvailableWidth.UpperBoundPx"/> 當上界判溢出時用）。</summary>

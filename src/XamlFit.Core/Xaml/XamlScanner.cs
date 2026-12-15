@@ -196,6 +196,9 @@ public sealed partial class XamlScanner
 
     public StyleIndex Styles => _styles;
 
+    // ⚠ 跟著 _styles 一起重建（Scan 會換掉 _styles，這個拿著舊的就等於解不開任何資源引用的高度）
+    private HeightResolver _heights = new(new StyleIndex());
+
     /// <summary>
     /// 會顯示文字的元素 → 文字放在哪個屬性。用**後綴**比對，長的優先：
     /// 第三方控制項庫幾乎都沿用 WPF 的命名（<c>mah:MetroTabItem</c>、<c>ui:Button</c>）。
@@ -250,6 +253,7 @@ public sealed partial class XamlScanner
         //   （實查：QuillNest 的 SectionHint 設 FontSize=11，用預設 12 量出一個「已經溢出 2.9px」的假警報）。
         //   重新 parse 一次比把上千份 XDocument 抱在記憶體裡便宜。
         _styles = new StyleIndex { SystemScrollBarWidth = _chrome.ScrollBarWidth };
+        _heights = new HeightResolver(_styles);
         var dialects = new string?[files.Count];           // null = WPF
         var marked = new bool[files.Count];
         var hosting = new HostingInfo?[files.Count];       // 誰裝誰（UserControl 的字型要往宿主找）
@@ -1296,6 +1300,13 @@ public sealed partial class XamlScanner
 
         var wrap = textHost is null ? WrapMode.NoWrap : ParseWrap(_styles.Resolve(textHost, "TextWrapping", inheritable: false));
         var trim = textHost is null ? TrimMode.None : ParseTrim(_styles.Resolve(textHost, "TextTrimming", inheritable: false));
+
+        // 可用高度：從文字所在的元素往上走（1.x 之前只看元素自己宣告的 Height／MaxHeight）。
+        // ⚠ 只在真的會換行的位置算 —— 不換行的文字只排一行，高度上界對它沒有意義，
+        //   而走一次祖先要解好幾個屬性，對每一個字串都走是白花時間。
+        var heightBound = wrap == WrapMode.NoWrap
+            ? HeightBound.None
+            : _heights.Resolve(textHost ?? el);
         if (textHost is null && drawn is not null)
         {
             if (drawn.Value.Unknown is { } why)
@@ -1330,7 +1341,8 @@ public sealed partial class XamlScanner
             Casing = textHost is null && local != "Run" ? _styles.CasingOf(el) : TextCasing.AsIs,
             DisplayScales = font.Display ? _options.DisplayScales : null,
             Trim = trim,
-            Height = HeightOf(textHost ?? el),
+            Height = heightBound.Px,
+            HeightBound = heightBound,
             Width = width,
             SuppressedReason = ignore is { Length: > 0 } ? ignore : null,
             // 理由必填：空理由的 ignore 不生效，但要讓使用者知道它沒生效

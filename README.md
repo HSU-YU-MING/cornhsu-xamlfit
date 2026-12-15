@@ -834,7 +834,7 @@ and the last one is below the panel" needs the available height, which this vers
 | `TextFormattingMode="Display"` with combining marks, or with a letter the element's language draws as another glyph | not measurable |
 | Native digits | WPF swaps 0–9 for Arabic-Indic digits in Arabic text, and always when the element's language is Burmese, Dzongkha, Nepali (India), Pashto, Sindhi, Kashmiri, Urdu (India), Punjabi or Uzbek in Arabic script, Mazanderani or Northern Luri (Myanmar Text's ၀ is 17% wider than 0); both are measured and the wider one is used. In `Display` mode the swapped digits are not measurable |
 | Ligatures other than Arabic (`fi`, `ffl`…) | not applied; covered by the text-width comparison above (worst under-estimate 0.025%) |
-| Vertical clipping | only when the text element itself declares `Height`/`MaxHeight` |
+| Vertical clipping | the nearest declared bound above the text: its own `Height`/`MaxHeight`, an ancestor's, or a fixed `Grid` row. Stops at a vertically scrolling ancestor (a `ScrollViewer` not set to `Disabled`, or a list), so scrollable text is never reported. Not a bound, on purpose: the window's own `Height` (it can be resized), `Auto` rows (they grow), `*` and `SharedSizeGroup` rows (not computable). `Padding` and earlier siblings in the same vertical stack are not deducted, so the reported budget is looser than the real one |
 | Window frame, scroll bar width | taken at the display scaling where they are largest in DIPs |
 | Default UI font per language | only Traditional Chinese was measured on a real system; the others are from Windows' font configuration. Override with `defaultFontByCulture` |
 

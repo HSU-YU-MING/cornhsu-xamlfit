@@ -185,6 +185,8 @@ internal static class Vertical
         return bad;
     }
 
+
+
     private static IEnumerable<VCase> Cases()
     {
         // ⚠ 每一個 Lines／Clipped 都是實量的，不是推的。改這些數字之前先跑一次看 WPF 現在說什麼。
@@ -212,28 +214,106 @@ internal static class Vertical
             Win($"<TextBlock x:Name='probe' TextWrapping='Wrap' VerticalAlignment='Top' Text='{Long}'/>"),
             Lines: 8, Clipped: false, WantsVerticalClip: false);
 
-        // ── 以下是現在**看不到**的形狀。真值寫 WantsVerticalClip: false，因為那是現況，
-        //    不是因為那樣才對 —— 語料裡這種有 582 個，是宣告高度那 91 個的 6.4 倍。
-        //    真要報它們得先走祖先，而那要先認得 ScrollViewer（語料裡 1377 個換行元素在它裡面，
-        //    可以滾、本來就不該報）。所以這幾案在這裡的用途是**把漏看釘成已知**。
+        // ── 走祖先拿可用高度（這一段 2026-12-15 之前全部是 WantsVerticalClip: false 的「已知漏看」）──
+        //
+        // ⚠ 每一案的 Lines／Clipped 都是實量的。⚠ 注意 `clipped` 這一欄對這幾案幾乎永遠是 false：
+        //   WPF 不會因為框不夠高就少排字（除非 TextTrimming），字是**掉到框外面**。
+        //   所以這條規則報的是「文字溢出它的框」，`clipped` 不是它的判準 —— 拿 clipped 當真值會
+        //   得到一條永遠不開火的規則（工作清單記過一次同形狀的陷阱：lineCount × 行高 == actualHeight 是恆等式）。
         yield return new("固定 Grid 列 40（元素自己沒宣告）",
             $"<Window {Ns}><Grid Width='200' Height='300'><Grid.RowDefinitions><RowDefinition Height='40'/>" +
             $"<RowDefinition/></Grid.RowDefinitions><TextBlock x:Name='probe' Grid.Row='0' TextWrapping='Wrap' " +
             $"Text='{Long}'/></Grid></Window>",
-            Lines: 8, Clipped: false, WantsVerticalClip: false);
+            Lines: 8, Clipped: false, WantsVerticalClip: true);
 
         yield return new("外面一個 Border Height=40",
             Win($"<Border Height='40' VerticalAlignment='Top'><TextBlock x:Name='probe' TextWrapping='Wrap' Text='{Long}'/></Border>"),
-            Lines: 8, Clipped: false, WantsVerticalClip: false);
+            Lines: 8, Clipped: false, WantsVerticalClip: true);
 
-        // 會裁的祖先：字在螢幕上真的看不見，而兩邊都說不出話來
+        // 真的看不見（ClipToBounds 把溢出的部分遮掉）。⚠ `clipped` 照樣是 false —— 遮罩是畫的時候才套的，
+        //    glyph 還是畫了，所以這支程式讀得到它們。別把 clipped=false 讀成「字看得見」。
         yield return new("Border Height=40 ＋ ClipToBounds（看不見）",
             Win($"<Border Height='40' ClipToBounds='True' VerticalAlignment='Top'><TextBlock x:Name='probe' TextWrapping='Wrap' Text='{Long}'/></Border>"),
-            Lines: 8, Clipped: false, WantsVerticalClip: false);
+            Lines: 8, Clipped: false, WantsVerticalClip: true);
 
-        // 可以滾 → 就算走了祖先也不該報。釘住它，免得以後加祖先走訪的人忘了這一類
+        // ── 不可以報的那些（假警報全在這裡）──
         yield return new("ScrollViewer Height=40（可以滾）",
             Win($"<ScrollViewer Height='40' VerticalAlignment='Top'><TextBlock x:Name='probe' TextWrapping='Wrap' Text='{Long}'/></ScrollViewer>"),
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // ⚠ Hidden **照樣會捲**（實量：ScrollableHeight > 0），只是看不到捲軸。
+        //    只有 Disabled 才真的不捲 —— 跟水平那一側的預設剛好相反。
+        yield return new("ScrollViewer Vertical=Hidden（還是會滾）",
+            Win($"<ScrollViewer Height='40' VerticalScrollBarVisibility='Hidden'><TextBlock x:Name='probe' TextWrapping='Wrap' Text='{Long}'/></ScrollViewer>"),
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // Disabled = 真的不捲，內容被夾到視埠高 → 這一種要報
+        yield return new("ScrollViewer Vertical=Disabled（不捲了）",
+            Win($"<ScrollViewer Height='40' VerticalScrollBarVisibility='Disabled'><TextBlock x:Name='probe' TextWrapping='Wrap' Text='{Long}'/></ScrollViewer>"),
+            Lines: 8, Clipped: false, WantsVerticalClip: true);
+
+        // ⚠ 清單的高度**從來不是**項目內文字的上界，連明寫 Disabled 也一樣（實量：ActualHeight 照舊 121.92）。
+        //    這跟寬度那一側不同，不要去「對齊」。
+        yield return new("ListBox Height=40 裡的項目（不報）",
+            Win($"<ListBox Height='40'><ListBoxItem><TextBlock x:Name='probe' TextWrapping='Wrap' Width='180' Text='{Long}'/></ListBoxItem></ListBox>"),
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        yield return new("ListBox ＋ ScrollViewer.Vertical=Disabled（還是不報）",
+            Win($"<ListBox Height='40' ScrollViewer.VerticalScrollBarVisibility='Disabled'><ListBoxItem><TextBlock x:Name='probe' TextWrapping='Wrap' Width='180' Text='{Long}'/></ListBoxItem></ListBox>"),
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // Auto 列會長高 → 不是上界
+        yield return new("Grid 列 Auto（會長高，不報）",
+            $"<Window {Ns}><Grid Width='200' Height='300'><Grid.RowDefinitions><RowDefinition Height='Auto'/>" +
+            $"<RowDefinition/></Grid.RowDefinitions><TextBlock x:Name='probe' Grid.Row='0' TextWrapping='Wrap' " +
+            $"Text='{Long}'/></Grid></Window>",
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // ⚠ **最近的那一個上界說了算，不是最緊的那一個** —— 實量：ActualHeight 是 200。
+        //    取最緊的話這一案會報出一筆螢幕上不存在的裁切（那顆 Border 自己溢出了那一列，
+        //    但那是版面的事，不是「文字放不下它自己的框」）。
+        yield return new("固定列 40 裡的 Border Height=200（文字放得下 200）",
+            $"<Window {Ns}><Grid Width='200' Height='300'><Grid.RowDefinitions><RowDefinition Height='40'/>" +
+            $"<RowDefinition/></Grid.RowDefinitions><Border Grid.Row='0' Height='200'><TextBlock x:Name='probe' " +
+            $"TextWrapping='Wrap' Text='{Long}'/></Border></Grid></Window>",
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // ⚠ 可捲的祖先要在「文字與上界之間」才算數：ScrollViewer 在固定列**外面**的話，
+        //    那一列還是 40（實量：視埠 300、ScrollableHeight 0），文字照樣蓋到下一列 → 要報。
+        yield return new("ScrollViewer 裡的固定列 40（外面能捲救不了）",
+            $"<Window {Ns}><ScrollViewer Height='300'><Grid Width='200'><Grid.RowDefinitions>" +
+            $"<RowDefinition Height='40'/><RowDefinition/></Grid.RowDefinitions><TextBlock x:Name='probe' " +
+            $"Grid.Row='0' TextWrapping='Wrap' Text='{Long}'/></Grid></ScrollViewer></Window>",
+            Lines: 8, Clipped: false, WantsVerticalClip: true);
+
+        // 反過來：ScrollViewer 在列**裡面** → 文字捲得到 → 不報
+        yield return new("固定列 40 裡的 ScrollViewer（不報）",
+            $"<Window {Ns}><Grid Width='200' Height='300'><Grid.RowDefinitions><RowDefinition Height='40'/>" +
+            $"<RowDefinition/></Grid.RowDefinitions><ScrollViewer Grid.Row='0'><TextBlock x:Name='probe' " +
+            $"TextWrapping='Wrap' Text='{Long}'/></ScrollViewer></Grid></Window>",
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // ⚠ 視窗自己的 Height **不當上界**（實量：Height=60 時文字 121.92，真的溢出了）。
+        //    視窗可以被拉大，宣告的 Height 是初始大小 —— 寬度那一側對同一件事的答案是做成
+        //    opt-in 的 assumeWindowMinWidth、預設關，這裡照那個先例。拿它當上界的話，
+        //    每一段長一點的說明文字都會變成 fail。
+        yield return new("只有 Window Height=60（比文字矮，刻意不報）",
+            $"<Window {Ns} Height='60' Width='200'><Grid><TextBlock x:Name='probe' TextWrapping='Wrap' " +
+            $"Text='{Long}'/></Grid></Window>",
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // 跨列：預算是加總（實量：跨兩列時 ActualHeight 300 —— 第二列是 * 列，所以這一案停在「算不出來」）
+        yield return new("固定列 40 但元素跨到 * 列（算不出來，不報）",
+            $"<Window {Ns}><Grid Width='200' Height='300'><Grid.RowDefinitions><RowDefinition Height='40'/>" +
+            $"<RowDefinition/></Grid.RowDefinitions><TextBlock x:Name='probe' Grid.Row='0' Grid.RowSpan='2' " +
+            $"TextWrapping='Wrap' Text='{Long}'/></Grid></Window>",
+            Lines: 8, Clipped: false, WantsVerticalClip: false);
+
+        // 兩列都固定、加起來夠高 → 不報（沒有這一案的話「跨列只看第一列」也會全綠）
+        yield return new("跨兩個固定列 40+200（加起來放得下）",
+            $"<Window {Ns}><Grid Width='200' Height='300'><Grid.RowDefinitions><RowDefinition Height='40'/>" +
+            $"<RowDefinition Height='200'/></Grid.RowDefinitions><TextBlock x:Name='probe' Grid.Row='0' " +
+            $"Grid.RowSpan='2' TextWrapping='Wrap' Text='{Long}'/></Grid></Window>",
             Lines: 8, Clipped: false, WantsVerticalClip: false);
     }
 
