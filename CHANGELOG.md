@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.14.0] - 2026-12-15
 
 ### Added
 - **量測入口開始判換行的字放不放得下**（`TextFitAudit`、`MeasuredHeightViolation`）。在這之前
