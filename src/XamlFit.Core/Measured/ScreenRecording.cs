@@ -68,7 +68,17 @@ public sealed record RecordedText(
     double ActualWidth,
     double ActualHeight,
     int LineCount,
-    bool Clipped)
+    bool Clipped,
+
+    /// <summary>
+    /// 螢幕上這段字真正看得到多高：一路往上取每一層祖先的框交集。**選填**（格式 1.5 加的）——
+    /// 匯出端說不出來的時候整格不寫，所以這裡是 <c>null</c>，不是 0。
+    ///
+    /// ⚠ 這才是 <see cref="ActualWidth"/> 真正的垂直對應物。<see cref="ActualHeight"/> **不是** ——
+    /// 那是文字自己排出來多高，<c>lineCount × 行高</c> 恆等於它，兩個相減永遠是 0。
+    /// 沒有這一格的時候，換行的字只能記 <see cref="FitGapReason.UnverifiedHeight"/>。
+    /// </summary>
+    double? AvailableHeight = null)
 {
     /// <summary>這一段字總共幾行（含續行）。<see cref="LineCount"/> 是匯出端**排版後**量到的行數，
     /// 跟這個不一定一樣 —— 不一樣正是有換行發生的證據，所以兩個都留著。</summary>
@@ -149,5 +159,7 @@ public sealed class ScreenRecording
         text.GetProperty("actualWidth").GetDouble(),
         text.GetProperty("actualHeight").GetDouble(),
         text.GetProperty("lineCount").GetInt32(),
-        text.GetProperty("clipped").GetBoolean());
+        text.GetProperty("clipped").GetBoolean(),
+        // 選填：匯出端說不出來就整格不寫 → null（不是 0 —— 0 的意思是「一點都看不到」）。
+        text.TryGetProperty("availableHeight", out var canSee) ? canSee.GetDouble() : null);
 }

@@ -108,6 +108,13 @@ internal static partial class Program
             //   八格裡有五格兩者剛好一樣 —— 對錯了也看不出來，所以一定要分開算。
             ["actualWidth"] = Math.Round(AvailableWidth(text, root), 4),
             ["actualHeight"] = Math.Round(text.ActualHeight, 4),
+            // actualWidth 真正的垂直對應物。actualHeight **不是** —— 那是文字自己排出來多高
+            // （行數 × 行高 恆等於它），所以拿那兩個相減永遠是 0。
+            // ⚠ 這裡是**第二支**產出端，寫法跟第一支（XamlA11y 的 TextCapture）刻意不同：
+            //   那支用 Rect 交集、寬高走同一趟；這支是逐軸算左右／上下邊界，而「沒排版的祖先
+            //   跳過」那道門（ActualWidth <= 0）本來就是逐軸的，合成一趟要兩套門檻。
+            //   兩支的答案由 XamlAudit 的共用樣本對帳，不是靠寫法一樣。
+            ["availableHeight"] = Math.Round(AvailableHeight(text, root), 4),
             ["lineCount"] = lineCount,
             ["clipped"] = clipped,
         };
@@ -157,6 +164,27 @@ internal static partial class Program
             if (ReferenceEquals(fe, root)) break;
         }
         return double.IsInfinity(left) || double.IsInfinity(right) ? 0 : Math.Max(0, right - left);
+    }
+
+    /// <summary>
+    /// 螢幕上這段字真正看得到多高：<see cref="AvailableWidth"/> 的垂直鏡像，逐字對照著寫。
+    /// ⚠ 兩個函式刻意**不**合成一趟：那道「沒排版的祖先跳過」的門是逐軸的
+    /// （寬 0 與高 0 是兩件事），合起來要帶兩套門檻，反而比兩個鏡像函式難讀。
+    /// 改其中一個就要改另一個 —— 漂開的話寬與高會建立在不同的祖先集合上，而那種不一致沒有東西會紅。
+    /// </summary>
+    private static double AvailableHeight(FrameworkElement probe, Window root)
+    {
+        double top = double.NegativeInfinity, bottom = double.PositiveInfinity;
+        for (DependencyObject? cur = probe; cur is not null; cur = VisualTreeHelper.GetParent(cur))
+        {
+            if (cur is not FrameworkElement fe || fe.ActualHeight <= 0) continue;
+            // 元素自己可能比框高（溢出去了），所以要照「框在哪」算，不是照它回報多高。
+            var originY = ReferenceEquals(fe, probe) ? 0 : probe.TransformToAncestor(fe).Transform(new Point(0, 0)).Y;
+            top = Math.Max(top, -originY);
+            bottom = Math.Min(bottom, -originY + fe.ActualHeight);
+            if (ReferenceEquals(fe, root)) break;
+        }
+        return double.IsInfinity(top) || double.IsInfinity(bottom) ? 0 : Math.Max(0, bottom - top);
     }
 
     /// <summary>這個控制項底下畫出字的元素有幾塊。</summary>

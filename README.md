@@ -806,8 +806,13 @@ the known systematic error is `0.02 × font size × emoji runs`, and 0.5 DIP onl
 called untrustworthy. The fix is the emoji advance, not a wider tolerance. Full record in
 `docs/校準紀錄.md` (Chinese).
 
-Height is not judged yet. A wrapped string is passed when nothing was cut; "it wrapped to four lines
-and the last one is below the panel" needs the available height, which this version does not use.
+Height is judged when the recording carries it. Format 1.5 added `text.availableHeight` — how much of
+the text can actually be seen, the real vertical counterpart of `actualWidth` — and both producers now
+write it, so "it wrapped to four lines and the last one is below the panel" is reported
+(`text-taller-than-visible`). Note that `clipped` is false in exactly that case: not cut does not mean
+it fits. A recording without the field still reports `unverified-height` — `actualHeight` is not a
+substitute, because that is how tall the text itself laid out, so `lineCount × line height` equals it
+and subtracting the two is always 0.
 
 ## Known limitations
 

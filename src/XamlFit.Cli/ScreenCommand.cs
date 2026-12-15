@@ -101,6 +101,12 @@ internal static class ScreenCommand
             Console.WriteLine($"     {overflow}");
         }
 
+        foreach (var v in result.HeightViolations)
+        {
+            Console.WriteLine($"  !! FAIL text-taller-than-visible  [{v.Screen}] {v.ControlId}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
+            Console.WriteLine(L.Note($"     {v.LineCount} line(s) {v.TextHeightPx:F2} tall, only {v.AvailableHeightPx:F2} visible (beyond by {v.BeyondPx:F2})"));
+        }
+
         foreach (var d in result.Disagreements)
         {
             Console.WriteLine($"  ?? measurement-disagrees  [{d.Screen}] {d.ControlId}  {CheckDiagnostics.ConsoleSafe(d.Text)}");
@@ -143,6 +149,6 @@ internal static class ScreenCommand
                 "that the scenario list declares a policy for"));
             return 3;
         }
-        return result.Violations.Count > 0 ? 1 : 0;
+        return result.Violations.Count + result.HeightViolations.Count > 0 ? 1 : 0;
     }
 }

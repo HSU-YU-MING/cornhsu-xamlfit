@@ -172,6 +172,7 @@ public static class Zh
         // ---- screen
         ("xamlfit screen — @ theme(s) recorded (@)", "xamlfit screen —— 紀錄裡有 @ 個主題（@）"),
         ("measured text: @ decided, @ not measured", "量到的文字：判定了 @ 筆、@ 筆沒量到"),
+        ("     @ line(s) @ tall, only @ visible (beyond by @)", "     @ 行、排出來 @ 高，看得到的只有 @（超出 @）"),
         ("  clipped but allowed by the scenario list: @", "    被裁掉但情境清單允許的：@"),
         ("  not measured:", "    沒量到的："),
         ("decided: @% of the recorded text slots (@ of @)",

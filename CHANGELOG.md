@@ -6,6 +6,22 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **量測入口開始判換行的字放不放得下**（`TextFitAudit`、`MeasuredHeightViolation`）。在這之前
+  **每一筆**換行的字都回 `unverified-height`，理由是「共用格式沒有可用高度那一格」—— 那句話
+  2026-12-15 起不成立了（格式 1.5 加了 `text.availableHeight`）。
+  - 新判定 `text-taller-than-visible`，**退出碼 1**。⚠ 接線真的驗過：把 `Decide` 的那一項拿掉，
+    主控台照樣印 `!! FAIL`、**退出碼卻是 0** —— 謊報健康那個方向。`verify-cli.sh` 新增的那一條
+    （`screen, wrapped text taller than what can be seen`）抓得到它，單元測試抓不到。
+  - **刻意不共用 `MeasuredFitViolation`**：那個記錄的欄位叫 `NeedsPx`／`ActualWidth`，把一個高度
+    塞進叫「寬」的欄位就是說謊。兩種違規印出來的數字也不一樣。
+  - ⚠ **沒帶那一格的紀錄照舊回 `unverified-height`**，而且**不要拿 `actualHeight` 去湊**：
+    `lineCount × 行高` 恆等於它，自己跟自己比永遠「放得下」。三條測試釘住這一點。
+- **第二支產出端也寫 `availableHeight`**（`prototype/CorpusRender/ScreenOut.cs`）。
+  - 寫法跟第一支（XamlA11y 的 `TextCapture`）**刻意不同**：那支用 `Rect` 交集、寬高走同一趟；
+    這支是逐軸算邊界的鏡像函式，因為「沒排版的祖先跳過」那道門本來就是逐軸的。
+  - ⚠ **兩支拿同一份 XAML 對過帳了**（XamlA11y 的 `fixtures/text`，七格）：七格的「文字自己的高」
+    與「看得到多高」**逐格相同**，含唯一兩者不等的那一格（`tootall`：37.24 對 20）。
+    兩套獨立寫出來的走法給同一個答案，比兩邊寫得一樣有意義。
 - **靜態入口的垂直裁切改成走祖先拿可用高度**（`HeightResolver`）。在這之前它只看元素**自己**宣告的
   `Height`／`MaxHeight`，而真實專案幾乎不那樣寫高度 —— 高度住在外面那顆 `Border` 或 `Grid` 的列上。
   現在從文字所在的元素往上走，找出第一個真的約束它的上界。
