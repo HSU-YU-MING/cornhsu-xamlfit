@@ -76,4 +76,34 @@ public class PopupWidthTests
         Assert.Equal(WidthStatus.Known, w.Status);
         Assert.Equal(300 - 13 - 85, w.Px, 3);   // 跟 Header="Save" 寫在屬性上一樣：MenuItem 的內容就是 Header
     }
+
+    // 沒宣告 popupMaxWidth 的時候，原因那句話要**說得出逃生口**：這一格查得了，只是要先宣告一個上界。
+    // ZeroCel 回報裡標成低優先的就是這一條 —— 判定沒問題，是那句話少了下一步。
+    // ⚠ 判定一個位元都沒動：照舊 NoDeclaredLimit（上面那條測試釘著），改的只有 Reason。
+    [Fact]
+    public void A_popup_with_no_declared_maximum_says_how_to_get_it_checked()
+    {
+        foreach (var markup in new[]
+        {
+            ContextMenuItem,
+            "<Popup><TextBlock x:Name=\"probe\"/></Popup>",
+            "<Button Content=\"x\"><Button.ToolTip><TextBlock x:Name=\"probe\"/></Button.ToolTip></Button>",
+        })
+        {
+            var w = In(markup);
+            Assert.Equal(WidthStatus.NoDeclaredLimit, w.Status);
+            Assert.Contains("declare popupMaxWidth", w.Reason, StringComparison.Ordinal);
+        }
+    }
+
+    // ⚠ 反面才是這條規則真正的內容：**不是每一種「依內容決定大小」都靠宣告上界解得開**。
+    // ToolBar 放不下的項目會收進溢位選單（根本不是裁切），對它說「宣告 popupMaxWidth」是錯的指路 ——
+    // 而錯的指路比沒有指路糟：使用者會去設一個對這一格毫無作用的設定，然後以為查過了。
+    [Fact]
+    public void A_toolbar_is_not_told_to_declare_a_popup_maximum()
+    {
+        var w = In("<ToolBar><Button x:Name=\"probe\" Content=\"Save\"/></ToolBar>");
+        Assert.Equal(WidthStatus.NoDeclaredLimit, w.Status);
+        Assert.DoesNotContain("popupMaxWidth", w.Reason, StringComparison.Ordinal);
+    }
 }
