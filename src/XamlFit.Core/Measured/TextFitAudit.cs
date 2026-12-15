@@ -31,7 +31,11 @@ public enum FitGapReason
     UnverifiedFit,
 
     /// <summary>
-    /// 這段字會換行，而「最後一行看不看得見」需要**可用高度** —— 共用格式沒有那個欄位。
+    /// 這段字會換行，而「最後一行看不看得見」需要**可用高度**，而這份紀錄沒有帶那一格。
+    ///
+    /// ⚠ 格式 1.5 起有 <c>text.availableHeight</c>（選填），兩支產出端也都寫了 —— 所以這一條
+    /// 現在只在「舊的紀錄」或「說不出那個數字的產出端」上出現，不再是每一筆換行的字都落到這裡。
+    /// 帶了那一格的走 <see cref="MeasuredHeightViolation"/>。
     ///
     /// ⚠ 這一條取代的是一句假話。以前換行又沒被切就 <c>Decided++</c>（通過），而 2026-12-10 拿真的
     /// WPF 量過：宣告 <c>Height="40"</c> 的 TextBlock，8 行字排出來 <c>ActualHeight</c> 還是 121.92
@@ -41,8 +45,7 @@ public enum FitGapReason
     ///
     /// ⚠ 為什麼不改成自己算：<c>lineCount × 行高 == actualHeight</c> 是**恆等式**（實測每一案都相等，
     /// 因為 <c>actualHeight</c> 就是文字自己的高度，不是框的高度），拿這兩個相減永遠得到 0。
-    /// 要判這件事得先有「祖先交集的可見高度」—— 寬度那一側有（<c>actualWidth</c> 就是），垂直沒有。
-    /// 那是上游（XamlAudit 的共用格式加兩支產出端）的工作，不是這裡繞得過去的。
+    /// 所以**沒有那一格的時候照舊落到這裡**，不要拿 <c>actualHeight</c> 去湊一個答案。
     /// </summary>
     UnverifiedHeight,
 
@@ -65,6 +68,24 @@ public sealed record MeasuredFitViolation(MeasuredFitKind Kind, string Screen, s
     public double? OverflowPx => MultiLine ? null : Math.Round(NeedsPx - ActualWidth, 2);
 }
 
+
+/// <summary>
+/// 一筆**高度**違規：這段字排出來比它看得到的高度還高，所以最後一行（或好幾行）落在看得到的範圍外面。
+///
+/// ⚠ 刻意跟 <see cref="MeasuredFitViolation"/> 分開，不共用那個記錄：那邊的欄位叫
+/// <c>NeedsPx</c>／<c>ActualWidth</c>，把一個高度塞進叫「寬」的欄位就是說謊 ——
+/// 同這個入口「沒有 File／Line 就不要拿 0 填」那條。兩種違規印出來的話也不一樣。
+///
+/// ⚠ 這兩個數字**都是觀測**（匯出端在真的視窗上量的），不是它自己算的，所以不必像
+/// <c>requiredWidth</c> 那樣先對帳 —— 這支工具沒有「重算一段字會排成幾行」的能力，
+/// 要是硬算就是拿推論冒充觀測。
+/// </summary>
+public sealed record MeasuredHeightViolation(string Screen, string Language, string ControlId, string Text,
+    double TextHeightPx, double AvailableHeightPx, int LineCount, bool Clipped)
+{
+    /// <summary>超出看得到的範圍多少 DIP。</summary>
+    public double BeyondPx => Math.Round(TextHeightPx - AvailableHeightPx, 2);
+}
 /// <summary>判不出來的一處。</summary>
 public sealed record FitGapSite(FitGapReason Reason, string Screen, string ControlId);
 
@@ -86,6 +107,9 @@ public sealed record MeasurementDisagreement(string Screen, string ControlId, st
 public sealed class MeasuredFitResult
 {
     public List<MeasuredFitViolation> Violations { get; } = [];
+
+    /// <summary>高度違規：字比看得到的高度還高。跟寬度那一批分開列，因為印出來的數字是另一回事。</summary>
+    public List<MeasuredHeightViolation> HeightViolations { get; } = [];
     public List<FitGapSite> Gaps { get; } = [];
     public List<MeasurementDisagreement> Disagreements { get; } = [];
 
@@ -188,15 +212,28 @@ public static class TextFitAudit
                     continue;
                 }
 
-                // 多行的字會換行，寬度相減沒有意義，所以寬度那一半這裡沒有話可說；而垂直那一半
-                // 需要可用高度，共用格式沒有那個欄位。兩半都答不出來 → 這個控制項就是沒判出來。
+                // 多行的字會換行，寬度相減沒有意義，所以寬度那一半這裡沒有話可說。垂直那一半要靠
+                // 可用高度 —— 格式 1.5 起有那一格（選填），所以現在分成兩條路。
                 //
-                // ⚠ 以前這裡是 `result.Decided++`（通過）。那是一句假話：實測宣告 Height="40" 的
-                //   TextBlock 排 8 行，clipped 照樣是 false、字掉在框外面（見 UnverifiedHeight）。
-                //   「沒被切」不等於「放得下」—— 單行的坑 72 講的是同一件事。
+                // ⚠ 以前這裡不分，一律記 UnverifiedHeight。在那之前更早還是 `result.Decided++`（通過），
+                //   而那是一句假話：實測宣告 Height="40" 的 TextBlock 排 8 行，clipped 照樣是 false、
+                //   字掉在框外面。「沒被切」不等於「放得下」—— 單行的坑 72 講的是同一件事。
                 if (text.IsMultiLine)
                 {
-                    result.Gaps.Add(new FitGapSite(FitGapReason.UnverifiedHeight, where, control.Id));
+                    // 匯出端沒交這一格 → 照舊答不出來。**不要拿 actualHeight 當可用高度** ——
+                    // lineCount × 行高 恆等於 actualHeight，拿它自己跟自己比永遠「放得下」。
+                    if (text.AvailableHeight is not { } canSee)
+                    {
+                        result.Gaps.Add(new FitGapSite(FitGapReason.UnverifiedHeight, where, control.Id));
+                        continue;
+                    }
+
+                    // 兩個都是觀測值（匯出端在真的視窗上量的），所以這裡跟 clipped 同一條規矩：照報。
+                    result.Decided++;
+                    if (text.ActualHeight - canSee > tolerancePx)
+                        result.HeightViolations.Add(new MeasuredHeightViolation(where,
+                            screen.Combination.Language, control.Id, text.Text,
+                            text.ActualHeight, canSee, text.LineCount, text.Clipped));
                     continue;
                 }
 

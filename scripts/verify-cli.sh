@@ -226,6 +226,25 @@ expect_output 'no-text-section'
 run 3 "screen, a fit this tool cannot cross-check" screen --screen "$SHARED/pass.json" "${FP[@]}"
 expect_output 'unverified-fit'
 
+# 排出來比看得到的高度還高（格式 1.5 的 availableHeight）。
+# ⚠ 樣本自己造在 $TMP：samples/shared-screens 是上游的逐位元組副本，多一份檔案在那裡
+#   會讓「上游列了哪幾份」那道門說不清楚。
+# ⚠ fingerprint 記的是 commit 與匯出器，不是這份檔案的內容，所以改了量測值照樣對得上
+#   —— 這正是情境清單存在的理由（指紋擋不到匯出端交了什麼）。
+node -e '
+  const fs = require("fs");
+  const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  const t = d.controls.find(c => c.text).text;
+  t.lineCount = 2;
+  t.actualHeight = 37.24;
+  t.availableHeight = 20;            // 第二行在看得到的範圍外面
+  t.clipped = false;                 // ⚠ 沒被切，卻放不下
+  fs.writeFileSync(process.argv[2], JSON.stringify(d));
+' "$SHARED/pass.json" "$TMP/screen/too-tall.json"
+
+run 1 "screen, wrapped text taller than what can be seen" screen --screen "$TMP/screen/too-tall.json" "${FP[@]}"
+expect_output 'text-taller-than-visible'
+
 # 四件套對齊：旗標那一組是四支共同的寫法。螢幕那一段每一條都要兩種寫法同結果，
 # 這裡抽三條代表：沒有輸入、判定會擋、以及「對不了帳不採信」。
 run 2 "--screen at root, no scenario list" --screen "$SHARED/pass.json" --expect-fingerprint "$TMP/screen/fp.json"

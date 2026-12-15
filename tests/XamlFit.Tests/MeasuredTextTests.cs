@@ -41,7 +41,8 @@ public class MeasuredTextTests
     }
 
     private static JsonObject Text(string text, double? requiredWidth, double actualWidth, bool clipped,
-        int lineCount = 1, double actualHeight = 24, JsonArray? continuation = null)
+        int lineCount = 1, double actualHeight = 24, JsonArray? continuation = null,
+        double? availableHeight = null)
     {
         var measured = new JsonObject
         {
@@ -56,6 +57,8 @@ public class MeasuredTextTests
             ["lineCount"] = lineCount,
             ["clipped"] = clipped,
         };
+        // 選填欄位：沒給就整格不寫（匯出端說不出來的樣子），不是寫 0。
+        if (availableHeight is { } canSee) measured["availableHeight"] = canSee;
         if (continuation is not null) measured["continuation"] = continuation;
         return measured;
     }
@@ -388,5 +391,80 @@ public class MeasuredTextTests
             Assert.Equal("missing-measurement", samples[sample]!["text-fits"]!.GetValue<string>());
 
         Assert.Equal("rule-violation", samples["violation.json"]!["text-fits"]!.GetValue<string>());
+    }
+
+    // 格式 1.5 加了 availableHeight，所以換行的字終於判得出來。
+    // 數字是真的量的（XamlA11y 的 fixtures/text 那一格 tootall，Segoe UI 14）：
+    // 兩行排出來 37.24 高，而外面那一層只有 20 → 第二行在看得到的範圍外面。
+    [Fact]
+    public void A_wrapped_string_taller_than_what_can_be_seen_is_a_violation()
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 2, actualHeight: 37.24, availableHeight: 20,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+
+        Assert.Equal(1, result.Decided);
+        Assert.Equal(0, result.CountOf(FitGapReason.UnverifiedHeight));
+        Assert.Empty(result.Violations);   // 寬度那一半照舊沒有話可說
+        var v = Assert.Single(result.HeightViolations);
+        Assert.Equal(37.24, v.TextHeightPx);
+        Assert.Equal(20, v.AvailableHeightPx);
+        Assert.Equal(17.24, v.BeyondPx);
+        Assert.Equal(2, v.LineCount);
+        Assert.False(v.Clipped);           // ⚠ 沒被切，卻放不下 —— 這一條就是這個欄位的理由
+    }
+
+    // 對照組（同一批固定案例的 wrapped）：兩行、沒有東西限制它，所以看得到的高度就是文字的高度。
+    [Fact]
+    public void A_wrapped_string_that_fits_the_visible_height_passes()
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 2, actualHeight: 37.24, availableHeight: 37.24,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+
+        Assert.Equal(1, result.Decided);
+        Assert.Empty(result.HeightViolations);
+        Assert.Equal(0, result.CountOf(FitGapReason.UnverifiedHeight));
+    }
+
+    // ⚠ 這一條釘住「不要拿 actualHeight 當可用高度」那個偷懶的寫法。
+    // 量過的九個固定案例裡有八個兩者相等，所以光靠它們，那種實作全綠（實際變異過）。
+    // 這裡同時釘住兩邊：相等 → 放得下，而且是**判出來的**（不是 unverified）。
+    [Theory]
+    [InlineData(24)]
+    [InlineData(37.24)]
+    [InlineData(121.92)]
+    public void The_visible_height_equal_to_the_text_height_always_fits(double both)
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 2, actualHeight: both, availableHeight: both,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+
+        Assert.Empty(result.HeightViolations);
+        Assert.Equal(1, result.Decided);
+    }
+
+    // 容差那一邊：差一點點不報（同寬度那一半）。
+    [Fact]
+    public void A_hair_over_the_visible_height_is_within_tolerance()
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 2, actualHeight: 37.3, availableHeight: 37.24,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+
+        Assert.Empty(result.HeightViolations);
+        Assert.Equal(1, result.Decided);
+    }
+
+    // 單行的字不走高度這條路：它的答案在寬度那一半（坑 72）。
+    // 少這一條的話，「每一筆都判高度」會讓單行被切的那些多報一筆。
+    [Fact]
+    public void A_single_line_string_is_still_judged_on_width_only()
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 1, actualHeight: 100, availableHeight: 20)), NoEllipsis);
+
+        Assert.Empty(result.HeightViolations);
+        Assert.Equal(1, result.Decided);
     }
 }
