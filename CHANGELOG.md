@@ -44,58 +44,6 @@ This project follows [Semantic Versioning](https://semver.org/).
     原文語言下 finding **一筆都沒變**（英文原文放得下那些框）；`--pseudo` 模擬膨脹時
     wpfsamples 的 `Graphics/Vector/MainWindow.xaml:106` 從 `reflow` 升成 `vertical-clip`，
     逐行對過原始碼：那個 `TextBlock` 在 `Height="20"` 的 Grid 列裡、自己沒宣告高度、中間沒有可捲的祖先。
-
-### Changed
-- **沒宣告 `popupMaxWidth` 的快顯，原因那一句現在說得出下一步**（`WidthResolver`）。原本只寫
-  `content-sized host <ContextMenu>`／`popup content (<Button.ToolTip>)`，使用者沒有線索知道
-  這一格**查得了**，只是要先宣告一個上界 —— ToolTip 有一條路早就這樣講了（`XamlScanner` 的
-  implicit tooltip），選單與 Popup 沒有。ZeroCel 的回報裡標成低優先的就是這一條。
-  - ⚠ **判定一個位元都沒動**：照舊 `no-declared-limit`、照舊不擋版、計數一樣。改的只有 `Reason`。
-    跟坑 187、XamlA11y 坑 96 同一類：規則抓的東西是對的，講出來的話少了下一步。
-  - ⚠ **反面才是這條規則真正的內容**：`ToolBar` 也是「依內容決定大小」，但它放不下的項目會收進
-    溢位選單（根本不是裁切），宣告 `popupMaxWidth` 對它毫無作用 —— **錯的指路比沒有指路糟**，
-    使用者會去設一個沒有效果的設定然後以為查過了。`A_toolbar_is_not_told_to_declare_a_popup_maximum`
-    釘住這一面。
-- **共用畫面格式動了，所以這裡的副本跟著動**（上游
-  [cornhsu-xaml-audit#19](https://github.com/HSU-YU-MING/cornhsu-xaml-audit/pull/19)）。
-  `schemas/screen.schema.json` 與 `samples/shared-screens/expectations.json` 是上游那兩份的逐位元組
-  副本，而 `scripts/verify-shared-format.sh`（CI 會跑）拿上游的 `main` 比對 —— 所以這次改**不是選配**：
-  上游一合併，四支同時紅。動的是：
-  - `text.availableHeight`（新，選填）：`actualWidth` 真正的垂直對應（祖先交集的高）。
-    `screenFormatVersion` 維持 **1**（只增選填欄位）。**沒有任何樣本帶它**，所以這支工具讀到的東西
-    一個位元都沒變。
-  - `requiredWidth`／`actualWidth`／`actualHeight`／`clipped` 補上 `description`（原本一句說明都沒有）。
-    ⚠ `actualWidth` 與 `actualHeight` 是一組**假的對仗**：前者是螢幕上看得到多寬（祖先交集），
-    後者是文字自己排出來的高 —— 所以 `lineCount` × 行高 **等於**它，那是恆等式，不是兩個數字相減。
-  - 情境清單多 `controls[id].textContrast`，同一格在畫面資料裡是 **false**，匯出端不能自己宣告豁免。
-    **這支工具還沒讀它。**
-- **漂移把關現在盯第三個檔**：`schemas/scenario.schema.json`（上游新增，情境清單自己的綱要，
-  `scenarioFormatVersion` 1）。上游刻意把這個缺口留著 —— 補它要同時改四支的腳本，跟抄新綱要是同一次工，
-  也就是這一次。變異驗過：弄壞本機那份副本，把關剛好報一筆 DRIFT。
-
-### Fixed
-- **畫面量測入口不再把「換行又沒被切」當成通過。** 以前那種控制項算一筆判定過關；現在走
-  `unverified-height`（計數、不擋門），因為那個「通過」是假的。
-
-  **怎麼知道是假的**：拿真的 WPF 量（新的 `LayoutOracle --vertical`，9 案）—— 宣告
-  `Height="40"` 的 TextBlock 文字排 8 行，`DesiredSize` 是 40 而 **`ActualHeight` 是 121.92**
-  （整段文字的高度），glyph 一個都沒少，也就是 **`clipped` 是 false 而字掉在框外面**；
-  外層會裁的話整段看不見。「沒被切」完全不代表放得下 —— 跟單行溢出（坑 72）是同一回事。
-
-  ⚠ **沒有改成自己算**：`lineCount × 行高 == actualHeight` 是恆等式（實測每一案都相等，
-  因為 `actualHeight` 就是文字自己的高度，不是框的高度），相減永遠得到 0。要判垂直得先有
-  「祖先交集的可見高度」，而共用格式只有水平的那一個（`actualWidth`）。補那個欄位是上游
-  （`cornhsu-xaml-audit` 加兩支產出端）的工作，這個 repo 改不了。
-
-  **升級必做**：這個入口的 `decided` 會下降、`unverified-height` 會出現，而且整個畫面都是
-  換行文字時 `decided` 可能變 0 → exit 3（結果不可信）。那是正確的答案：以前的綠燈是
-  「沒看就說沒問題」。靜態入口（`check`）一個字都沒變。
-
-- **`vertical-clip` 的說明文案照實測改寫。** 原本寫「所以尾巴被裁掉」—— 實際上只有同時開
-  `TextTrimming` 時 WPF 才真的裁（語料裡 91 個宣告高度的換行元素只有 35 個是），其餘 56 個是
-  溢出，字照畫、看不看得見取決於祖先會不會裁。判定與嚴重度沒變，**baseline 不受影響**。
-
-### Added
 - **`LayoutOracle --vertical`：垂直那一側的真值。** `FitKind.VerticalClip` 是 Fail 級，卻一直
   沒有任何 WPF 對照案例（憲法第 3 條），而行高用的是度量表的 hhea 公式、這支對照程式自己量
   換行用的是 `FontSize × FontFamily.LineSpacing` —— 兩條對不上的話誤報會直接擋版。現在三關：
@@ -107,8 +55,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   ⚠ 少一支字型報 SKIP 不報紅（正黑體 UI 只有繁中 Windows 一定有），但「沒有 WRONG」不等於
   通過：驗到 0 支、或驗到的全部 `lineGap` 都是 0，都算這一關失敗。
   ⚠ `LayoutOracle` 整支在 CI 裡一次都沒跑過（既有的 285 案也一樣），所以這一關是手動驗收的一環。
-
-### Added
 - **第二個入口多一種寫法：`xamlfit --screen <f> --expect-fingerprint <f> --expectations <f>`**，
   旗標直接放在根指令上，不用先打 `screen`。`xamlfit screen --screen …` 完全沒變，兩種寫法
   同一條路、同一份輸出。
@@ -120,7 +66,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   以 `-` 開頭的字則永遠不可能是子指令名，所以這個方向只能是**加別名**，不是改名。
 
   ⚠ `screen` 子指令**不會**被移除。
-
 - **`.axaml` is scanned.** It is Avalonia's own file extension, and this tool reads WPF only — so
   scanning it is not about analysing it, it is about **being able to see it**. Before, a real
   Avalonia project was `0 XAML file(s)` to this tool, and that sentence reads exactly like
@@ -128,7 +73,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   found, named, not analysed, exit 3 if that is all there is.
 
   A WPF project has no `.axaml`, so its file list is byte-identical and its results cannot change.
-
 - **`--rules` now says which frameworks it reads**, in the same place it says what it reports:
   `WPF` under *reads*, and `WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms` under
   *found, named, not analysed*. The chrome table, the default font and every layout rule here were
@@ -140,8 +84,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   Android and to single lines on Windows; `FontSize` can be `OnPlatform`; `FontAutoScalingEnabled`
   lets the user's system text size change it at run time). *Does this text fit* has no single answer
   there, so there is no honest one to give.
-
-### Added
 - **The rule catalogue speaks Chinese**: `xamlfit --rules --lang zh-Hant`. `--rules` took no other
   argument before, so this is the one flag it accepts; an unknown language id is exit 2, not a quiet
   fall back to English.
@@ -173,17 +115,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   noise in a Security tab), and `missing-resource-file` is a project setting rather than a defect on
   one line. The catalogue says so, and says why it matters — **an empty Security tab is not a clean
   project**. Not telling you is how "not analysed" gets read as "no problem".
-
-### Changed
-- **The SARIF rule list and `--rules` are now one table** (`Analysis.Rules.Catalogue`). It used to
-  live inside `ToSarif`; a second copy for the new catalogue would have drifted, and SARIF goes to
-  GitHub's Security tab where nobody compares it against the CLI's output. Tests tie the two together
-  and assert that the kinds declared to SARIF are exactly the ones its results can contain — declaring
-  more would list rules that never produce a result, declaring fewer would emit an undeclared
-  `ruleId`, which is invalid SARIF. The six existing rules' ids, names and both descriptions are
-  byte-for-byte what they were.
-
-### Added
 - **`--exclude <fragment>` and `--only <file|folder>`: path filtering on the command line.**
   `"exclude"` was already a config key; the flag adds to it (repeatable, case-insensitive), so CI can
   narrow a run without editing the file next to the code. `--only` is new, and deliberately **not** a
@@ -208,35 +139,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--exclude` and `--only` belong to `check` and `budget`; `screen` and `resources` reject them
   (there are no XAML paths to filter there), rather than ignoring them silently. Eight new cases in
   `scripts/verify-cli.sh`.
-
-### Fixed
-
-- **Text in a bold control was measured too narrow by 0.02 em for every emoji in it**, which could report a
-  perfectly good screen recording as `result not trustworthy` (exit 3). Emoji fonts on Windows
-  (`Segoe UI Emoji`, `Segoe UI Symbol`, `Segoe MDL2 Assets`) ship **Regular only**; when the element asks for
-  bold, WPF does not give up — it synthesises the bold and widens every glyph's advance by 0.02 em. The metrics
-  file holds the Regular numbers, so this tool came out 0.02 em short per emoji. Buttons are the common case:
-  button text is usually SemiBold, and two emoji at 16 pt is 0.64 DIP, over the 0.5 default tolerance. A false
-  alarm, and false alarms get gates switched off.
-
-  Measured on WPF, 2026-12-10: the threshold is a **requested weight of 550** (500 does not widen, 550 does), the
-  widening is **per glyph** (`✓✓✓` is 3 × 0.02 em, a surrogate pair counts as one), and it is **exactly 0.02 em at
-  all 11 sizes from 8 to 72 DIP**. It is a property of the face, not of fallback: using those fonts directly as the
-  element's own font widens the same way. The earlier guess — that WPF draws colour emoji (COLR/CBDT) with advances
-  that differ from `hmtx` — was wrong, and the measurement that refutes it is in `docs/校準紀錄.md`:
-  `FormattedText` (Ideal) and `TextBlock.DesiredSize` both agree with the metrics table to within 0.003 DIP.
-
-  *`TextFormattingMode="Display"` now says it cannot measure such a run rather than guessing: how the widening
-  interacts with pixel-grid rounding has not been measured. The widening has only been measured on 2048-unit faces.
-  A declared font that has Regular only, with a bold element, still measures as "not measurable" — that path is
-  unchanged.*
-
-- `screen` printed the same measurement two ways: `needs 97.494140625` on a clipped finding and `needs 97.49` on an
-  overflow one, because one path rounded when it built the record and the other did not. Both records now carry the
-  recomputed width unrounded and the console formats it, so the two lines of one report agree. Found by feeding the
-  command its first real recording from an exporter (XamlA11y's `uiaoracle export-screen --text`).
-
-### Added
 - `--lang en|zh-Hant` prints the console output and the Markdown report in Traditional Chinese, on
   `check`, `budget`, `resources` and `screen`. English stays the default, and the English output is
   byte-for-byte what it was.
@@ -254,8 +156,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   the translator, pulls out each sentence and asks the table for it: adding a note without translating it
   turns the test red. It found four real misses while being written, and the same sweep over the analysers
   covers the warnings they compose.
-
-### Added
 - `xamlfit screen` judges text in screen data that some other run recorded — a UI test, an export
   hook — written in the shared screen format. It does not run your app, and that is not a change to
   the one rule: the line has always been **who runs the app**, not where the numbers come from. This
@@ -306,7 +206,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   metrics file, or those three cells should read `missing-measurement`. Until upstream decides, the
   test suite pins the actual behaviour *and* pins the upstream table, so the gap cannot sit there
   quietly.
-
 - `xamlfit resources <dir>` audits string tables on their own: no XAML, no font metrics, only `.resx`.
   It is for the part of a project whose strings are translated but whose screens `check` cannot
   measure — a library with no views, a resource-only project, or screens that are not WPF XAML.
@@ -335,7 +234,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   source, two files claiming the same language (not resolved by guessing which one WPF would load),
   and nothing to compare at all. There is no `--json` or `--md` for this command yet and the GitHub
   Action does not run it.
-
 - `scripts/verify-shared-format.sh`, in CI: the vendored copy of XamlAudit's shared screen format
   (`schemas/screen.schema.json` and the samples beside it) must stay byte-identical to the upstream
   originals. The vendored copy now also carries the format's colour measurement section.
@@ -345,23 +243,96 @@ This project follows [Semantic Versioning](https://semver.org/).
   exists yet at all.
 
 ### Changed
-
+- **沒宣告 `popupMaxWidth` 的快顯，原因那一句現在說得出下一步**（`WidthResolver`）。原本只寫
+  `content-sized host <ContextMenu>`／`popup content (<Button.ToolTip>)`，使用者沒有線索知道
+  這一格**查得了**，只是要先宣告一個上界 —— ToolTip 有一條路早就這樣講了（`XamlScanner` 的
+  implicit tooltip），選單與 Popup 沒有。ZeroCel 的回報裡標成低優先的就是這一條。
+  - ⚠ **判定一個位元都沒動**：照舊 `no-declared-limit`、照舊不擋版、計數一樣。改的只有 `Reason`。
+    跟坑 187、XamlA11y 坑 96 同一類：規則抓的東西是對的，講出來的話少了下一步。
+  - ⚠ **反面才是這條規則真正的內容**：`ToolBar` 也是「依內容決定大小」，但它放不下的項目會收進
+    溢位選單（根本不是裁切），宣告 `popupMaxWidth` 對它毫無作用 —— **錯的指路比沒有指路糟**，
+    使用者會去設一個沒有效果的設定然後以為查過了。`A_toolbar_is_not_told_to_declare_a_popup_maximum`
+    釘住這一面。
+- **共用畫面格式動了，所以這裡的副本跟著動**（上游
+  [cornhsu-xaml-audit#19](https://github.com/HSU-YU-MING/cornhsu-xaml-audit/pull/19)）。
+  `schemas/screen.schema.json` 與 `samples/shared-screens/expectations.json` 是上游那兩份的逐位元組
+  副本，而 `scripts/verify-shared-format.sh`（CI 會跑）拿上游的 `main` 比對 —— 所以這次改**不是選配**：
+  上游一合併，四支同時紅。動的是：
+  - `text.availableHeight`（新，選填）：`actualWidth` 真正的垂直對應（祖先交集的高）。
+    `screenFormatVersion` 維持 **1**（只增選填欄位）。**沒有任何樣本帶它**，所以這支工具讀到的東西
+    一個位元都沒變。
+  - `requiredWidth`／`actualWidth`／`actualHeight`／`clipped` 補上 `description`（原本一句說明都沒有）。
+    ⚠ `actualWidth` 與 `actualHeight` 是一組**假的對仗**：前者是螢幕上看得到多寬（祖先交集），
+    後者是文字自己排出來的高 —— 所以 `lineCount` × 行高 **等於**它，那是恆等式，不是兩個數字相減。
+  - 情境清單多 `controls[id].textContrast`，同一格在畫面資料裡是 **false**，匯出端不能自己宣告豁免。
+    **這支工具還沒讀它。**
+- **漂移把關現在盯第三個檔**：`schemas/scenario.schema.json`（上游新增，情境清單自己的綱要，
+  `scenarioFormatVersion` 1）。上游刻意把這個缺口留著 —— 補它要同時改四支的腳本，跟抄新綱要是同一次工，
+  也就是這一次。變異驗過：弄壞本機那份副本，把關剛好報一筆 DRIFT。
+- **The SARIF rule list and `--rules` are now one table** (`Analysis.Rules.Catalogue`). It used to
+  live inside `ToSarif`; a second copy for the new catalogue would have drifted, and SARIF goes to
+  GitHub's Security tab where nobody compares it against the CLI's output. Tests tie the two together
+  and assert that the kinds declared to SARIF are exactly the ones its results can contain — declaring
+  more would list rules that never produce a result, declaring fewer would emit an undeclared
+  `ruleId`, which is invalid SARIF. The six existing rules' ids, names and both descriptions are
+  byte-for-byte what they were.
 - `scripts/verify-shared-format.sh` now also compares the eight vendored sample recordings, not just
   the schema. `expectations.json` is the one most likely to drift, because it records what all four
   tools should answer and therefore changes when *another* tool makes progress — and when it changes,
   this tool has to re-confirm its own answers.
-
 - The ROADMAP's "explicitly not doing" list now says, in the two places it can be misread, that
   reading recorded measurements is not running the app, and that `xamlfit screen` is **not** Avalonia
   support even when the recording came from an Avalonia app: the widths were measured on the
   exporter's platform, while this tool recomputes with WPF's font-fallback and Display-mode rules.
   Avalonia `.axaml` is still reported as not checked.
-
 - Pushing a release tag now creates the GitHub Release as well, instead of leaving it to be filled
   in by hand afterwards.
 
-### Documentation
+### Fixed
+- **畫面量測入口不再把「換行又沒被切」當成通過。** 以前那種控制項算一筆判定過關；現在走
+  `unverified-height`（計數、不擋門），因為那個「通過」是假的。
 
+  **怎麼知道是假的**：拿真的 WPF 量（新的 `LayoutOracle --vertical`，9 案）—— 宣告
+  `Height="40"` 的 TextBlock 文字排 8 行，`DesiredSize` 是 40 而 **`ActualHeight` 是 121.92**
+  （整段文字的高度），glyph 一個都沒少，也就是 **`clipped` 是 false 而字掉在框外面**；
+  外層會裁的話整段看不見。「沒被切」完全不代表放得下 —— 跟單行溢出（坑 72）是同一回事。
+
+  ⚠ **沒有改成自己算**：`lineCount × 行高 == actualHeight` 是恆等式（實測每一案都相等，
+  因為 `actualHeight` 就是文字自己的高度，不是框的高度），相減永遠得到 0。要判垂直得先有
+  「祖先交集的可見高度」，而共用格式只有水平的那一個（`actualWidth`）。補那個欄位是上游
+  （`cornhsu-xaml-audit` 加兩支產出端）的工作，這個 repo 改不了。
+
+  **升級必做**：這個入口的 `decided` 會下降、`unverified-height` 會出現，而且整個畫面都是
+  換行文字時 `decided` 可能變 0 → exit 3（結果不可信）。那是正確的答案：以前的綠燈是
+  「沒看就說沒問題」。靜態入口（`check`）一個字都沒變。
+- **`vertical-clip` 的說明文案照實測改寫。** 原本寫「所以尾巴被裁掉」—— 實際上只有同時開
+  `TextTrimming` 時 WPF 才真的裁（語料裡 91 個宣告高度的換行元素只有 35 個是），其餘 56 個是
+  溢出，字照畫、看不看得見取決於祖先會不會裁。判定與嚴重度沒變，**baseline 不受影響**。
+- **Text in a bold control was measured too narrow by 0.02 em for every emoji in it**, which could report a
+  perfectly good screen recording as `result not trustworthy` (exit 3). Emoji fonts on Windows
+  (`Segoe UI Emoji`, `Segoe UI Symbol`, `Segoe MDL2 Assets`) ship **Regular only**; when the element asks for
+  bold, WPF does not give up — it synthesises the bold and widens every glyph's advance by 0.02 em. The metrics
+  file holds the Regular numbers, so this tool came out 0.02 em short per emoji. Buttons are the common case:
+  button text is usually SemiBold, and two emoji at 16 pt is 0.64 DIP, over the 0.5 default tolerance. A false
+  alarm, and false alarms get gates switched off.
+
+  Measured on WPF, 2026-12-10: the threshold is a **requested weight of 550** (500 does not widen, 550 does), the
+  widening is **per glyph** (`✓✓✓` is 3 × 0.02 em, a surrogate pair counts as one), and it is **exactly 0.02 em at
+  all 11 sizes from 8 to 72 DIP**. It is a property of the face, not of fallback: using those fonts directly as the
+  element's own font widens the same way. The earlier guess — that WPF draws colour emoji (COLR/CBDT) with advances
+  that differ from `hmtx` — was wrong, and the measurement that refutes it is in `docs/校準紀錄.md`:
+  `FormattedText` (Ideal) and `TextBlock.DesiredSize` both agree with the metrics table to within 0.003 DIP.
+
+  *`TextFormattingMode="Display"` now says it cannot measure such a run rather than guessing: how the widening
+  interacts with pixel-grid rounding has not been measured. The widening has only been measured on 2048-unit faces.
+  A declared font that has Regular only, with a bold element, still measures as "not measurable" — that path is
+  unchanged.*
+- `screen` printed the same measurement two ways: `needs 97.494140625` on a clipped finding and `needs 97.49` on an
+  overflow one, because one path rounded when it built the record and the other did not. Both records now carry the
+  recomputed width unrounded and the console formats it, so the two lines of one report agree. Found by feeding the
+  command its first real recording from an exporter (XamlA11y's `uiaoracle export-screen --text`).
+
+### Documentation
 - What the boundary actually is: **who runs the application, not where the data comes from.**
   XamlFit never starts, drives or injects anything into an application. A second entry that reads
   measurements exported by somebody else's tests does not break that, which is why the shared format
