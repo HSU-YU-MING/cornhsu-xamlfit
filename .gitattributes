@@ -2,6 +2,9 @@
 # 這個 repo 沒有全域的行尾規則（autocrlf=true，工作副本是 CRLF），只釘這兩種：
 # schema 與共用樣本都要能逐位元組比對（verify-shared-format.sh 拿上游的原檔 cmp），
 # bash 腳本在 Linux 上用 CRLF 會壞。
-schemas/screen.schema.json text eol=lf
+# 整個 schemas/ 都釘，不是逐檔列 —— 上游多一份綱要（scenario.schema.json 就是）
+# 而這裡忘了加的話，Windows 重新 clone 之後它是 CRLF，逐位元組比對會假紅，而那個紅燈看起來
+# 跟「上游真的改了格式」一模一樣。
+schemas/*.json text eol=lf
 samples/shared-screens/*.json text eol=lf
 scripts/*.sh text eol=lf

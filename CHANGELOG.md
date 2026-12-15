@@ -5,6 +5,24 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **共用畫面格式動了，所以這裡的副本跟著動**（上游
+  [cornhsu-xaml-audit#19](https://github.com/HSU-YU-MING/cornhsu-xaml-audit/pull/19)）。
+  `schemas/screen.schema.json` 與 `samples/shared-screens/expectations.json` 是上游那兩份的逐位元組
+  副本，而 `scripts/verify-shared-format.sh`（CI 會跑）拿上游的 `main` 比對 —— 所以這次改**不是選配**：
+  上游一合併，四支同時紅。動的是：
+  - `text.availableHeight`（新，選填）：`actualWidth` 真正的垂直對應（祖先交集的高）。
+    `screenFormatVersion` 維持 **1**（只增選填欄位）。**沒有任何樣本帶它**，所以這支工具讀到的東西
+    一個位元都沒變。
+  - `requiredWidth`／`actualWidth`／`actualHeight`／`clipped` 補上 `description`（原本一句說明都沒有）。
+    ⚠ `actualWidth` 與 `actualHeight` 是一組**假的對仗**：前者是螢幕上看得到多寬（祖先交集），
+    後者是文字自己排出來的高 —— 所以 `lineCount` × 行高 **等於**它，那是恆等式，不是兩個數字相減。
+  - 情境清單多 `controls[id].textContrast`，同一格在畫面資料裡是 **false**，匯出端不能自己宣告豁免。
+    **這支工具還沒讀它。**
+- **漂移把關現在盯第三個檔**：`schemas/scenario.schema.json`（上游新增，情境清單自己的綱要，
+  `scenarioFormatVersion` 1）。上游刻意把這個缺口留著 —— 補它要同時改四支的腳本，跟抄新綱要是同一次工，
+  也就是這一次。變異驗過：弄壞本機那份副本，把關剛好報一筆 DRIFT。
+
 ### Fixed
 - **畫面量測入口不再把「換行又沒被切」當成通過。** 以前那種控制項算一筆判定過關；現在走
   `unverified-height`（計數、不擋門），因為那個「通過」是假的。
