@@ -3,6 +3,32 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **A XAML file whose root element carries a prefix was analysed as the wrong framework.**
+  `DialectOf` only read the root element's *own* namespace. In
+  `<cont:BaseWindow xmlns="https://github.com/avaloniaui" xmlns:cont="clr-namespace:…">`
+  the root element lives in the `clr-namespace:` namespace, so none of `ForeignDialects`
+  matched; the scan then saw `clr-namespace:` and returned "WPF, marked" — and *marked* means
+  `ResolveAmbiguousDialects` never reconsiders the file. It now also reads the **declared
+  default namespace**, and both checks run **before** the `using:`/`clr-namespace:` heuristic.
+  ⚠ The ordering is part of the fix, not a tidy-up: a file that declares `avaloniaui` and also
+  carries a `using:` prefix was returned as **WinUI/UWP** by the heuristic — 41 of ImageGlass's
+  63 files.
+
+### Upgrading
+- **Text slots you were being given pixel budgets for may disappear.** Those slots were being
+  measured with WPF's padding tables, default fonts and layout rules; Avalonia's are different,
+  so the budgets were fabricated. Measured over five Avalonia projects: SukiUI **92 localizable
+  slots → 0**, Ursa **8 → 0**, NetSparkle 27 → 22. Dialect counts: ImageGlass
+  `Avalonia 20 + WinUI/UWP 41` → `Avalonia 63`, SukiUI 216 → 219, Ursa 320 → 324.
+  ⚠ **A slot that vanished was never a slot this tool could judge.** Do not read the drop as
+  lost coverage — read it as a number it should never have printed.
+- **A project can go from a verdict to exit 3.** That is the intended direction: if none of the
+  files is WPF, this tool has no business measuring them. Mixed trees are unaffected — the
+  non-WPF files are named in `foreignFiles` and skipped, as before.
+
 ## [0.14.0] - 2026-12-15
 
 ### Added

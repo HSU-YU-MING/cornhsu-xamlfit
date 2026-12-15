@@ -752,9 +752,17 @@ public sealed partial class XamlScanner
 
     private static (string? Dialect, bool Marked) DialectOf(XElement root)
     {
-        var ns = root.Name.NamespaceName;
-        foreach (var (marker, name) in ForeignDialects)
-            if (ns.Contains(marker, StringComparison.OrdinalIgnoreCase)) return (name, true);
+        // ⚠ 根元素**自己**的命名空間不一定說得出這個檔屬於哪個框架。
+        //   <cont:BaseWindow xmlns="https://github.com/avaloniaui" xmlns:cont="clr-namespace:…">
+        //   的根元素住在 clr-namespace: 那個命名空間裡，所以 ForeignDialects 的記號一個都不中 →
+        //   判成 WPF，而且因為掃到 clr-namespace: 還被標上記號；有記號就不進
+        //   ResolveAmbiguousDialects，所以鄰居全是 Avalonia 也救不回來。
+        //   宣告的預設命名空間才是「這個檔裡沒有前綴的元素屬於哪個框架」。
+        // ⚠ 這兩道一定要排在下面那個 using:／clr-namespace: 的啟發法**前面**：排在後面的話，
+        //   一個宣告 avaloniaui 又帶 using: 前綴的檔會先被判成 WinUI/UWP（XamlA11y 的語料上
+        //   imageglass 63 個檔裡有 41 個就是這樣）。順序是修法的一部分，不是順手整理。
+        if (ForeignDialectOf(root.Name.NamespaceName) is { } own) return (own, true);
+        if (ForeignDialectOf(root.GetDefaultNamespace().NamespaceName) is { } declared) return (declared, true);
 
         var sawUsing = false;
         var sawClr = false;
@@ -770,6 +778,14 @@ public sealed partial class XamlScanner
 
         if (sawUsing && !sawClr) return (WinUiDialect, true);
         return (null, sawClr);
+    }
+
+    /// <summary>一個命名空間 URI 說得出哪個方言嗎（說不出 = null，也就是 WPF 或 WinUI —— 那兩個共用同一個 URI）。</summary>
+    private static string? ForeignDialectOf(string ns)
+    {
+        foreach (var (marker, name) in ForeignDialects)
+            if (ns.Contains(marker, StringComparison.OrdinalIgnoreCase)) return name;
+        return null;
     }
 
     /// <summary>
