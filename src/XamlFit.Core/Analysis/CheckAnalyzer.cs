@@ -652,6 +652,16 @@ public sealed class CheckAnalyzer
             warnings.Add("the available width is what the other strings in the same row leave in this language");
         if (kind is FitKind.VerticalClip or FitKind.Reflow)
             warnings.Add($"{layout.Lines} line(s)");
+        // 上界來自祖先時一定要說是誰給的：使用者去那個元素上找 Height 會找不到，然後以為工具算錯了
+        if (kind == FitKind.VerticalClip && site.HeightBound is { FromAncestor: true } hb)
+        {
+            warnings.Add($"the height limit is {hb.Source} ({hb.Px!.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)} px), not a Height on the text element itself");
+            // 這兩個簡化都往「預算算得比實際大」那邊錯（也就是少報），但報出來的那一筆的數字會偏寬鬆
+            if (hb.IgnoredInsets)
+                warnings.Add("that element's Padding/BorderThickness is not deducted, so the real budget is smaller than this");
+            if (hb.ThroughVerticalStack)
+                warnings.Add("earlier siblings in the same vertical stack also take part of that height, and they are not deducted here");
+        }
         if (untranslated)
             warnings.Add("this language has no translation for it, so WPF shows the source text in this language's layout");
 
