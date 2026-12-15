@@ -30,6 +30,16 @@ This project follows [Semantic Versioning](https://semver.org/).
     逐行對過原始碼：那個 `TextBlock` 在 `Height="20"` 的 Grid 列裡、自己沒宣告高度、中間沒有可捲的祖先。
 
 ### Changed
+- **沒宣告 `popupMaxWidth` 的快顯，原因那一句現在說得出下一步**（`WidthResolver`）。原本只寫
+  `content-sized host <ContextMenu>`／`popup content (<Button.ToolTip>)`，使用者沒有線索知道
+  這一格**查得了**，只是要先宣告一個上界 —— ToolTip 有一條路早就這樣講了（`XamlScanner` 的
+  implicit tooltip），選單與 Popup 沒有。ZeroCel 的回報裡標成低優先的就是這一條。
+  - ⚠ **判定一個位元都沒動**：照舊 `no-declared-limit`、照舊不擋版、計數一樣。改的只有 `Reason`。
+    跟坑 187、XamlA11y 坑 96 同一類：規則抓的東西是對的，講出來的話少了下一步。
+  - ⚠ **反面才是這條規則真正的內容**：`ToolBar` 也是「依內容決定大小」，但它放不下的項目會收進
+    溢位選單（根本不是裁切），宣告 `popupMaxWidth` 對它毫無作用 —— **錯的指路比沒有指路糟**，
+    使用者會去設一個沒有效果的設定然後以為查過了。`A_toolbar_is_not_told_to_declare_a_popup_maximum`
+    釘住這一面。
 - **共用畫面格式動了，所以這裡的副本跟著動**（上游
   [cornhsu-xaml-audit#19](https://github.com/HSU-YU-MING/cornhsu-xaml-audit/pull/19)）。
   `schemas/screen.schema.json` 與 `samples/shared-screens/expectations.json` 是上游那兩份的逐位元組

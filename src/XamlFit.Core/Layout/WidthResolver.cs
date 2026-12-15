@@ -356,7 +356,13 @@ public sealed class WidthResolver
                         return Open($"submenu of <{local}> (popupMaxWidth)");
                     }
                     else if (!isHeader || owner.PopupMaxWidth is null)
-                        return Open(sized);
+                        // 沒宣告 popupMaxWidth 的快顯：原因只寫「依內容決定大小」的話，使用者沒有線索
+                        // 知道這一格**查得了**，只是要他宣告一個上界。ToolTip 那條路早就這樣講了
+                        // （XamlScanner 的 implicit tooltip），選單與 Popup 沒有 —— 這裡補齊。
+                        // ⚠ 判定一個位元都沒動（照舊 NoDeclaredLimit、照舊不擋版），改的只有那句話。
+                        return Open(owner.PopupMaxWidth is null && IsPopupHost(local)
+                            ? sized + "; declare popupMaxWidth to check it"
+                            : sized);
                 }
 
                 // 分頁的內容畫在 TabControl 的內容區，不在 TabItem 裡面 ——
@@ -506,7 +512,11 @@ public sealed class WidthResolver
                         }
 
                     case "ToolTip" or "ContextMenu":
-                        exit = Open($"popup content (<{full}>)");
+                        // 屬性元素寫法（<Button.ToolTip>、<Button.ContextMenu>）走到這裡。
+                        // 跟上面 ContentSizedReason 那條同一件事：沒宣告上界的時候要說得出逃生口。
+                        exit = Open(owner.PopupMaxWidth is null
+                            ? $"popup content (<{full}>); declare popupMaxWidth to check it"
+                            : $"popup content (<{full}>)");
                         return null;
 
                     case "Header" when holder is not null:
@@ -997,6 +1007,14 @@ public sealed class WidthResolver
     private static bool HasCustomItemsPanel(XElement el) => HasProperty(el, "ItemsPanel");
 
     // ───────────────────────── 不受外層約束的宿主 ─────────────────────────
+
+    /// <summary>
+    /// 這個元素是 <c>popupMaxWidth</c> 管得到的那種快顯宿主嗎？
+    /// ⚠ 要跟 <see cref="ContentSizedReason"/> 第一條的清單一致：那一條還會收 ToolBar 與縮放，
+    /// 而那兩種**不是**宣告一個上界就查得了的 —— 對它們說「宣告 popupMaxWidth」是錯的指路。
+    /// </summary>
+    private static bool IsPopupHost(string local) =>
+        EndsWithAny(local, "ContextMenu", "ToolTip", "Popup", "MenuItem") || local == "Menu";
 
     /// <summary>
     /// 這個元素的內容不受外層寬度約束（快顯、依內容決定大小、縮放）。回傳原因；不是的話回 null。
