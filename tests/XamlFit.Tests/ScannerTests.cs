@@ -82,6 +82,37 @@ public class ScannerTests
         Assert.Empty(scan.Sites);
     }
 
+    [Theory] // ⚠ 根元素帶前綴的時候 root.Name.NamespaceName 是 clr-namespace: 那一個，所以
+             // ForeignDialects 的三個記號一個都不中；接著掃到 clr-namespace: 就回「WPF，而且
+             // 有記號」，而有記號就不進 ResolveAmbiguousDialects —— 鄰居全是 Avalonia 也救不回來。
+             // ⚠ 兩個 InlineData 的內容逐字相同，只差根元素的前綴：差別只能是前綴造成的。
+             // ⚠ 自訂根元素（UserControl 的子類別當基底頁面）在 Avalonia 很常見，不是邊角案例：
+             // XamlA11y 的語料 55 個專案裡，宣告 avaloniaui 預設命名空間的 2222 個檔有 61 個
+             // 根元素帶前綴。那支 2026-12-16 修掉同一個洞（它的坑 99），這支是逐行一樣的副本。
+    [InlineData("<Window xmlns=\"https://github.com/avaloniaui\" xmlns:c=\"clr-namespace:A\"><TextBlock Text=\"x\" Width=\"100\"/></Window>")]
+    [InlineData("<c:BaseWindow xmlns=\"https://github.com/avaloniaui\" xmlns:c=\"clr-namespace:A\"><TextBlock Text=\"x\" Width=\"100\"/></c:BaseWindow>")]
+    public void The_declared_default_namespace_names_the_dialect_whatever_prefix_the_root_carries(string xaml)
+    {
+        var scan = Scan(("Views/Page.axaml", xaml));
+
+        var foreign = Assert.Single(scan.ForeignFiles);
+        Assert.Equal("Avalonia", foreign.Dialect);
+        Assert.Empty(scan.Sites);   // 點名、不分析
+    }
+
+    [Fact] // 另一半：根元素的**前綴**綁到框架的命名空間，而這個檔沒有宣告預設 xmlns。
+           // ⚠ XamlA11y 的語料 8321 個檔裡這種寫法 0 個，所以這一條不是實查逼出來的 ——
+           //   留著的理由是方向：少了它，這種檔會被當 WPF 分析，而那是假警報那一邊。
+           // ⚠ 沒有這條測試的話 DialectOf 的第一道比對是沒人守的：不帶前綴的根元素兩道都會中。
+    public void A_root_whose_own_prefix_is_the_framework_namespace_is_named_too()
+    {
+        var scan = Scan(("Views/Page.axaml", "<av:Window xmlns:av=\"https://github.com/avaloniaui\"><TextBlock Text=\"x\" Width=\"100\"/></av:Window>"));
+
+        var foreign = Assert.Single(scan.ForeignFiles);
+        Assert.Equal("Avalonia", foreign.Dialect);
+        Assert.Empty(scan.Sites);
+    }
+
     [Fact] // 一個 WPF 專案不會有 .axaml，所以多收這個副檔名不該動到 WPF 的答案
     public void Adding_the_avalonia_extension_does_not_change_a_wpf_project()
     {
