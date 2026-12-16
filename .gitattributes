@@ -1,5 +1,5 @@
 # 共用畫面格式的副本必須跟 XamlAudit 逐位元組相同，所以它的行尾不能被轉換。
-# 這個 repo 沒有全域的行尾規則（autocrlf=true，工作副本是 CRLF），只釘這兩種：
+# 這個 repo 沒有全域的行尾規則（autocrlf=true，工作副本是 CRLF），只釘這幾種：
 # schema 與共用樣本都要能逐位元組比對（verify-shared-format.sh 拿上游的原檔 cmp），
 # bash 腳本在 Linux 上用 CRLF 會壞。
 # 整個 schemas/ 都釘，不是逐檔列 —— 上游多一份綱要（scenario.schema.json 就是）
@@ -8,3 +8,11 @@
 schemas/*.json text eol=lf
 samples/shared-screens/*.json text eol=lf
 scripts/*.sh text eol=lf
+
+# 語料的凍結表與它的合成度量：腳本與產生器都寫 LF，而檢出成 CRLF 的話
+# `corpus-freeze.mjs --update`（與 `DemoMetrics --corpus` 重產）寫回去之後
+# `git status` 會把檔案標成已修改 —— 實查 `git diff` 沒有任何內容差異，所以那是假的。
+# 假差異跟真漂移在 `git status` 上長得一模一樣，而這兩個檔存在的理由就是讓漂移看得見。
+# （2026-12-16 實際踩到：合併 #58 之後重新檢出，跑一次 --update 就多出兩個 ` M`。）
+docs/*.tsv text eol=lf
+samples/corpus/*.json text eol=lf
