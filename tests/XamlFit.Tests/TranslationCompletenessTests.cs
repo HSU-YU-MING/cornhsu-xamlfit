@@ -211,7 +211,7 @@ public class TranslationCompletenessTests
         var result = CheckAnalyzer.WithExtra(new CheckResult(new CheckSummary(), []), [finding]);
         Assert.Equal(1, result.Summary.Counts["missing-translation"]);
 
-        using var doc = System.Text.Json.JsonDocument.Parse(XamlFit.Core.Report.CheckReport.ToJson(result, result.Findings, "test"));
+        using var doc = System.Text.Json.JsonDocument.Parse(XamlFit.Core.Report.CheckReport.ToJson(result, result.Findings, "test", 1));
         var f = doc.RootElement.GetProperty("findings")[0];
         Assert.Equal("missing-translation", f.GetProperty("kind").GetString());
         // 沒有寬度的 finding 不寫像素欄位（報告省略 null）—— 寫 0 會被讀成「剛好放得下」

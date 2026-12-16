@@ -105,7 +105,12 @@ public static class BudgetReport
         return sb.ToString();
     }
 
-    public static string ToJson(BudgetResult result, string toolVersion)
+    /// <param name="exitCode">
+    /// 這一次要回給殼層的退出碼。**寫進報告裡**，不要讓讀報告的人自己照 <c>resolution</c>
+    /// 與 <c>--min-coverage</c> 重算 —— 那等於把判定規則抄第二份，而兩份遲早會分家。
+    /// 語料凍結（<c>scripts/corpus-freeze.mjs</c>）就是從這裡讀的。
+    /// </param>
+    public static string ToJson(BudgetResult result, string toolVersion, int exitCode)
     {
         var s = result.Summary;
         var b = s;
@@ -114,6 +119,7 @@ public static class BudgetReport
             schemaVersion = SchemaVersion,
             toolVersion,
             mode = "budget",
+            exitCode,
             summary = new
             {
                 files = s.Files,

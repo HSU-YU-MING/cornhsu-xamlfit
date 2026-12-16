@@ -13,7 +13,8 @@ public static class CheckReport
 {
     public const int SchemaVersion = 1;
 
-    public static string ToJson(CheckResult result, IReadOnlyList<FitFinding> reported, string toolVersion)
+    /// <param name="exitCode">這一次的退出碼。理由見 <see cref="BudgetReport.ToJson"/>。</param>
+    public static string ToJson(CheckResult result, IReadOnlyList<FitFinding> reported, string toolVersion, int exitCode)
     {
         var s = result.Summary;
         var b = s.Budget;
@@ -23,6 +24,7 @@ public static class CheckReport
             schemaVersion = SchemaVersion,
             toolVersion,
             mode = s.Pseudo ? "check-pseudo" : "check",
+            exitCode,
             summary = new
             {
                 files = b.Files,

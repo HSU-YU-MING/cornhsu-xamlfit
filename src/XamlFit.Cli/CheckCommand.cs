@@ -268,7 +268,7 @@ internal static class CheckCommand
 
         if (opts.JsonPath is not null)
         {
-            if (!Pipeline.TryWrite(opts.JsonPath, CheckReport.ToJson(result, reported, CommonOptions.ToolVersion()))) return 2;
+            if (!Pipeline.TryWrite(opts.JsonPath, CheckReport.ToJson(result, reported, CommonOptions.ToolVersion(), exitCode))) return 2;
             Console.WriteLine($"\nwrote {opts.JsonPath}");
         }
 

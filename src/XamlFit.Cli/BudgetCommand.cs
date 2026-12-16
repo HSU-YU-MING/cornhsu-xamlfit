@@ -73,6 +73,20 @@ internal static class BudgetCommand
                                    : b.FitsWhenExpanded == false ? L.Note("   ← will not fit when translated") : ""));
         }
 
+        // ===== 退出碼 =====
+        // **先決定、後印**。JSON 報告要帶這個數字（`exitCode`），而報告是在下面幾行寫出去的；
+        // 另外存一個 .exit 檔的話，這一輪跑掛掉的時候那個檔會留著上一輪的值，
+        // 然後語料比對照樣說「沒有差異」—— 假綠燈。印訊息的位置沒動，輸出順序不變。
+        //
+        // exit 3：工具不准在只看到一小部分的情況下讓 CI 綠燈。
+        //
+        // ⚠ 閘門看的是 Resolution 不是 Coverage。Coverage 的分母含「查不到上界」的位置，
+        //   那是靜態分析的天花板，任何版本都一樣 —— 拿它當閘門會對每個專案開火，
+        //   而永遠開火的閘門會被關掉。
+        var noSites = s.LocalizableSites == 0;
+        var belowFloor = !noSites && s.Resolution < opts.MinCoverage;
+        var exitCode = noSites || belowFloor ? 3 : 0;
+
         if (opts.CsvPath is not null)
         {
             if (!Pipeline.TryWrite(opts.CsvPath, BudgetReport.ToCsv(result, neutralizeFormulas: !opts.CsvRaw))) return 2;
@@ -81,7 +95,7 @@ internal static class BudgetCommand
 
         if (opts.JsonPath is not null)
         {
-            if (!Pipeline.TryWrite(opts.JsonPath, BudgetReport.ToJson(result, CommonOptions.ToolVersion()))) return 2;
+            if (!Pipeline.TryWrite(opts.JsonPath, BudgetReport.ToJson(result, CommonOptions.ToolVersion(), exitCode))) return 2;
             Console.WriteLine($"wrote {opts.JsonPath}");
         }
 
@@ -91,24 +105,12 @@ internal static class BudgetCommand
             Console.WriteLine($"wrote {opts.SitesPath}");
         }
 
-        // ===== 退出碼 =====
-        // exit 3：工具不准在只看到一小部分的情況下讓 CI 綠燈。
-        if (s.LocalizableSites == 0)
-        {
+        if (noSites)
             Console.Error.WriteLine("\n" + opts.Lang.Note("no localizable text sites found — result is not trustworthy"));
-            return 3;
-        }
-
-        // ⚠ 閘門看的是 Resolution 不是 Coverage。Coverage 的分母含「查不到上界」的位置，
-        //   那是靜態分析的天花板，任何版本都一樣 —— 拿它當閘門會對每個專案開火，
-        //   而永遠開火的閘門會被關掉。
-        if (s.Resolution < opts.MinCoverage)
-        {
+        else if (belowFloor)
             Console.Error.WriteLine(
                 "\n" + opts.Lang.Note($"resolution {s.Resolution:F1}% is below --min-coverage {opts.MinCoverage:F0}% — result is not trustworthy"));
-            return 3;
-        }
 
-        return 0;
+        return exitCode;
     }
 }
