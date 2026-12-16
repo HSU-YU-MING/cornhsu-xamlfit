@@ -301,6 +301,7 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 | 187 | **說明文案講「所以尾巴被裁掉」，而實測不是** | `VerticalClip` 的 `RuleDoc` 原本寫 "so the tail is cut off"。語料裡 91 個宣告高度的換行元素，只有 35 個同時開 `TextTrimming`（WPF 唯一真的會裁的形狀）—— 另外 56 個是**溢出**，字照畫、看不看得見取決於祖先會不會裁。標題「放不進寫死的高度」是對的，所以改的是說明不是判定（沒有 baseline 變動） | 語料 + `--vertical` |
 | 188 | **根元素帶前綴的 Avalonia 檔會被當成 WPF 分析，而且 `Marked: true` 讓鄰居投票救不回來** | `DialectOf` 只讀 `root.Name.NamespaceName`。`<cont:BaseWindow xmlns="https://github.com/avaloniaui" xmlns:cont="clr-namespace:…">` 的根元素住在 `clr-namespace:` 那個命名空間裡，所以 `ForeignDialects` 的三個記號一個都不中；接著掃到 `clr-namespace:` 就回「WPF，而且有記號」，有記號就不進 `ResolveAmbiguousDialects`。 ⚠ **這支跟 XamlA11y 的 `DialectOf` 是逐行一樣的副本，所以同一個洞兩支都有**（那邊是坑 99，2026-12-16 先修）。 ⚠ **順序也是修法的一部分，不是順手整理**：`using:`／`clr-namespace:` 那個啟發法排在前面，所以一個宣告 avaloniaui 又帶 `using:` 前綴的檔會先被判成 WinUI/UWP —— imageglass 63 個檔裡有 **41 個**就是這樣。修法是把「根元素自己的命名空間」與「根元素宣告的預設命名空間」兩道擺到那個啟發法**前面**。 ⚠ **這支的災情是「文字位置真的被拿去量」，不是只有歸類錯**（拿 XamlA11y 的語料實跑 `budget`）：sukiui **92 個文字位置** 被當 WPF 量（修後 0）、ursa 8 個（修後 0）。那些位置用的是 WPF 的內距表、預設字型與版面規則，而 Avalonia 是另一套 —— 算出來的像素預算是編的。 ⚠ 方言歸類：imageglass `Avalonia 20 + WinUI/UWP 41` → `Avalonia 63`、sukiui 216 → 219、ursa 320 → 324、netsparkle 10 → 14。 ⚠ **這支沒有語料腳本**（`scripts/` 底下七支 verify 都不含語料），所以上面的數字是借 XamlA11y 的 `~/.xamla11y-corpus` 跑的。**借來的語料不是這支的回歸守門** —— 要有自己的才算。 ⚠ 兩條測試是最小對照：同一份內容，只差根元素的前綴。第二條（前綴綁到框架命名空間）守的是 `DialectOf` 的第一道比對，語料裡那種形狀 0 個，留著的理由是方向。兩道各自變異過，各紅 1 條。 | 借 XamlA11y 語料實跑（5 個 Avalonia 專案）+ 最小對照 |
 | 189 | **示範專案一條「卡住」的理由都沒有，而語料有 232 種** | `verify-demo.sh` 凍的八個計數跑在 **2 個 XAML 檔、10 個文字位置**上，解析率 100%、卡住 0。語料（55 個專案、8,320 個檔）卡住 **9,966 個位置、232 種理由**，**示範專案一種都沒有**；那 232 種收斂成 80 個樣板，`tests/` 底下**一個都沒有**字面出現過，整個 repo 只有三處斷言 `BlockedSites` 的數字。也就是**「工具沒看到」那一半幾乎沒有回歸守門**，而憲法第 2 條要分開的就是這一半。⚠ **「度量檔不能進 repo」擋不住語料比對**，它只擋住「凍住真實像素」：repo 裡本來就有一份合成度量，⚠ 但**直接拿示範那份跑語料會量到 0 筆、解析率 0%**（它只有 `XamlFit Demo Sans` 一個家族，語料寫的是 Segoe UI），**凍下去就是一張全 0 的表** —— 空的結果長得跟乾淨的結果一樣。修法是同一張寬度表**換名牌**（`--corpus`，18 個家族）：mahapps 量到 26／26 跟真度量一樣、playnite 1／1 一樣、screentogif 157／172 差 15（真 Segoe UI 多了合成那份沒有的字面與文字系統）。兩輪重跑逐位元組相同，`budget` 是純算術、Linux 跑得動。⚠ 本機匯出整個字型資料夾 **20 分鐘以上**，加 `--family` 限定家族 **24 秒** | 2026-12-16 實測 55 個專案 |
+| 190 | **「這個檔是 WPF」沒有正面的記號，所以光禿禿的 WPF 檔會被鄰居投票投成別的框架** | WPF 與 WinUI 共用同一個預設 xmlns，所以 `DialectOf` 判得出 Avalonia／MAUI／Xamarin，判不出 WPF —— 一個只有 `xmlns` 與 `xmlns:x`、**沒有 `clr-namespace:`** 的 `<Window>` 是「沒有記號」，`ResolveAmbiguous` 會照同目錄的多數把它算成 Avalonia。⚠ 寫「幾乎都不是 WPF」那道門的測試時**連踩兩次**：`mostly-foreign`（1 WPF ＋ 19 Avalonia）變成 0% WPF，走的是舊的「一個都不是 WPF」那條路、新的那條根本沒被測到；`mixed-enough`（5 WPF ＋ 5 Avalonia）變成 0% 然後**紅在不該紅的地方**。兩個案例都「看起來過了／看起來紅了」，理由卻是錯的。**fixture 裡的 WPF 檔一定要帶 `clr-namespace:`**（真實專案幾乎都有，所以這是 fixture 特有的陷阱）。⚠ 這也說明為什麼那道門不能只看 `Foreign.Count == Files`：投票一翻，兩邊的計數都不是你以為的那個 | 2026-12-16 寫 `verify-cli.sh` 的新案例時 |
 
 ### 中文輸出（`--lang en|zh-Hant`，`Report/Lang.cs` + `Report/Zh.cs`）
 
@@ -392,6 +393,40 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 - 專案裡有 `.claude/worktrees/` 的副本，掃描一定要排除點開頭的目錄，否則重複計算三倍。
 
 ---
+
+## 「幾乎都不是 WPF」也是不可信
+
+exit 3 的門以前只擋「**一個** WPF 檔都沒有」。⚠ 那是個懸崖：差一個檔就不開火。
+`avalonia` 這個語料專案踩到了 —— 591 個檔裡 588 個是 Avalonia，剩下 3 個是
+`tests/BuildTests/BuildTests.WpfHybrid/` 底下真的 WPF 測試檔。工具在那 3 個檔裡量到
+1 個字串、`resolution` 100%、**exit 0**。
+
+⚠ **`--min-coverage` 看不到這件事**，這是重點：不是 WPF 的檔連掃都沒掃，
+所以它們對 `Resolution` 的分子跟分母**都是零**。一個 99% 是別的框架的 repo，
+只要剩下那 1% 量得出來，`Resolution` 就是 100%。
+`Resolution` 問「掃到的東西裡算得出來的有多少」，這裡要問的是
+「掃到的東西佔專案的多少」—— 得另外算（`BudgetSummary.AnalysedShare`）。
+
+線畫在 **10%**（`CommonOptions.MinAnalysedShare`），**不給旗標調**：要擋的是
+「拿錯工具了」，那不是專案改一個數字就該放行的事。真的只想看 WPF 那一塊，
+把路徑指到那個子目錄或用 `--exclude`，分母就跟著縮小。
+
+⚠ 10 是實查選的，不是猜的（2026-12-16，這裡 55 個語料專案 ＋ XamlA11y 的 55 個）：
+
+| 線畫在哪 | 命中 | 其中本來是 exit 0、會翻成 3 的 |
+|---|---|---|
+| 外來 100%（舊行為） | 8 | 0 |
+| 外來 ≥ 90%（現在） | 9 | **1**（`avalonia`） |
+| 外來 ≥ 80% | 11 | 3（多了 `powertoys`、`scottplot`） |
+| 外來 ≥ 60% | 13 | 5（多了 `livecharts2`、`netsparkle`） |
+
+80% 以下擋到的是**真的混用、WPF 那半邊答得出來**的專案（`netsparkle` 有 29 個量到的位置），
+而永遠開火的閘門會被關掉。
+
+⚠ **XamlA11y 有同一個常數**（`Trust.MinAnalysedShare`），值要一樣。那邊原本的訊息是
+「`none of the N XAML file(s) is WPF`」，而 `avalonia` 有 3 個是 —— 那句話本身就說錯了，
+現在兩支都改成講實際比例。同一個 repo 在兩支工具上要得到同一種答案，這是使用者定的規矩
+（四支支援的都要站在同一個位子）。
 
 ## 高度：判到哪裡、為什麼不再往下
 

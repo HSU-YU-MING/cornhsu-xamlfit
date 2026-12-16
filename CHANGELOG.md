@@ -5,6 +5,27 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **幾乎整個專案都是別的框架時，`budget` 與 `check` 改回 exit 3（結果不可信），不再是 exit 0。**
+  以前這道門只在「**一個** WPF 檔都沒有」時才開火。差一個檔就不開 —— 而 591 個檔的
+  Avalonia repo 裡混進 3 個 WPF 測試用的檔，就足以讓它放行：工具照樣在那 3 個檔裡量到
+  1 個字串、算出 `resolution` 100%，然後回 exit 0。588 個檔連掃都沒掃。
+  ⚠ **`--min-coverage` 對這件事完全是瞎的**，所以調它救不了：不是 WPF 的檔不進
+  `resolution` 的分子，也不進它的分母。那是「掃到的東西裡算得出來的有多少」，
+  這裡問的是「掃到的東西佔專案的多少」—— 兩個不同的問題。
+  現在看得懂的方言不到全部 XAML 檔的 **10%** 就 exit 3，訊息講出實際比例
+  （`only 0.5% of the 591 XAML file(s) is WPF`）。那個 `!!` 警示行本來就會印，
+  變的只是 CI 會不會綠。
+  ⚠ **升級必做**：混用框架的 repo 如果本來靠 exit 0 過關，現在會紅。
+  **不要調旗標**（調不動，這個門不吃 `--min-coverage`）—— 把路徑指到 WPF 那個子目錄，
+  或用 `--exclude` 排掉別的框架那幾層；分母跟著縮小，這道門自然就不開火了。
+  10% 是實查選的（2026-12-16，這裡 55 個語料專案 ＋ XamlA11y 的 55 個）：外來檔佔 100% 的
+  有 8 個、本來就已經 exit 3；這條線只多擋到 1 個（`avalonia`）。線再往下拉會擋到
+  `powertoys`、`scottplot` 這種真的混用、WPF 那半邊答得出來的專案 ——
+  而永遠開火的閘門會被關掉。
+  XamlA11y 同一天也改成同一條線、同一個常數值，所以同一個 repo 在兩支工具上
+  得到同一種「這不是我能回答的專案」。
+
 ### Added
 - **`exitCode` in the JSON report** (`budget` and `check`). The number the tool returns to the
   shell is now recorded in the report it writes, so a consumer does not have to recompute it from
