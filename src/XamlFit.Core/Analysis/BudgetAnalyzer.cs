@@ -130,6 +130,16 @@ public sealed record BudgetSummary
     /// </summary>
     public double Resolution =>
         MeasuredSites + BlockedSites == 0 ? 100 : 100.0 * MeasuredSites / (MeasuredSites + BlockedSites);
+
+    /// <summary>
+    /// 這支工具看得懂的方言（WPF）佔全部 XAML 檔的比例（%）。
+    ///
+    /// ⚠ <see cref="Resolution"/> **看不到這件事**：不是 WPF 的檔連掃都沒掃，
+    ///   所以它們對分子跟分母都是零 —— 一個 99% 是 Avalonia 的 repo，
+    ///   只要剩下那 1% 量得出來，Resolution 就是 100%。
+    ///   這個比例回答的是另一個問題：「這個答案講的是專案的多少？」
+    /// </summary>
+    public double AnalysedShare => Files == 0 ? 0 : 100.0 * (Files - ForeignFiles.Count) / Files;
 }
 
 public sealed record BudgetResult(BudgetSummary Summary, IReadOnlyList<StringBudget> Budgets);

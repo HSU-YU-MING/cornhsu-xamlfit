@@ -85,7 +85,15 @@ internal static class BudgetCommand
         //   而永遠開火的閘門會被關掉。
         var noSites = s.LocalizableSites == 0;
         var belowFloor = !noSites && s.Resolution < opts.MinCoverage;
-        var exitCode = noSites || belowFloor ? 3 : 0;
+        // ⚠ 幾乎整個專案都是別的方言：剩下那幾個檔量得出來，不代表這個答案講得了這個專案。
+        //   Resolution 對這件事是瞎的（不是 WPF 的檔不進分子也不進分母），所以要另外擋。
+        //   實查（2026-12-16，XamlFit 55 個語料專案 ＋ XamlA11y 55 個）：外來檔佔 100% 的有 8 個、
+        //   都已經是 exit 3；把線畫在「看得懂的不到 10%」只多擋到 1 個（avalonia：591 個檔裡
+        //   588 個是 Avalonia，整個答案建立在 1 個量到的字串上，卻回 exit 0）。
+        //   線再往下拉會擋到 powertoys、scottplot 這種真的混用、WPF 那半邊答得出來的專案 ——
+        //   而永遠開火的閘門會被關掉。
+        var mostlyForeign = s.Files > 0 && s.AnalysedShare < CommonOptions.MinAnalysedShare;
+        var exitCode = noSites || belowFloor || mostlyForeign ? 3 : 0;
 
         if (opts.CsvPath is not null)
         {
@@ -105,7 +113,10 @@ internal static class BudgetCommand
             Console.WriteLine($"wrote {opts.SitesPath}");
         }
 
-        if (noSites)
+        if (mostlyForeign)
+            Console.Error.WriteLine("\n" + opts.Lang.Note(
+                CommonOptions.MostlyForeign(s.AnalysedShare, s.Files)));
+        else if (noSites)
             Console.Error.WriteLine("\n" + opts.Lang.Note("no localizable text sites found — result is not trustworthy"));
         else if (belowFloor)
             Console.Error.WriteLine(

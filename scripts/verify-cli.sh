@@ -256,6 +256,52 @@ expect_output 'text-clipped'
 run 3 "--screen at root, a fit this tool cannot cross-check" --screen "$SHARED/pass.json" "${FP[@]}"
 expect_output 'unverified-fit'
 
+# ===== 幾乎整個專案都是別的框架 =====
+# 以前這道門只在「一個 WPF 檔都沒有」時才開火，所以混進一個 WPF 檔就能讓它放行。
+# 兩邊都要測：線的兩側各一個，不然只證明了「會紅」，沒證明「不會亂紅」。
+#
+# ⚠ WPF 的檔**一定要帶 clr-namespace:**，不然這兩個案例測到的根本不是這道門：
+#   WPF 與 WinUI 共用同一個預設 xmlns，所以「這個檔是 WPF」沒有正面的記號 ——
+#   一個光禿禿的 <Window> 是「沒有記號」，會被同目錄的鄰居投票投成 Avalonia，
+#   於是 mostly-foreign 走的是舊的「一個都不是 WPF」那條路，
+#   而 mixed-enough 會變成 0% 然後紅在不該紅的地方（這兩件事第一版真的都發生了）。
+mkdir -p "$TMP/mostly-foreign" "$TMP/mixed-enough"
+
+wpf_file() {   # wpf_file <路徑> <類別名>
+  cat > "$1" <<XEOF
+<Window x:Class="Demo.$2" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Demo" Width="300">
+  <TextBlock Text="Save" Width="100"/>
+</Window>
+XEOF
+}
+avalonia_file() {
+  cat > "$1" <<'AEOF'
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <TextBlock Text="Save" Width="100"/>
+</UserControl>
+AEOF
+}
+
+# 1 個 WPF ＋ 19 個 Avalonia = 5%，低於 10% → exit 3
+wpf_file "$TMP/mostly-foreign/Main.xaml" Main
+for i in $(seq 1 19); do avalonia_file "$TMP/mostly-foreign/Av$i.axaml"; done
+run 3 "budget, almost nothing is WPF" budget "$TMP/mostly-foreign"
+expect_output 'is WPF — result is not trustworthy'
+run 3 "check, almost nothing is WPF" check "$TMP/mostly-foreign" --source-only
+expect_output 'is WPF — result is not trustworthy'
+
+# ⚠ 線的另一側：5 個 WPF ＋ 5 個 Avalonia = 50%，這道門**不該**開火。
+#   真的混用、WPF 那半邊答得出來的專案不能被擋掉 —— 永遠開火的閘門會被關掉。
+for i in $(seq 1 5); do
+  wpf_file "$TMP/mixed-enough/W$i.xaml" "W$i"
+  avalonia_file "$TMP/mixed-enough/Av$i.axaml"
+done
+run 0 "budget, half WPF is still answerable" budget "$TMP/mixed-enough"
+expect_output 'are not WPF XAML'
+
 # --rules（四件套對齊）：印目錄就走。不量東西，所以後面跟別的參數是用法錯誤。
 run 0 "rules, no project path needed" --rules
 expect_output 'exit codes'

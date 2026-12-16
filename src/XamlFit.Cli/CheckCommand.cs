@@ -303,6 +303,17 @@ internal static class CheckCommand
         CheckSummary s, IReadOnlyList<FitFinding> reported, CommonOptions opts, FitSeverity gate)
     {
         var L = opts.Lang;
+
+        // ⚠ 幾乎整個專案都是別的方言 —— 要擋，而且要**擋在最前面**：
+        //   後面每一道門（沒有位置、Resolution、量到 0 筆）都會先講出一個比較細的理由，
+        //   而使用者真正該知道的是「你拿錯工具了」。Resolution 對這件事是瞎的，
+        //   理由與那個 10% 怎麼來的寫在 BudgetCommand 的閘門那一段。
+        if (s.Budget.Files > 0 && s.Budget.AnalysedShare < CommonOptions.MinAnalysedShare)
+        {
+            Console.Error.WriteLine("\n" + L.Note(CommonOptions.MostlyForeign(s.Budget.AnalysedShare, s.Budget.Files)));
+            return 3;
+        }
+
         if (s.Budget.LocalizableSites == 0)
         { Console.Error.WriteLine("\n" + L.Note("no localizable text sites found — result is not trustworthy")); return 3; }
 

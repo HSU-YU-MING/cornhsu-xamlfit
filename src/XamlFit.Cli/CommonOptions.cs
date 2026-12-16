@@ -30,6 +30,25 @@ internal sealed class CommonOptions
     /// <summary>⚠ budget 是匯出不是閘門，預設 0（只報告）；check 是閘門，預設 60。
     /// 永遠開火的閘門會被關掉。</summary>
     public double MinCoverage { get; set; } = 0;
+
+    /// <summary>
+    /// 看得懂的方言（WPF）至少要佔全部 XAML 檔這麼多（%），不然 exit 3。
+    ///
+    /// ⚠ 這不是 <see cref="MinCoverage"/>，兩者擋的是不同的事：MinCoverage 問
+    ///   「掃到的東西裡算得出來的有多少」，這個問「掃到的東西佔專案的多少」。
+    ///   不是 WPF 的檔不進 Resolution 的分子也不進分母，所以 MinCoverage 對它完全是瞎的。
+    ///
+    /// ⚠ 這個值不給旗標調。它要擋的是「幾乎整個專案都是別的框架」這種拿錯工具的情形，
+    ///   那不是專案調一個數字就該放行的事；真的只想看 WPF 那一小塊，用 --exclude
+    ///   或直接把路徑指到那個子目錄 —— 那樣分母就跟著縮小，這道門自然不會開火。
+    ///   10 這個數字是實查選的，理由寫在 BudgetCommand 的閘門那一段。
+    /// </summary>
+    public const double MinAnalysedShare = 10;
+
+    /// <summary>兩個入口（budget／check）共用同一句話，不然同一件事會有兩種講法。</summary>
+    public static string MostlyForeign(double share, int files) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"only {share:F1}% of the {files} XAML file(s) is WPF — result is not trustworthy");
     public double MarginPercent { get; set; } = 5;
     public List<string> ResxDirs { get; } = [];
     public List<string> Cultures { get; } = [];
