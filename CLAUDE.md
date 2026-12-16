@@ -300,6 +300,7 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 | 186 | **`VerticalClip` 是 Fail 級，卻一個 WPF 對照案例都沒有** | 它是分析器裡唯一會擋別人 PR、卻沒有真值撐著的規則（憲法第 3 條），而且行高用的是度量表的 hhea 公式，LayoutOracle 自己量換行用的是另一條（`FontSize × FontFamily.LineSpacing`）—— 兩條對不上的話誤報會直接擋版。2026-12-10 補了 `--vertical`：三支字型逐位元組相同（`(asc − desc + gap) / upem`，差 0.00E+000），**含一支 lineGap 不是 0 的（Consolas 350）**，不然公式裡那一項等於沒驗到。⚠ 那支不在 `Program.LoadFonts` 的清單裡，而那份清單餵著另外 285 個寬度案例 —— 所以 `Vertical.Metrics` 自己去系統字型資料夾讀，**不要為了這一關去動 `LoadFonts`**。⚠ **少一支字型報 SKIP、不報紅**：正黑體 UI 是繁中 Windows 才一定有的，在別的機器上找不到它而判紅，是為了跟這一關無關的理由擋人。但「沒有 WRONG」不可以等於通過（憲法第 2 條）—— 所以迴圈後面另外擋兩件：**驗到 0 支**、以及**驗到的全部 lineGap 都是 0**（實測把清單改成只有 Segoe UI 就會紅）。⚠ **`LayoutOracle` 整支在 CI 裡一次都沒跑過**（`ci.yml` 的 `windows` job 只有 `dotnet test`），285 個舊案例也一樣 —— 所以這一關只在有人手動跑的時候守得住，寫在「驗收怎麼跑」裡。要讓它進 CI 得先確認 runner 上有哪些字型 | `LayoutOracle --vertical` |
 | 187 | **說明文案講「所以尾巴被裁掉」，而實測不是** | `VerticalClip` 的 `RuleDoc` 原本寫 "so the tail is cut off"。語料裡 91 個宣告高度的換行元素，只有 35 個同時開 `TextTrimming`（WPF 唯一真的會裁的形狀）—— 另外 56 個是**溢出**，字照畫、看不看得見取決於祖先會不會裁。標題「放不進寫死的高度」是對的，所以改的是說明不是判定（沒有 baseline 變動） | 語料 + `--vertical` |
 | 188 | **根元素帶前綴的 Avalonia 檔會被當成 WPF 分析，而且 `Marked: true` 讓鄰居投票救不回來** | `DialectOf` 只讀 `root.Name.NamespaceName`。`<cont:BaseWindow xmlns="https://github.com/avaloniaui" xmlns:cont="clr-namespace:…">` 的根元素住在 `clr-namespace:` 那個命名空間裡，所以 `ForeignDialects` 的三個記號一個都不中；接著掃到 `clr-namespace:` 就回「WPF，而且有記號」，有記號就不進 `ResolveAmbiguousDialects`。 ⚠ **這支跟 XamlA11y 的 `DialectOf` 是逐行一樣的副本，所以同一個洞兩支都有**（那邊是坑 99，2026-12-16 先修）。 ⚠ **順序也是修法的一部分，不是順手整理**：`using:`／`clr-namespace:` 那個啟發法排在前面，所以一個宣告 avaloniaui 又帶 `using:` 前綴的檔會先被判成 WinUI/UWP —— imageglass 63 個檔裡有 **41 個**就是這樣。修法是把「根元素自己的命名空間」與「根元素宣告的預設命名空間」兩道擺到那個啟發法**前面**。 ⚠ **這支的災情是「文字位置真的被拿去量」，不是只有歸類錯**（拿 XamlA11y 的語料實跑 `budget`）：sukiui **92 個文字位置** 被當 WPF 量（修後 0）、ursa 8 個（修後 0）。那些位置用的是 WPF 的內距表、預設字型與版面規則，而 Avalonia 是另一套 —— 算出來的像素預算是編的。 ⚠ 方言歸類：imageglass `Avalonia 20 + WinUI/UWP 41` → `Avalonia 63`、sukiui 216 → 219、ursa 320 → 324、netsparkle 10 → 14。 ⚠ **這支沒有語料腳本**（`scripts/` 底下七支 verify 都不含語料），所以上面的數字是借 XamlA11y 的 `~/.xamla11y-corpus` 跑的。**借來的語料不是這支的回歸守門** —— 要有自己的才算。 ⚠ 兩條測試是最小對照：同一份內容，只差根元素的前綴。第二條（前綴綁到框架命名空間）守的是 `DialectOf` 的第一道比對，語料裡那種形狀 0 個，留著的理由是方向。兩道各自變異過，各紅 1 條。 | 借 XamlA11y 語料實跑（5 個 Avalonia 專案）+ 最小對照 |
+| 189 | **示範專案一條「卡住」的理由都沒有，而語料有 232 種** | `verify-demo.sh` 凍的八個計數跑在 **2 個 XAML 檔、10 個文字位置**上，解析率 100%、卡住 0。語料（55 個專案、8,320 個檔）卡住 **9,966 個位置、232 種理由**，**示範專案一種都沒有**；那 232 種收斂成 80 個樣板，`tests/` 底下**一個都沒有**字面出現過，整個 repo 只有三處斷言 `BlockedSites` 的數字。也就是**「工具沒看到」那一半幾乎沒有回歸守門**，而憲法第 2 條要分開的就是這一半。⚠ **「度量檔不能進 repo」擋不住語料比對**，它只擋住「凍住真實像素」：repo 裡本來就有一份合成度量，⚠ 但**直接拿示範那份跑語料會量到 0 筆、解析率 0%**（它只有 `XamlFit Demo Sans` 一個家族，語料寫的是 Segoe UI），**凍下去就是一張全 0 的表** —— 空的結果長得跟乾淨的結果一樣。修法是同一張寬度表**換名牌**（`--corpus`，18 個家族）：mahapps 量到 26／26 跟真度量一樣、playnite 1／1 一樣、screentogif 157／172 差 15（真 Segoe UI 多了合成那份沒有的字面與文字系統）。兩輪重跑逐位元組相同，`budget` 是純算術、Linux 跑得動。⚠ 本機匯出整個字型資料夾 **20 分鐘以上**，加 `--family` 限定家族 **24 秒** | 2026-12-16 實測 55 個專案 |
 
 ### 中文輸出（`--lang en|zh-Hant`，`Report/Lang.cs` + `Report/Zh.cs`）
 
@@ -434,6 +435,9 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 
 ### 語料實測（2026-12-15，借 XamlA11y 的 49 個公開專案）
 
+⚠ **這一節的數字是借跑的。** 0.14 之後這個 repo 有自己的語料（`docs/corpus.tsv` 的 55 個專案、
+`scripts/corpus-*`），見「動過規則就要跑語料」。借跑不算守門（坑 188、189）。
+
 | 上界來自 | 筆數 |
 |---|---|
 | 元素自己的 `Height`／`MaxHeight` | 37 |
@@ -476,7 +480,7 @@ xamlfit screen --screen <f> …                                      # 0.13 就�
 ## 驗收怎麼跑
 
 ```bash
-dotnet test XamlFit.slnx -c Release          # 987 個單元測試（改到語言相關的程式時，再用 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 跑一次）
+dotnet test XamlFit.slnx -c Release          # 1,125 個單元測試（1 個略過）（改到語言相關的程式時，再用 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 跑一次）
 dotnet format XamlFit.slnx --verify-no-changes   # CI 的一關，不過直接紅（見下面「dotnet format 是 CI 的一關」）
 bash scripts/verify-demo.sh                  # 示範專案：預期 exit 1 + 五種判定各一個
 bash scripts/verify-budget.sh                # budget 不擋門 + 每列都有具名 status
@@ -484,6 +488,34 @@ bash scripts/verify-cli.sh                   # 50 條 CLI 路徑的退出碼
 bash scripts/verify-readme-facts.sh          # README 的 Action 範例釘的版本 = CHANGELOG 最新版（--update 重貼）
 dotnet run -c Release --project prototype/LayoutOracle   # 285 案 vs 真的 WPF 視窗（--check 用檢查模式的排法再跑一次；--wrap 比換行的行數；--vertical 比高度；--popups 量快顯的內距）（Windows）；有高估就回 1
 ```
+
+### 動過規則就要跑語料（0.14 之後加的，還沒發版）
+
+```bash
+bash scripts/corpus-fetch.sh                      # 55 個公開專案，commit 釘在 docs/corpus.tsv
+bash scripts/corpus-run.sh <輸出目錄>             # 每個專案一份 JSON（跑 budget，合成度量）
+node scripts/corpus-freeze.mjs <輸出目錄>         # 先比對：0 一樣、1 有漂移、2 跑不起來
+node scripts/corpus-freeze.mjs <輸出目錄> --update # 看過漂移、確定是這一版該有的，才重貼
+```
+
+**順序不能反** —— 先重貼就沒有東西可以比了。凍兩張表：
+
+| 檔 | 一列是什麼 | 擋什麼 |
+|---|---|---|
+| `docs/corpus.tsv` | 一個專案：檔數、解析失敗、六種文字位置的分類、退出碼 | 分類整批搬家、退出碼變了 |
+| `docs/corpus-reasons.tsv` | 一種「卡住」的理由：幾個位置、幾個專案 | **兩種理由一增一減、總數不變** |
+
+⚠ **為什麼要第二張**：第一張只有「卡住幾個位置」一個數字，而理由有兩百多種。
+等量對調的時候第一張會照實說「沒有漂移」，而那正好是「工具沒看到」那一半被改掉的樣子。
+
+⚠ **度量是合成的，判定不在表上。** `samples/corpus/xamlfit.fonts.json` 是
+`prototype/DemoMetrics --corpus` 產的：示範字型的寬度，掛在語料實際寫的家族名下面。
+像素是編的，所以像素與 finding 一筆都沒凍 —— 凍它只會凍出一個看起來很精確的謊。
+它守「分析有沒有變」，守不到跟真字型綁在一起的那一層（字距、阿拉伯文與印度系叢集、
+合成粗體的 0.02 em、Display 模式的 hdmx），那一層靠單元測試與 `prototype/WpfOracle`。
+
+⚠ **CI 跑不了這一段**（要 55 個 clone 跟網路），所以它只能擋在 `RELEASING.md` 上 ——
+漏跑不會有任何紅燈，只會讓版控裡的數字停在舊的。
 
 ## `dotnet format` 是 CI 的一關（2026-12-10 起）
 

@@ -1,0 +1,222 @@
+reason	sites	projects
+<GroupBox> draws its Header through HeaderTemplate an inline DataTemplate, which is not a single TextBlock	3	1
+<GroupBox> draws its Header through a HeaderTemplate this tool cannot read (set by a binding or markup extension)	1	1
+<UserControl> is placed in Application/FileConverter/Views/MainWindow.xaml:60, and from there: inside <DataTemplate>	1	1
+<UserControl> is placed in Application/FileConverter/Views/Resources/ConversionPresetTemplates.xaml:105, and from there: inside <DataTemplate>	1	1
+<UserControl> is placed in Extensions/dnSpy.AsmEditor/DnlibDialogs/CANamedArgumentControl.xaml:50, and from there: <UserControl> is placed in Extensions/dnSpy.AsmEditor/DnlibDialogs/CANamedArgumentsControl.xaml:26, and from there: inside <DataTemplate> (no element in <UserControl> shows a bound Content without its own template, so where it is drawn is not known)	48	1
+<UserControl> is placed in Extensions/dnSpy.AsmEditor/DnlibDialogs/CANamedArgumentsControl.xaml:26, and from there: inside <DataTemplate> (no element in <UserControl> shows a bound Content without its own template, so where it is drawn is not known)	1	1
+<UserControl> is placed in PackageExplorer/PackageChooser/PackageChooserDialog.xaml:149, and from there: inside <DataTemplate> (1 elements in <ListBox> could draw this DataTemplate by DataType, so where it is drawn is not known)	2	1
+<UserControl> is placed in source/Playnite.DesktopApp/Windows/GameEditWindow.xaml:1061, and from there: inside <DataTemplate>	16	1
+Auto column: a child's width is unknown	446	10
+Auto column: a spanning child contributes	9	2
+BorderThickness is not statically readable	14	4
+DockPanel layout is not statically readable	2	1
+ExpandDirection of <Expander> is not statically readable	2	1
+FontFamily is not statically readable	309	12
+FontSize is not statically readable	73	9
+FontStyle is not statically readable	1	1
+FontWeight is not statically readable	1	1
+LayoutTransform changes the layout size	20	3
+Margin is not statically readable	63	4
+MaxWidth is not statically readable	509	4
+Orientation is not statically readable	17	1
+Padding is not statically readable	690	10
+TabStripPlacement of <TabControl> is not statically readable	49	2
+TextFormattingMode="Display" (pixel-snapped glyph widths)	78	2
+Width is not statically readable	311	6
+a Run that shares its line with other inline content	5	1
+a star column outside <DataGrid.Columns>	2	1
+control chrome is unknown under the external theme: Button	148	11
+control chrome is unknown under the external theme: CheckBox	33	5
+control chrome is unknown under the external theme: ComboBox	51	4
+control chrome is unknown under the external theme: ComboBoxItem	2	1
+control chrome is unknown under the external theme: DataGridColumnHeader	73	8
+control chrome is unknown under the external theme: Expander	27	3
+control chrome is unknown under the external theme: GridViewColumnHeader	42	10
+control chrome is unknown under the external theme: GroupBox	2	2
+control chrome is unknown under the external theme: Label	61	5
+control chrome is unknown under the external theme: ListBoxItem	4	1
+control chrome is unknown under the external theme: MenuItem	4	1
+control chrome is unknown under the external theme: RadioButton	60	6
+control chrome is unknown under the external theme: ScrollViewer	118	3
+control chrome is unknown under the external theme: StatusBarItem	4	2
+control chrome is unknown under the external theme: TabControl	26	3
+control chrome is unknown under the external theme: UserControl	1	1
+control chrome is unknown: ComboBoxEx	11	1
+control chrome is unknown: DataGridColumnHeader	57	7
+control chrome is unknown: Fluent:RibbonGroupBox	1	1
+control chrome is unknown: Flyout	10	1
+control chrome is unknown: Frame	2	1
+control chrome is unknown: GridEx	89	1
+control chrome is unknown: GridViewColumnHeader	58	6
+control chrome is unknown: LayoutDocument	1	1
+control chrome is unknown: Paragraph	26	5
+control chrome is unknown: StackPanelEx	5	1
+control chrome is unknown: UserControl	2	1
+control chrome is unknown: ui:TitleBar	1	1
+control is styled from outside the project: Button	224	12
+control is styled from outside the project: CheckBox	222	6
+control is styled from outside the project: ComboBox	7	1
+control is styled from outside the project: Expander	7	2
+control is styled from outside the project: GroupBox	5	2
+control is styled from outside the project: ListBoxItem	4	1
+control is styled from outside the project: MenuItem	480	3
+control is styled from outside the project: RadioButton	65	2
+control is styled from outside the project: TreeViewItem	10	1
+control is styled from outside the project: UserControl	5	1
+control is styled from outside the project: controls:TextBlock	156	1
+control is styled from outside the project: hc:SplitButton	2	1
+control is styled from outside the project: mah:ToggleSwitch	2	1
+control is styled from outside the project: mahAppsControls:MetroWindow	4	1
+control is styled from outside the project: pu:WindowX	8	1
+control is styled from outside the project: ui:Button	7	1
+control template is replaced: Button	476	14
+control template is replaced: CheckBox	79	5
+control template is replaced: ComboBox	77	2
+control template is replaced: Expander	62	5
+control template is replaced: Fluent:BackstageTabControl	2	1
+control template is replaced: Fluent:Button	1	1
+control template is replaced: Fluent:Gallery	12	1
+control template is replaced: Fluent:InRibbonGallery	3	1
+control template is replaced: Fluent:MenuItem	70	1
+control template is replaced: Fluent:RibbonGroupBox	32	1
+control template is replaced: Fluent:StatusBarItem	2	1
+control template is replaced: Fluent:WindowCommands	1	1
+control template is replaced: GroupBox	151	5
+control template is replaced: HeaderedContentControl	110	3
+control template is replaced: HyperlinkButton	1	1
+control template is replaced: Label	22	1
+control template is replaced: ListBoxItem	94	1
+control template is replaced: MenuItem	180	3
+control template is replaced: RadioButton	117	7
+control template is replaced: ScrollViewer	140	2
+control template is replaced: StatusBarItem	15	1
+control template is replaced: TabControl	87	2
+control template is replaced: ToggleButton	14	4
+control template is replaced: UserControl	24	3
+control template is replaced: controls:DropDownButton	2	1
+control template is replaced: controls:IconButton	1	1
+control template is replaced: controls:SplitButton	4	1
+control template is replaced: controls:ToggleSplitButton	2	1
+control template is replaced: controlzEx:BadgedEx	1	1
+control template is replaced: controlzEx:TabControlEx	20	1
+control template is replaced: controlzEx:WindowChromeWindow	2	1
+control template is replaced: fluent:RibbonGroupBox	25	1
+control template is replaced: mah:Badged	3	1
+control template is replaced: mah:ColorEyeDropper	2	1
+control template is replaced: mah:DropDownButton	3	1
+control template is replaced: mah:FlipView	16	1
+control template is replaced: mah:FlyoutsControl	11	1
+control template is replaced: mah:MetroAnimatedSingleRowTabControl	6	1
+control template is replaced: mah:MetroAnimatedTabControl	3	1
+control template is replaced: mah:MetroContentControl	1	1
+control template is replaced: mah:MetroHeader	17	1
+control template is replaced: mah:MetroTabControl	29	1
+control template is replaced: mah:MetroThumbContentControl	1	1
+control template is replaced: mah:SplitView	1	1
+control template is replaced: materialDesign:Card	51	1
+control template is replaced: materialDesign:ColorZone	18	1
+control template is replaced: materialDesign:PopupBox	10	1
+control template is replaced: materialDesign:SplitButton	1	1
+control template is replaced: muxcontrols:NavigationView	7	1
+control template is replaced: muxcontrols:NavigationViewItem	1	1
+control template is replaced: pctrls:ButtonEx	7	1
+control template is replaced: smtx:XamlDisplay	22	1
+control template is replaced: ui:AutoSuggestBox	1	1
+control template is replaced: ui:Button	1	1
+control template is replaced: ui:DropDownButton	4	2
+control template is replaced: ui:HyperlinkButton	7	1
+control template is replaced: ui:NavigationView	1	1
+control template is replaced: ui:SettingsExpander	3	1
+follows inline content on the same line whose width is unknown	9	3
+header placed beside the content	9	2
+layout nesting too deep	16	1
+list with a custom ItemsPanel	25	2
+placed through a property this tool does not model	55	6
+scroll bar visibility is not statically readable	333	2
+shares a panel with siblings whose width is unknown	526	23
+the DataGrid shows row headers, whose width is not modelled	10	1
+the DataGrid's template is replaced, so its column area is unknown	9	2
+the MahApps watermark needs the MahApps theme this tool has measured, and this file does not use it	192	2
+the MaterialDesign watermark needs the MaterialDesign theme this tool has measured, and this file does not use it	119	2
+the WPF-UI watermark needs the WPF-UI theme this tool has measured, and this file does not use it	59	4
+the external theme HandyControl restyles <DataGrid>	1	1
+the external theme MahApps.Metro restyles <DataGrid>	1	1
+the external theme materialDesign:BundledTheme restyles <DataGrid>	10	2
+the external theme ui:ThemesDictionary restyles <DataGrid>	11	3
+third-party control, chrome not declared: Fluent:Button	16	1
+third-party control, chrome not declared: Fluent:CheckBox	30	1
+third-party control, chrome not declared: Fluent:ToggleButton	12	1
+third-party control, chrome not declared: UserControl	32	5
+third-party control, chrome not declared: avalonDock:LayoutDocument	6	1
+third-party control, chrome not declared: avalondock:LayoutAnchorable	3	1
+third-party control, chrome not declared: avalondock:LayoutDocument	5	1
+third-party control, chrome not declared: base:WpfUiWindow	12	1
+third-party control, chrome not declared: cont:BaseWindow	3	1
+third-party control, chrome not declared: controls:Flyout	2	1
+third-party control, chrome not declared: controls:GridEx	29	1
+third-party control, chrome not declared: controls:TextBlock	4	1
+third-party control, chrome not declared: dc:PivotItem	2	1
+third-party control, chrome not declared: emoji:TextBlock	6	1
+third-party control, chrome not declared: fluent:RibbonWindow	3	1
+third-party control, chrome not declared: hc:DashedBorder	2	1
+third-party control, chrome not declared: hc:RelativePanel	7	1
+third-party control, chrome not declared: hc:SideMenuItem	11	2
+third-party control, chrome not declared: hc:SimplePanel	3	1
+third-party control, chrome not declared: hc:SplitButton	4	1
+third-party control, chrome not declared: hc:TransitioningContentControl	13	2
+third-party control, chrome not declared: hc:UniformSpacingPanel	31	2
+third-party control, chrome not declared: ikw:SimpleStackPanel	46	1
+third-party control, chrome not declared: local:InvokeToggleButton	2	1
+third-party control, chrome not declared: local:MyButton	1	1
+third-party control, chrome not declared: local:UniformGridEx	48	1
+third-party control, chrome not declared: mah:ClipBorder	2	1
+third-party control, chrome not declared: mah:MetroWindow	42	1
+third-party control, chrome not declared: mah:WindowCommands	1	1
+third-party control, chrome not declared: misc:UserControlWithPanes	13	1
+third-party control, chrome not declared: n:BaseRecorder	2	1
+third-party control, chrome not declared: pu:Carousel	5	1
+third-party control, chrome not declared: pu:FormGroup	1	1
+third-party control, chrome not declared: self:StandardDialog	39	1
+third-party control, chrome not declared: theme:SystemDropShadowChrome	1	1
+third-party control, chrome not declared: ui:Button	229	3
+third-party control, chrome not declared: ui:Card	10	1
+third-party control, chrome not declared: ui:CardAction	5	1
+third-party control, chrome not declared: ui:ContentDialog	7	1
+third-party control, chrome not declared: ui:DropDownButton	5	1
+third-party control, chrome not declared: ui:FluentWindow	88	3
+third-party control, chrome not declared: ui:Flyout	9	2
+third-party control, chrome not declared: ui:HyperlinkButton	3	2
+third-party control, chrome not declared: ui:NavigationItem	1	1
+third-party control, chrome not declared: ui:NavigationView	1	1
+third-party control, chrome not declared: ui:NavigationViewItem	16	1
+third-party control, chrome not declared: ui:StackPanelEx	3	1
+third-party control, chrome not declared: ui:TextBlock	324	2
+third-party control, chrome not declared: ui:TitleBarButton	1	1
+third-party control, chrome not declared: ui:ToggleSwitch	15	1
+third-party control, chrome not declared: windows:SnoopBaseWindow	2	1
+third-party control, chrome not declared: windows:SnoopMainBaseWindow	1	1
+where ComboBoxHelper.Watermark is drawn has not been measured	1	1
+where HintAssist.Hint is drawn has not been measured	8	1
+where InfoElement.Placeholder is drawn has not been measured	16	1
+where PasswordBoxHelper.Watermark is drawn has not been measured	2	1
+where TextBoxHelper.Watermark is drawn has not been measured	1	1
+where the MahApps watermark of <AutoSuggestBox> is drawn has not been measured (only TextBox)	8	1
+where the MahApps watermark of <CheckBox> is drawn has not been measured (only TextBox)	1	1
+where the MahApps watermark of <ColorPicker> is drawn has not been measured (only TextBox)	12	1
+where the MahApps watermark of <ComboBox> is drawn has not been measured (only TextBox)	46	2
+where the MahApps watermark of <DatePicker> is drawn has not been measured (only TextBox)	3	1
+where the MahApps watermark of <DateTimePicker> is drawn has not been measured (only TextBox)	3	1
+where the MahApps watermark of <HotKeyBox> is drawn has not been measured (only TextBox)	6	1
+where the MahApps watermark of <MultiSelectionComboBox> is drawn has not been measured (only TextBox)	1	1
+where the MahApps watermark of <NumericUpDown> is drawn has not been measured (only TextBox)	1	1
+where the MahApps watermark of <PasswordBox> is drawn has not been measured (only TextBox)	15	2
+where the MahApps watermark of <RichTextBox> is drawn has not been measured (only TextBox)	7	1
+where the MahApps watermark of <TimePicker> is drawn has not been measured (only TextBox)	5	1
+where the MaterialDesign watermark of <AutoSuggestBox> is drawn has not been measured (only TextBox)	4	1
+where the MaterialDesign watermark of <ComboBox> is drawn has not been measured (only TextBox)	72	2
+where the MaterialDesign watermark of <DatePicker> is drawn has not been measured (only TextBox)	18	1
+where the MaterialDesign watermark of <NumericUpDown> is drawn has not been measured (only TextBox)	7	1
+where the MaterialDesign watermark of <PasswordBox> is drawn has not been measured (only TextBox)	16	1
+where the MaterialDesign watermark of <RichTextBox> is drawn has not been measured (only TextBox)	2	1
+where the MaterialDesign watermark of <TimePicker> is drawn has not been measured (only TextBox)	10	1

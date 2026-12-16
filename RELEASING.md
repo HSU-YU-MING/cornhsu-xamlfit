@@ -18,6 +18,18 @@
 - [ ] `bash scripts/verify-budget.sh` 綠燈
 - [ ] 動過 console 輸出的話，README 裡貼的範例要跟著改
 - [ ] `bash scripts/verify-readme-facts.sh` 綠燈：README 的 Action 範例釘的版本 = CHANGELOG 最新版（CHANGELOG 加了新版本段落之後跑 `--update` 重貼；CI 也會擋）
+- [ ] 動過判定或解析規則：語料**先比對再重貼**（順序不能反 —— 先重貼就沒有東西可以比了）：
+  ```bash
+  bash scripts/corpus-fetch.sh && bash scripts/corpus-run.sh <輸出目錄>
+  node scripts/corpus-freeze.mjs <輸出目錄>             # 兩張表，漂移 exit 1、跑不起來 exit 2
+  node scripts/corpus-freeze.mjs <輸出目錄> --update    # 漂移都看過之後才重貼
+  ```
+  凍的是 `docs/corpus.tsv`（55 個專案的分類與退出碼）與 `docs/corpus-reasons.tsv`
+  （每一種「卡住」的理由幾個位置、幾個專案 —— 接住兩種理由一增一減、總數不變的那種改動）。
+  ⚠ **CI 跑不了這一段**（要 55 個 clone 跟網路），所以它只能擋在這裡 ——
+  漏跑不會有任何紅燈，只會讓版控裡的數字停在舊的。
+  ⚠ **像素與 finding 一筆都沒凍**：語料用的度量是合成的（`samples/corpus/xamlfit.fonts.json`），
+  那些寬度不是那些專案真的會顯示的。它守「分析有沒有變」，不守「數字對不對」。
 - [ ] 相依升版了，`THIRD-PARTY-NOTICES.md` 要跟著改
 - [ ] **字型 EULA 的法務功課**（見下）
 

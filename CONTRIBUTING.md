@@ -65,3 +65,19 @@ bash scripts/verify-demo.sh
 bash scripts/verify-budget.sh
 bash scripts/verify-cli.sh
 ```
+
+If you changed a judgement or resolution rule, also run the corpus comparison — 55 public projects,
+pinned by commit in `docs/corpus.tsv`. **Compare first, repaste second**: repaste first and there
+is nothing left to compare against.
+
+```bash
+bash scripts/corpus-fetch.sh                        # clones into ~/.xamlfit-corpus
+bash scripts/corpus-run.sh <output dir>
+node scripts/corpus-freeze.mjs <output dir>         # 0 = unchanged, 1 = drift, 2 = cannot run
+node scripts/corpus-freeze.mjs <output dir> --update  # only after you have read the drift
+```
+
+The metrics the corpus run uses are **synthetic**, so the pixel numbers are fabricated and none of
+them is frozen; the two tables guard *whether the analysis changed*. CI cannot run this step — it
+needs 55 clones and the network — so nothing turns red if you skip it; the numbers in version
+control just stay old.
