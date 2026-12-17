@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.15.0] - 2026-12-17
 
 ### Changed
 - **幾乎整個專案都是別的框架時，`budget` 與 `check` 改回 exit 3（結果不可信），不再是 exit 0。**
