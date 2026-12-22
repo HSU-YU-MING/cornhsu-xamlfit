@@ -190,6 +190,8 @@ internal static class CheckCommand
         Console.WriteLine(L.Note($"  default font     {CheckDiagnostics.ConsoleSafe(opts.DefaultFont)} {opts.DefaultSize:G}  (used where XAML sets no FontFamily; WPF takes it from the Windows display language)"));
         if (opts.AvaloniaFont is { } avaloniaFont)
             Console.WriteLine(L.Note($"  avalonia font    {CheckDiagnostics.ConsoleSafe(avaloniaFont)} 14  (declared in the config; widths rounded up to whole pixels)"));
+        if (scan.Sites.Any(x => x.Platform == XamlFit.Core.Xaml.XamlScanner.WinUi3Dialect))
+            Console.WriteLine(L.Note($"  winui font       {Pipeline.WinUiFont} {Pipeline.WinUiFontSize:G}  (WinUI 3's default theme; widths rounded up to whole pixels)"));
         Console.WriteLine(L.Note($"  measurements     {s.Measurements}" +
                           (opts.Pseudo ? "" : $"  ({s.TranslatedMeasurements} translated, {s.Measurements - s.TranslatedMeasurements} source-language)")));
 

@@ -234,7 +234,7 @@ public sealed class ChromeTable
             return new ChromeInfo(ChromeKind.Control, declared, "");
 
         if (!_namespaces.Contains(name.NamespaceName))
-            return ChromeInfo.NotKnown(Xaml.AvaloniaRewrite.UnmodelledReason(name.NamespaceName) ?? $"it is not a built-in {Platform} element");
+            return ChromeInfo.NotKnown(Xaml.AvaloniaRewrite.UnmodelledReason(name.NamespaceName) ?? Xaml.WinUiRewrite.UnmodelledReason(name.NamespaceName) ?? $"it is not a built-in {Platform} element");
 
         if (_noTemplate.Contains(local)) return ChromeInfo.None;
 
@@ -263,6 +263,19 @@ public sealed class ChromeTable
         var asm = typeof(ChromeTable).Assembly;
         using var s = asm.GetManifestResourceStream("XamlFit.Core.avalonia-fluent-chrome.json")
                       ?? throw new InvalidOperationException("embedded avalonia-fluent-chrome.json is missing");
+        using var r = new StreamReader(s);
+        return Parse(r.ReadToEnd());
+    }
+
+    /// <summary>
+    /// WinUI 3（Windows App SDK）預設主題（XamlControlsResources）。由 <c>prototype/WinUiOracle --chrome-json</c> 在真的 WinUI 視窗裡量出來，不是抄 generic.xaml。
+    /// 元素本來就在 WPF 的預設命名空間（WinUI 跟 WPF 共用那個 URI），沒建模的由 <see cref="Xaml.WinUiRewrite"/> 搬走。
+    /// </summary>
+    public static ChromeTable WinUi()
+    {
+        var asm = typeof(ChromeTable).Assembly;
+        using var s = asm.GetManifestResourceStream("XamlFit.Core.winui-chrome.json")
+                      ?? throw new InvalidOperationException("embedded winui-chrome.json is missing");
         using var r = new StreamReader(s);
         return Parse(r.ReadToEnd());
     }

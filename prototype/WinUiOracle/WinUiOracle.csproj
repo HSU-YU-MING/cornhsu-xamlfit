@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 拋棄式：拿真的 WinUI 3 視窗當真值（XamlFit 量 WinUI 那一條路要的內距表、字寬、版面規則）。
+       Windows only，不進 slnx、不發佈。形狀照 XamlA11y 的 prototype/WinUiOracle（非封裝、框架相依）。
+       ⚠ 量尺寸一律在 App **裡面**讀 ActualWidth／DesiredSize（XamlA11y 坑 125：從 UIA 讀，畫面外的元素矩形是空的）。
+       ⚠ `dotnet build` 會以 MSB4062 結束，而那是假失敗：exe 在那之前已經寫好了（XamlA11y 坑 101，
+         那一支的 csproj 檔頭有完整說明與試過沒用的三種繞法）。run.ps1 看 exe 在不在，不看離開碼。 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>WinUiOracle</RootNamespace>
+    <AssemblyName>winuioracle</AssemblyName>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <SelfContained>false</SelfContained>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.*" />
+    <!-- 字寬與版面要在同一個行程裡跟 XamlFit 的量法比（AvaloniaOracle 同一個做法） -->
+    <ProjectReference Include="../../src/XamlFit.Core/XamlFit.Core.csproj" />
+  </ItemGroup>
+</Project>

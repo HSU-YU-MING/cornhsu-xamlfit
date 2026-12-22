@@ -399,7 +399,9 @@ public sealed class BudgetAnalyzer
 
         // Avalonia 的：內距宣告不套到 Avalonia 那一趟（使用者寫的 chrome 是 WPF 的名字），列出來只會叫人做沒用的事
         if (reason.Contains(Xaml.AvaloniaRewrite.ReasonPrefix, StringComparison.Ordinal)
-            || reason.Contains("not a built-in Avalonia element", StringComparison.Ordinal))
+            || reason.Contains(Xaml.WinUiRewrite.ReasonPrefix, StringComparison.Ordinal)
+            || reason.Contains("not a built-in Avalonia element", StringComparison.Ordinal)
+            || reason.Contains("not a built-in WinUI element", StringComparison.Ordinal))
             return null;
 
         // 範本被換掉、內容寬度不往外傳：宣告內距解決不了，不列
@@ -422,8 +424,15 @@ public sealed class BudgetAnalyzer
             var lt = reason.IndexOf('<');
             var gt = reason.IndexOf('>');
             var name = lt >= 0 && gt > lt ? reason[(lt + 1)..gt] : "?";
+            // ⚠ 範本被換掉要先判：括號裡接著的是「範本裡哪一塊算不出來」，那一塊可能是 WinUI／Avalonia 沒建模的元素 ——
+            //   後面那幾條先判的話，「ToggleButton 的範本被換掉」會被標成「WinUI <ToggleButton>: … ContentPresenter yet)」
+            //   （語料 powertoys：名字是外面那個、原因是裡面那個，連右括號都帶著）
+            if (Has("replaces the ControlTemplate") || Has("has its own ControlTemplate")) return $"control template is replaced: {name}";
             var ava = reason.IndexOf(Xaml.AvaloniaRewrite.ReasonPrefix, StringComparison.Ordinal);
             if (ava >= 0) return $"Avalonia <{name}>: {reason[(ava + Xaml.AvaloniaRewrite.ReasonPrefix.Length)..]}";
+            var winui = reason.IndexOf(Xaml.WinUiRewrite.ReasonPrefix, StringComparison.Ordinal);
+            if (winui >= 0) return $"WinUI <{name}>: {reason[(winui + Xaml.WinUiRewrite.ReasonPrefix.Length)..]}";
+            if (Has("not a built-in WinUI element")) return $"WinUI control this tool does not model: {name}";
             if (Has("not a built-in Avalonia element")) return $"Avalonia control this tool does not model: {name}";
             if (Has("external theme")) return $"control chrome is unknown under the external theme: {name}";
             if (Has("ControlTemplate")) return $"control template is replaced: {name}";

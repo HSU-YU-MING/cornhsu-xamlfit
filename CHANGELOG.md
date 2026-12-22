@@ -6,6 +6,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **XamlFit 會量 WinUI 3 了，不用設定。** 專案檔（往上最近的 .csproj／.vbproj／.vcxproj，或它吃到的
+  Directory.Build.props）引用 `Microsoft.WindowsAppSDK` 或寫了 `<UseWinUI>true</UseWinUI>` 的 WinUI 檔，
+  用 WinUI 3 預設主題自己的內距表、Segoe UI 14、在 100% 把字寬進位到整數像素去量，跟 WPF 的結果併在同一份報告裡。
+  版面規則拿 `prototype/WinUiOracle --layout` 對照真的 WinUI 3 視窗（Windows App SDK 1.7）：55 案 52 一致、3 案偏保守、0 案高估；
+  WinUI 的字寬跟 Segoe UI 的度量 108/108 相同。
+  **WinUI 3 與 UWP 的 XAML 長得一樣，內距卻不一樣**，所以分不出來的照舊「找到、點名、不分析」：UWP、Uno、往上找不到專案檔的。
+  **讀不懂的一律量不到**：還沒對照過的控制項（NavigationView、ComboBox、Expander、ContentPresenter、社群工具包的控制項⋯）、
+  不是 0 的 `ColumnSpacing`／`CharacterSpacing`、專案外的樣式（包括 WinUI 自己的 `AccentButtonStyle` 這類具名樣式）。
+  `x:Uid` 的字是 .resw 的值、不是 XAML 上寫的字 —— 那個位置當成資源字串（`Key.Property`）；.resw 還不讀。
+  - `--rules` 的框架一節：WinUI 3 從「找到、點名、不分析」搬到「讀取」。
+  - 語料（`scripts/corpus-fetch.sh`）多抓專案檔，不然語料裡的 WinUI 3 專案分不出來、對這個改動會回報「沒有漂移」。
+    專案檔也讓 WPF 佈景套件的版本讀得到，所以凍結表裡 WPF 那邊也有幾種理由的位置數變了（main 跑同一份語料一樣）。
 - **XamlFit 會量 Avalonia 了 —— 設定檔寫上 `"avalonia": { "defaultFontFamily": "Inter" }` 之後。**
   沒寫的話行為完全沒變（Avalonia 的檔照舊「找到、點名、不分析」，主控台多一行說要寫哪一格；
   55 個語料專案凍結的數字一個都沒動）。寫了之後 `check` 與 `budget` 用 Avalonia 自己的
@@ -28,6 +40,13 @@ This project follows [Semantic Versioning](https://semver.org/).
     Inter 是 SIL Open Font License 1.1，可以隨套件走 —— 這是套件唯一帶的度量檔，商用字型照舊不帶。
     用它算的寬度**無條件進位到整數**之後，跟 Avalonia 實際排出來的 28/28 相同（12～20pt × 7 個字串；
     Avalonia 在 Windows、Ubuntu arm64／x64、macOS 上排出來逐字一樣）。套件大約多 270 KB。
+
+### Upgrading
+- **專案裡有 WinUI 3 的檔，結果會變**：以前那些檔是「不是 WPF、沒分析」，現在會量、會報 finding，
+  `check` 的退出碼可能從 0 變成 1。整個專案幾乎都是 WinUI 3 的話，以前是 exit 3（結果不可信），現在照分析結果走。
+  度量檔裡要有 Segoe UI（跟 WPF 一樣）；沒有的話那些位置報成量不到。
+- 語料 55 個專案裡：powertoys 量到的位置 6 → 29、卡住的 28 → 609（多數是還沒對照的 WinUI 控制項與專案外的樣式，照實列出），
+  autodarkmode 從 exit 3 變成 exit 0。
 
 ## [0.15.0] - 2026-12-17
 

@@ -112,8 +112,10 @@ Auto 欄裡的跨欄子元素（WPF 的分攤規則複雜，算錯會連帶弄�
   ⚠ `xamlfit screen` 讀的是**別人**跑出來的量測。界線在誰去跑，不在資料從哪來：
   這支工具自己不啟動、不驅動、不注入任何 App，加了那個入口也一樣。
 - **自動修版面。** 寬度要放到哪裡是設計決定，工具只報不改。
-- **WinUI／MAUI。** 內距、預設字型、版面語意都不一樣。WinUI 要一支 WinUI 的對照程式、預設值整套不同；
-  MAUI 同一份 XAML 在各平台量出來不一樣，「放得下嗎」沒有單一答案。（Avalonia 原本也在這一條，2026-12-22 移到上面 0.x 第 6 項。）
+- **MAUI。** 同一份 XAML 在各平台量出來不一樣，「放得下嗎」沒有單一答案。（Avalonia 原本也在這一條，2026-12-22 移到上面 0.x 第 6 項；
+  WinUI 也是，2026-12-22 做了 WinUI 3：`prototype/WinUiOracle` 對照真的 WinUI 3 視窗，專案檔引用 Windows App SDK 才量，
+  UWP 照舊點名不分析 —— 內距跟 WinUI 3 不同、沒量過。還沒做的：.resw 不讀、沒對照的控制項〔ComboBox、NavigationView、Expander、
+  ContentPresenter⋯〕、WinUI 自己的具名樣式、DirectWrite 的字型後備、100% 以外的縮放。）
   ⚠ **`xamlfit screen` 不是 Avalonia 支援，即使那份畫面資料是一個 Avalonia App 匯出的。**
   它判的是「這段字需要多寬、它的框多寬」，而那兩個數字是匯出端在它自己的平台上量的；
   這支工具重算寬度用的是 WPF 的字型後備與 Display 模式規則（坑 49、93、119）。
