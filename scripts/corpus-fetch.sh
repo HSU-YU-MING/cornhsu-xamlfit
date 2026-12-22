@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 抓公開專案（docs/corpus.tsv，commit 釘死）：只要 XAML 與 .resx，sparse + partial clone。
+# 抓公開專案（docs/corpus.tsv，commit 釘死）：只要 XAML、.resx 與專案檔，sparse + partial clone。
 #
 #   scripts/corpus-fetch.sh [名稱…]
 #
@@ -23,7 +23,11 @@ mkdir -p "$CORPUS"
 #   翻譯），抓它是為了之後要量翻譯完整度時不用重抓 55 個 repo。
 # ⚠ 一定要用陣列，不能用字串。字串展開（$PATTERNS 不加引號）在 bash 裡只做斷詞、**不做去引號**，
 #   所以 git 會收到字面帶單引號的 '/**/*.xaml' —— 一個檔都配不到，然後整個語料靜靜地變空。
-PATTERNS=('/**/*.xaml' '/**/*.axaml' '/**/*.resx')
+# ⚠ 專案檔（.csproj／.vbproj／.vcxproj、Directory.Build.props）是 WinUI 3 那一趟要的：WinUI 3 與 UWP 的 XAML
+#   長得一樣，分得開的只有專案檔（XamlScanner.SeparateWinUi3）。沒抓的時候語料裡的 WinUI 3 專案（powertoys…）
+#   全部被當成「認不出是哪一種」、點名不分析 —— 對 WinUI 的改動回報「沒有漂移」，而那是看不到，不是沒變。
+#   專案檔也餵 XamlScanner.PackageVersions（WPF 佈景套件的版本），所以加進來之後 WPF 那邊也可能跟著變。
+PATTERNS=('/**/*.xaml' '/**/*.axaml' '/**/*.resx' '/**/*.csproj' '/**/*.vbproj' '/**/*.vcxproj' '/**/Directory.Build.props')
 tail -n +2 "$HERE/docs/corpus.tsv" | tr -d '\r' | while IFS=$'\t' read -r name repo commit _; do
   if [ $# -gt 0 ] && ! printf '%s\n' "$@" | grep -qx "$name"; then continue; fi
   dir="$CORPUS/$name"

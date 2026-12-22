@@ -22,10 +22,11 @@ xamlfit check  ./src --resx ./Resources   # after translation: fail CI on real o
 > which many Linux CI images use) and on **Windows**: the unit tests, the demo audit with exact
 > counts, budget mode and every CLI path.
 >
-> **WPF, and Avalonia once you declare its font.** WinUI/UWP and MAUI files are recognised and
+> **WPF, WinUI 3, and Avalonia once you declare its font.** UWP and MAUI files are recognised and
 > reported as *not analysed* — their chrome, default font and layout rules are different, and
-> numbers computed with WPF's would simply be wrong. Avalonia has its own chrome table and
-> layout checks, measured against Avalonia itself (see [Avalonia](#avalonia)).
+> numbers computed with WPF's would simply be wrong. WinUI 3 and Avalonia have their own chrome
+> tables and layout checks, each measured against the framework itself (see [WinUI 3](#winui-3)
+> and [Avalonia](#avalonia)).
 
 ---
 
@@ -855,8 +856,9 @@ xamlfit --rules      # the frameworks section is in here, next to what it report
 | | |
 |---|---|
 | **reads** | WPF |
+| **reads** | WinUI 3 (default theme; the project file references `Microsoft.WindowsAppSDK`) |
 | **reads when declared** | Avalonia (FluentTheme; set `avalonia.defaultFontFamily`) |
-| **found, named, not analysed** | WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms |
+| **found, named, not analysed** | UWP and other WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms |
 
 Both `.xaml` and `.axaml` are scanned. `.axaml` is Avalonia's own extension, and this tool reads
 WPF — so scanning it is not about analysing it, it is about being able to see it. A tool that never
@@ -898,6 +900,43 @@ as *fits*:
 
 Known limits: only 100 % scaling was compared against Avalonia; your `chrome` declarations apply
 to WPF only; UserControls placed through `using:` namespaces are not followed to their window.
+
+### WinUI 3
+
+WinUI 3 files are measured without any setting. WinUI and UWP write the same XAML (same default
+namespace, same `using:` prefixes) but draw controls with different padding — a WinUI 3 `Button`
+takes 24 DIP, a UWP one does not — so **the project file decides**: the nearest `.csproj`,
+`.vbproj` or `.vcxproj` above the file (or the `Directory.Build.props` it imports) has to reference
+`Microsoft.WindowsAppSDK` or set `<UseWinUI>true</UseWinUI>`. UWP, Uno (`Uno.Sdk`: other platforms
+are not drawn by WinUI) and files with no project file above them stay *found, named, not
+analysed*, and the console says why.
+
+What it uses, all measured with `prototype/WinUiOracle` (Windows App SDK 1.7, a real WinUI 3
+window; 55 layout cases, 52 identical, 3 conservative, none over-estimated): the default theme's
+chrome table, **Segoe UI 14** (the theme's `ContentControlThemeFontFamily` and
+`ControlContentThemeFontSize`), and text widths **rounded up to whole pixels** at 100 % the way
+WinUI's layout rounding does. Segoe UI has to be in your metrics file, like for WPF.
+
+**What makes a text site blocked instead of guessed at**:
+
+- a control this version has not compared against WinUI (`NavigationView`, `ComboBox`,
+  `Expander`, `ContentPresenter`, community toolkit controls… — it says which);
+- `Grid.ColumnSpacing`, `CharacterSpacing` or `OpticalMarginAlignment` that is not zero, a
+  `StackPanel` `Spacing` or panel `Padding` that is not a literal number;
+- a style that is not in the project — including WinUI's own named styles such as
+  `AccentButtonStyle` or `SubtitleTextBlockStyle`;
+- text that comes from `x:Uid`. The `.resw` value replaces what the XAML says, so the literal is
+  not what is on screen; the site is a resource string (`Key.Property`), and `.resw` files are not
+  read yet.
+
+What it rewrites before measuring: `{x:Bind}` is data like `{Binding}`, `{ThemeResource}` is
+`{DynamicResource}`, a horizontal `StackPanel`'s `Spacing` becomes left margins, and a
+`Grid`/`StackPanel` `Padding` or `BorderThickness` (WPF panels have none) becomes a `Border`
+around it.
+
+Known limits: only 100 % scaling was compared; text in scripts Segoe UI cannot draw is reported as
+not measurable (WinUI's system font fallback was not measured); your `chrome` declarations apply to
+WPF only.
 
 ### .NET MAUI will not be added
 

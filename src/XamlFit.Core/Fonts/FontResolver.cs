@@ -107,6 +107,14 @@ public sealed class FontResolver
         return new FontResolver(faces, _absent) { AutoFallback = false, RoundUpScales = scales };
     }
 
+    /// <summary>
+    /// WinUI 那一趟用的解析器：同一份度量，但 <b>不做 WPF 的自動後備</b>（WinUI 走 DirectWrite 的系統後備，沒量過 →
+    /// 字型鏈畫不出來的字就是量不到），寬度照 WinUI 的版面捨入往上進位到裝置像素（WinUiOracle 量到：縮放 1.25 時 24.504 → 24.8）。
+    /// 縮放只進位 100%，理由跟 Avalonia 那一支一樣（XamlFit 坑 195）。
+    /// </summary>
+    public FontResolver ForWinUi(IReadOnlyList<double> scales) =>
+        new(_all, _absent) { AutoFallback = false, RoundUpScales = scales };
+
     public int FamilyCount => _byFamily.Count;
     public IEnumerable<string> Families => _all.Select(m => m.Family).Distinct(StringComparer.OrdinalIgnoreCase);
 

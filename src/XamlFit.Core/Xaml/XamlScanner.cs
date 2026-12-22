@@ -209,6 +209,13 @@ public sealed partial class XamlScanner
     /// </summary>
     public XamlScanner? Avalonia { get; init; }
 
+    /// <summary>
+    /// 第二趟掃描器：分析 WinUI 3 的檔（<see cref="ScanOptions.NativeDialect"/> = <see cref="WinUi3Dialect"/>，
+    /// 讀進來先經過 <see cref="WinUiRewrite"/>，內距表是 <c>prototype/WinUiOracle</c> 量的）。設了的話 WinUI 的檔
+    /// 不再列成「不是 WPF」。跟 <see cref="Avalonia"/> 同一個形狀。
+    /// </summary>
+    public XamlScanner? WinUi { get; init; }
+
     /// <summary>NativeDialect 模式下，別的方言的檔：安靜跳過，不列成 ForeignFiles（另一個掃描器會列）。⚠ 判方言的第一趟一定要讀原樣（SafeXml.Load），不能走 LoadXaml。</summary>
     private const string SkipDialect = "\u0000skip";
 
@@ -218,7 +225,8 @@ public sealed partial class XamlScanner
     private XDocument LoadXaml(string path, string rel, bool lineInfo = false)
     {
         var doc = SafeXml.Load(path, lineInfo);
-        if (_options.NativeDialect is not null) AvaloniaRewrite.Rewrite(doc, _avaloniaProject, rel);
+        if (_options.NativeDialect == WinUi3Dialect) WinUiRewrite.Rewrite(doc);
+        else if (_options.NativeDialect is not null) AvaloniaRewrite.Rewrite(doc, _avaloniaProject, rel);
         return doc;
     }
 
@@ -272,6 +280,7 @@ public sealed partial class XamlScanner
     private void Prepare(string root)
     {
         Avalonia?.Prepare(root);
+        WinUi?.Prepare(root);
 
         var files = EnumerateXaml(root).ToList();
         var rels = files.Select(f => Rel(root, f)).ToList();
@@ -303,6 +312,7 @@ public sealed partial class XamlScanner
         }
 
         ResolveAmbiguousDialects(rels, dialects, marked);
+        SeparateWinUi3(root, rels, dialects);
 
         if (native is not null)
         {
@@ -315,7 +325,7 @@ public sealed partial class XamlScanner
                 if (dialects[i] == native) { dialects[i] = null; if (originals![i] is { } d) nativeDocs.Add((d, rels[i])); }
                 else dialects[i] = SkipDialect;
             }
-            _avaloniaProject = AvaloniaProject.Collect(nativeDocs, _chrome.ThemeResourceKeys);
+            if (native != WinUi3Dialect) _avaloniaProject = AvaloniaProject.Collect(nativeDocs, _chrome.ThemeResourceKeys);
         }
 
         for (var i = 0; i < files.Count; i++)
@@ -418,6 +428,7 @@ public sealed partial class XamlScanner
             // 另一個掃描器的檔：解析失敗與方言都由負責它的那一趟算（不然解析失敗會算兩次）
             if (dialects[i] == SkipDialect) continue;
             if (Avalonia is not null && dialects[i] == Avalonia._options.NativeDialect) continue;
+            if (WinUi is not null && dialects[i] == WinUi._options.NativeDialect) continue;
 
             XDocument doc;
             try { doc = LoadXaml(files[i], rels[i], lineInfo: true); }
@@ -444,7 +455,7 @@ public sealed partial class XamlScanner
                 if (TryWatermarkSite(el, rels[i]) is { } mark) sites.Add(mark);
                 if (TryTitleSite(el, rels[i]) is { } title) sites.Add(title);
             }
-            // Avalonia 的版面捨入有建模（文字寬度進位，FontResolver.RoundUpScales），不必另外講
+            // Avalonia 與 WinUI 的版面捨入有建模（文字寬度進位，FontResolver.RoundUpScales），不必另外講
             if (_options.NativeDialect is null
                 && doc.Root.DescendantsAndSelf().Any(e => string.Equals((string?)e.Attribute("UseLayoutRounding"), "True", StringComparison.OrdinalIgnoreCase)))
                 rounding.Add(rels[i]);
@@ -468,11 +479,16 @@ public sealed partial class XamlScanner
             NeighbourTextUses = (measurer?.ResourceLookups ?? 0) + (measurer?.ResourceMisses ?? 0),
             LayoutRoundingFiles = rounding,
         };
-        if (Avalonia is null) return result;
+        foreach (var native in (ReadOnlySpan<XamlScanner?>)[Avalonia, WinUi])
+            if (native is not null) result = Merge(result, native.Rescan(native._options.DefaultFontFamily, strings, language));
+        return result;
+    }
 
-        // 第二趟：Avalonia 的檔。預設字型是宣告的那一支（不跟著 Windows 的語言走），字串與元素語言照這一次的
-        var ava = Avalonia.Rescan(Avalonia._options.DefaultFontFamily, strings, language);
-        return result with
+    /// <summary>
+    /// 第二趟（Avalonia、WinUI）的結果併進來。預設字型是那一趟自己的（不跟著 Windows 的語言走），字串與元素語言照這一次的。
+    /// </summary>
+    private static ScanResult Merge(ScanResult result, ScanResult ava) =>
+        result with
         {
             Sites = [.. result.Sites, .. ava.Sites],
             ParseErrors = result.ParseErrors + ava.ParseErrors,
@@ -483,7 +499,6 @@ public sealed partial class XamlScanner
             Strings = [.. result.Strings, .. ava.Strings],
             NeighbourTextUses = result.NeighbourTextUses + ava.NeighbourTextUses,
         };
-    }
 
     private const string WpfNamespace = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
@@ -828,7 +843,70 @@ public sealed partial class XamlScanner
     ];
 
     /// <summary>命名空間記號認不出來的那一種：見 <see cref="ForeignDialects"/> 的第二個警示。</summary>
-    internal const string WinUiDialect = "WinUI/UWP";
+    public const string WinUiDialect = "WinUI/UWP";
+
+    /// <summary>
+    /// <see cref="WinUiDialect"/> 裡專案檔宣告了 WinUI 3 的那些（<see cref="SeparateWinUi3"/>）。只有這一種有內距表
+    /// （<c>prototype/WinUiOracle</c> 量的是 Windows App SDK 1.7 的預設主題）。
+    /// </summary>
+    public const string WinUi3Dialect = "WinUI 3";
+
+    /// <summary>
+    /// WinUI 3 與 UWP 的 XAML 長得一樣（同一個預設命名空間、同樣用 <c>using:</c>），內距卻不一樣
+    /// （UWP 的 Button 內距 8,4,8,5，WinUI 3 是 11,5,11,6）。分得開的只有專案檔：最近的 .csproj／.vbproj／.vcxproj
+    /// （或它吃到的最近一份 Directory.Build.props）寫了 <c>Microsoft.WindowsAppSDK</c> 或 <c>&lt;UseWinUI&gt;true</c>。
+    /// ⚠ 往上找不到專案檔、UWP、Uno（<c>Uno.Sdk</c>：別的平台不是 WinUI 畫的）→ 維持 <see cref="WinUiDialect"/>、點名不分析。
+    ///   猜成 WinUI 3 的話是拿別的框架的內距去量，錯在哪一邊都說不準；XamlKeys 的 ProjectIndex 判同一件事，記號照它的。
+    /// </summary>
+    private static void SeparateWinUi3(string root, List<string> rels, string?[] dialects)
+    {
+        var byDir = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        for (var i = 0; i < rels.Count; i++)
+        {
+            if (dialects[i] != WinUiDialect) continue;
+            var dir = Path.GetDirectoryName(Path.Combine(fullRoot, rels[i])) ?? fullRoot;
+            if (!byDir.TryGetValue(dir, out var winUi3)) byDir[dir] = winUi3 = IsWinUi3(fullRoot, dir);
+            if (winUi3) dialects[i] = WinUi3Dialect;
+        }
+    }
+
+    private static bool IsWinUi3(string fullRoot, string dir)
+    {
+        bool Inside(string d) => string.Equals(d, fullRoot, StringComparison.OrdinalIgnoreCase)
+            || d.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            string? project = null;
+            for (var d = dir; d is not null && Inside(d) && project is null; d = Path.GetDirectoryName(d))
+                project = Directory.EnumerateFiles(d)
+                    .Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                        || f.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
+                        || f.EndsWith(".vcxproj", StringComparison.OrdinalIgnoreCase))
+                    .Order(StringComparer.Ordinal).FirstOrDefault();
+            if (project is null) return false;
+
+            var text = File.ReadAllText(project);
+            if (text.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return false;
+            if (HasWinUi3Marker(text)) return true;
+            if (text.Contains("<UseWPF>true</UseWPF>", StringComparison.OrdinalIgnoreCase)) return false;
+            // MSBuild 自動匯入**最近的**一份 Directory.Build.props（XamlKeys 規則 84）；只在掃描根底下找
+            for (var d = Path.GetDirectoryName(project); d is not null && Inside(d); d = Path.GetDirectoryName(d))
+            {
+                var props = Path.Combine(d, "Directory.Build.props");
+                if (!File.Exists(props)) continue;
+                var p = File.ReadAllText(props);
+                return !p.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase) && HasWinUi3Marker(p);
+            }
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool HasWinUi3Marker(string text) =>
+        text.Contains("Microsoft.WindowsAppSDK", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("<UseWinUI>true</UseWinUI>", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("<UseWinUI Condition=", StringComparison.OrdinalIgnoreCase) && text.Contains(">true</UseWinUI>", StringComparison.OrdinalIgnoreCase);
 
     private static (string? Dialect, bool Marked) DialectOf(XElement root)
     {

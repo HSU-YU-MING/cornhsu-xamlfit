@@ -7,12 +7,12 @@ reason	sites	projects
 <UserControl> is placed in Extensions/dnSpy.AsmEditor/DnlibDialogs/CANamedArgumentsControl.xaml:26, and from there: inside <DataTemplate> (no element in <UserControl> shows a bound Content without its own template, so where it is drawn is not known)	1	1
 <UserControl> is placed in PackageExplorer/PackageChooser/PackageChooserDialog.xaml:149, and from there: inside <DataTemplate> (1 elements in <ListBox> could draw this DataTemplate by DataType, so where it is drawn is not known)	2	1
 <UserControl> is placed in source/Playnite.DesktopApp/Windows/GameEditWindow.xaml:1061, and from there: inside <DataTemplate>	16	1
-Auto column: a child's width is unknown	446	10
+Auto column: a child's width is unknown	445	11
 Auto column: a spanning child contributes	9	2
 BorderThickness is not statically readable	14	4
 DockPanel layout is not statically readable	2	1
 ExpandDirection of <Expander> is not statically readable	2	1
-FontFamily is not statically readable	309	12
+FontFamily is not statically readable	315	12
 FontSize is not statically readable	73	9
 FontStyle is not statically readable	1	1
 FontWeight is not statically readable	1	1
@@ -20,30 +20,43 @@ LayoutTransform changes the layout size	20	3
 Margin is not statically readable	63	4
 MaxWidth is not statically readable	509	4
 Orientation is not statically readable	17	1
-Padding is not statically readable	690	10
+Padding is not statically readable	790	11
 TabStripPlacement of <TabControl> is not statically readable	49	2
 TextFormattingMode="Display" (pixel-snapped glyph widths)	78	2
 Width is not statically readable	311	6
+WinUI <ComboBox>: XamlFit does not model WinUI's ComboBox yet	118	1
+WinUI <Flyout>: XamlFit does not model WinUI's Flyout yet	18	1
+WinUI <Grid>: WinUI's Grid.ColumnSpacing is not modelled	23	2
+WinUI <Hyperlink>: XamlFit does not model WinUI's Hyperlink yet	3	1
+WinUI <StackPanel>: its Spacing is not a literal number	2	1
+WinUI control this tool does not model: controls:Card	2	1
+WinUI control this tool does not model: controls:Case	5	1
+WinUI control this tool does not model: controls:SettingsCard	39	2
+WinUI control this tool does not model: controls:SettingsExpander	2	1
+WinUI control this tool does not model: tkcontrols:OpacityMaskView	3	1
+WinUI control this tool does not model: tkcontrols:SegmentedItem	3	1
+WinUI control this tool does not model: winuiex:WindowEx	4	1
 a Run that shares its line with other inline content	5	1
 a star column outside <DataGrid.Columns>	2	1
-control chrome is unknown under the external theme: Button	148	11
-control chrome is unknown under the external theme: CheckBox	33	5
-control chrome is unknown under the external theme: ComboBox	51	4
+control chrome is unknown under the external theme: Button	143	10
+control chrome is unknown under the external theme: CheckBox	32	4
+control chrome is unknown under the external theme: ComboBox	47	3
 control chrome is unknown under the external theme: ComboBoxItem	2	1
 control chrome is unknown under the external theme: DataGridColumnHeader	73	8
-control chrome is unknown under the external theme: Expander	27	3
+control chrome is unknown under the external theme: Expander	23	3
 control chrome is unknown under the external theme: GridViewColumnHeader	42	10
 control chrome is unknown under the external theme: GroupBox	2	2
-control chrome is unknown under the external theme: Label	61	5
+control chrome is unknown under the external theme: Label	60	4
 control chrome is unknown under the external theme: ListBoxItem	4	1
 control chrome is unknown under the external theme: MenuItem	4	1
-control chrome is unknown under the external theme: RadioButton	60	6
-control chrome is unknown under the external theme: ScrollViewer	118	3
+control chrome is unknown under the external theme: RadioButton	36	5
+control chrome is unknown under the external theme: ScrollViewer	62	2
 control chrome is unknown under the external theme: StatusBarItem	4	2
 control chrome is unknown under the external theme: TabControl	26	3
 control chrome is unknown under the external theme: UserControl	1	1
 control chrome is unknown: ComboBoxEx	11	1
 control chrome is unknown: DataGridColumnHeader	57	7
+control chrome is unknown: Expander	4	1
 control chrome is unknown: Fluent:RibbonGroupBox	1	1
 control chrome is unknown: Flyout	10	1
 control chrome is unknown: Frame	2	1
@@ -53,9 +66,12 @@ control chrome is unknown: LayoutDocument	1	1
 control chrome is unknown: Paragraph	26	5
 control chrome is unknown: StackPanelEx	5	1
 control chrome is unknown: UserControl	2	1
+control chrome is unknown: controls:SettingsCard	1	1
+control chrome is unknown: controls:SettingsExpander	11	1
+control chrome is unknown: ui:Button	34	1
 control chrome is unknown: ui:TitleBar	1	1
-control is styled from outside the project: Button	224	12
-control is styled from outside the project: CheckBox	222	6
+control is styled from outside the project: Button	341	12
+control is styled from outside the project: CheckBox	322	7
 control is styled from outside the project: ComboBox	7	1
 control is styled from outside the project: Expander	7	2
 control is styled from outside the project: GroupBox	5	2
@@ -64,15 +80,17 @@ control is styled from outside the project: MenuItem	480	3
 control is styled from outside the project: RadioButton	65	2
 control is styled from outside the project: TreeViewItem	10	1
 control is styled from outside the project: UserControl	5	1
+control is styled from outside the project: controls:SettingsCard	3	1
 control is styled from outside the project: controls:TextBlock	156	1
 control is styled from outside the project: hc:SplitButton	2	1
 control is styled from outside the project: mah:ToggleSwitch	2	1
 control is styled from outside the project: mahAppsControls:MetroWindow	4	1
 control is styled from outside the project: pu:WindowX	8	1
 control is styled from outside the project: ui:Button	7	1
-control template is replaced: Button	476	14
+control template is replaced: Button	481	14
 control template is replaced: CheckBox	79	5
 control template is replaced: ComboBox	77	2
+control template is replaced: DropDownButton	1	1
 control template is replaced: Expander	62	5
 control template is replaced: Fluent:BackstageTabControl	2	1
 control template is replaced: Fluent:Button	1	1
@@ -84,16 +102,17 @@ control template is replaced: Fluent:StatusBarItem	2	1
 control template is replaced: Fluent:WindowCommands	1	1
 control template is replaced: GroupBox	151	5
 control template is replaced: HeaderedContentControl	110	3
-control template is replaced: HyperlinkButton	1	1
+control template is replaced: HyperlinkButton	2	2
 control template is replaced: Label	22	1
 control template is replaced: ListBoxItem	94	1
 control template is replaced: MenuItem	180	3
-control template is replaced: RadioButton	117	7
+control template is replaced: RadioButton	119	8
 control template is replaced: ScrollViewer	140	2
 control template is replaced: StatusBarItem	15	1
 control template is replaced: TabControl	87	2
-control template is replaced: ToggleButton	14	4
+control template is replaced: ToggleButton	23	5
 control template is replaced: UserControl	24	3
+control template is replaced: controls:CopyButton	2	1
 control template is replaced: controls:DropDownButton	2	1
 control template is replaced: controls:IconButton	1	1
 control template is replaced: controls:SplitButton	4	1
@@ -101,6 +120,7 @@ control template is replaced: controls:ToggleSplitButton	2	1
 control template is replaced: controlzEx:BadgedEx	1	1
 control template is replaced: controlzEx:TabControlEx	20	1
 control template is replaced: controlzEx:WindowChromeWindow	2	1
+control template is replaced: converters:IsEnabledTextBlock	1	1
 control template is replaced: fluent:RibbonGroupBox	25	1
 control template is replaced: mah:Badged	3	1
 control template is replaced: mah:ColorEyeDropper	2	1
@@ -121,6 +141,7 @@ control template is replaced: materialDesign:SplitButton	1	1
 control template is replaced: muxcontrols:NavigationView	7	1
 control template is replaced: muxcontrols:NavigationViewItem	1	1
 control template is replaced: pctrls:ButtonEx	7	1
+control template is replaced: ptcontrols:IsEnabledTextBlock	2	1
 control template is replaced: smtx:XamlDisplay	22	1
 control template is replaced: ui:AutoSuggestBox	1	1
 control template is replaced: ui:Button	1	1
@@ -132,14 +153,14 @@ follows inline content on the same line whose width is unknown	9	3
 header placed beside the content	9	2
 layout nesting too deep	16	1
 list with a custom ItemsPanel	25	2
-placed through a property this tool does not model	55	6
+placed through a property this tool does not model	68	7
 scroll bar visibility is not statically readable	333	2
-shares a panel with siblings whose width is unknown	526	23
+shares a panel with siblings whose width is unknown	540	24
 the DataGrid shows row headers, whose width is not modelled	10	1
 the DataGrid's template is replaced, so its column area is unknown	9	2
 the MahApps watermark needs the MahApps theme this tool has measured, and this file does not use it	192	2
 the MaterialDesign watermark needs the MaterialDesign theme this tool has measured, and this file does not use it	119	2
-the WPF-UI watermark needs the WPF-UI theme this tool has measured, and this file does not use it	59	4
+the WPF-UI watermark needs the WPF-UI theme this tool has measured, and this file does not use it	56	3
 the external theme HandyControl restyles <DataGrid>	1	1
 the external theme MahApps.Metro restyles <DataGrid>	1	1
 the external theme materialDesign:BundledTheme restyles <DataGrid>	10	2
@@ -179,12 +200,12 @@ third-party control, chrome not declared: pu:Carousel	5	1
 third-party control, chrome not declared: pu:FormGroup	1	1
 third-party control, chrome not declared: self:StandardDialog	39	1
 third-party control, chrome not declared: theme:SystemDropShadowChrome	1	1
-third-party control, chrome not declared: ui:Button	229	3
+third-party control, chrome not declared: ui:Button	195	2
 third-party control, chrome not declared: ui:Card	10	1
 third-party control, chrome not declared: ui:CardAction	5	1
 third-party control, chrome not declared: ui:ContentDialog	7	1
 third-party control, chrome not declared: ui:DropDownButton	5	1
-third-party control, chrome not declared: ui:FluentWindow	88	3
+third-party control, chrome not declared: ui:FluentWindow	177	3
 third-party control, chrome not declared: ui:Flyout	9	2
 third-party control, chrome not declared: ui:HyperlinkButton	3	2
 third-party control, chrome not declared: ui:NavigationItem	1	1

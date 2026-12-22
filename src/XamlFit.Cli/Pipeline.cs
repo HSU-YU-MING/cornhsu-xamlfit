@@ -21,6 +21,20 @@ internal static class Pipeline
     /// </summary>
     private static readonly IReadOnlyList<double> AvaloniaRoundingScales = [1.0];
 
+    /// <summary>
+    /// WinUI 的文字寬度進位到哪些縮放比例的裝置像素。理由跟 <see cref="AvaloniaRoundingScales"/> 一樣：
+    /// WinUI 預設 UseLayoutRounding 開著（WinUiOracle --env），上界也一起捨入，只進位 100%。
+    /// </summary>
+    private static readonly IReadOnlyList<double> WinUiRoundingScales = [1.0];
+
+    /// <summary>
+    /// WinUI 3 預設主題的字型與字級（<c>ContentControlThemeFontFamily</c>、<c>ControlContentThemeFontSize</c>，
+    /// WinUiOracle --env 量到的）。⚠ 不跟著 Windows 的語言走：拉丁字母以外的字由 DirectWrite 的系統後備畫，
+    /// 那一段沒量過，所以解析器不做自動後備（<see cref="FontResolver.ForWinUi"/>）—— 畫不出來的字就是量不到。
+    /// </summary>
+    public const string WinUiFont = "Segoe UI";
+    public const double WinUiFontSize = 14;
+
     /// <param name="sharing">budget：整排（給譯者的預算要讓後面的按鈕也留在畫面裡）；
     /// check：WPF 實際的順序（要報的是哪一個真的被裁）。</param>
     public static Prepared? Prepare(CommonOptions opts, out int exitCode, RowSharing sharing = RowSharing.WholeRow)
@@ -55,6 +69,18 @@ internal static class Pipeline
                 AssumeWindowMinWidth = opts.AssumeWindowMinWidth,
             }, fonts.ForAvalonia(MetricsFile.AvaloniaInter().ToMetrics(), AvaloniaRoundingScales));
 
+        // WinUI 3：預設就分析（預設字型是系統主題給的，不必宣告）。自己的內距表（WinUiOracle 量的）、Segoe UI 14、進位到像素
+        var winUi = new XamlScanner(ChromeTable.WinUi(), new ScanOptions
+        {
+            NativeDialect = XamlScanner.WinUi3Dialect,
+            DefaultFontFamily = WinUiFont,
+            DefaultFontSize = WinUiFontSize,
+            ExcludeGlobs = opts.Exclude,
+            DefaultFontPinned = true,
+            ElementLanguage = opts.SourceElementLanguage,
+            Sharing = sharing,
+        }, fonts.ForWinUi(WinUiRoundingScales));
+
         var scanner = new XamlScanner(chrome, new ScanOptions
         {
             DefaultFontFamily = opts.DefaultFont,
@@ -76,6 +102,7 @@ internal static class Pipeline
         }, fonts)
         {
             Avalonia = avalonia,
+            WinUi = winUi,
         };
 
         var scan = scanner.Scan(opts.Root!);
@@ -152,6 +179,10 @@ internal static class Pipeline
                 Console.Error.WriteLine(
                     L.Note("     Avalonia files are analysed once you name the font the App draws text with: " +
                     "set avalonia.defaultFontFamily in xamlfit.config.json (for example Inter)."));
+            if (scan.ForeignFiles.Any(f => f.Dialect == XamlScanner.WinUiDialect))
+                Console.Error.WriteLine(
+                    L.Note("     WinUI files are analysed when their project file references Microsoft.WindowsAppSDK or sets UseWinUI (WinUI 3). " +
+                    "UWP, Uno and files with no project file above them are not: their default styles were never measured."));
         }
 
         foreach (var theme in scan.ExternalThemes.Where(t => t.Profile is not null).DistinctBy(t => (t.Profile, t.Scope)))

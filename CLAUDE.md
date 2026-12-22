@@ -308,6 +308,11 @@ M0 第一版把它當成覆蓋率的缺口，算出一個撐不住的「84% 覆�
 | 194 | **主題的範圍是 App.axaml 的資料夾，不是整個掃描範圍** | 第一版只要有一個 App 不套 FluentTheme 就擋全部：avalonia repo 的 ControlCatalog 用自己的主題，1,030 個別的 App 的 TextBlock 一起被擋。不在任何 App 底下的檔（控制項函式庫）不知道被誰用 → 量不到。官方另外發的控制項套件（ColorPicker、DataGrid）的 Fluent 主題不算外部引用（sukiui 被它擋過）。WPF 的外部佈景偵測不在 Avalonia 那一趟跑（MergeResourceInclude 被當成外部佈景、還印 WPF 的建議） | 13 個語料專案實跑 |
 | 195 | **只把字寬進位、不把上界捨入，會在剛好放得下的地方報溢出** | 第一版取 100%～200% 五種縮放的最大進位值：avsamples `TextBlock Width="70" Text="Rectangle:"` 報需要 70.4（125% 時 88 對 88 裝置像素，其實放得下）。Avalonia 在那些縮放連 Width、欄寬也捨入。只進位 100%；其餘是不到一個裝置像素的捨入差，跟坑 77 同一類，不報 | 語料 `check --source-only` |
 | 196 | **解析失敗的 Avalonia 檔要留在 Avalonia 那一趟** | 方言分配時只保留讀得進來的檔，壞掉的檔兩趟都跳過、解析失敗數是 0 —— 坑 13 又一次。單元測試抓到的 | `AvaloniaMeasureTests` |
+| 197 | **WinUI 3 與 UWP 的 XAML 分不出來，專案檔才分得出來 —— 而語料原本沒抓專案檔** | 同一個預設命名空間、同樣用 `using:`，內距卻不同（WinUI 3 的 Button 24、UWP 的不是）。`XamlScanner.SeparateWinUi3` 看往上最近的 .csproj／.vbproj／.vcxproj（或它吃到的 Directory.Build.props）有沒有 `Microsoft.WindowsAppSDK`／`UseWinUI`；Uno、UWP、找不到專案檔的照舊點名不分析。⚠ **第一次跑語料是 0 漂移**：`corpus-fetch.sh` 只抓 XAML 與 .resx，powertoys 的 277 個 WinUI 檔全部「認不出是哪一種」。加抓專案檔之後才看到差異（powertoys 量到 6 → 29、卡住 28 → 609）。專案檔也餵 `PackageVersions`，所以 WPF 那邊幾種佈景理由的位置數也跟著變 —— 拿 main 跑同一份新語料確認那一半不是這次的程式改的 | 語料（powertoys、autodarkmode） |
+| 198 | **WinUI 的 TextBlock 回報的寬度是整段字，不是看得見的寬** | 放不下時 `ActualWidth` 比留給它的空間寬，超出的部分被版面裁掉。對照程式第一版照 Avalonia 的「取兩者大的」算看得見的寬：Button 裡 388 對工具的 176，看起來全部偏保守，其實是對照程式量錯。有限的時候看得見的就是留給它的空間；ScrollContentPresenter 給無限寬時才用字自己的寬 | WinUiOracle `--layout` |
+| 199 | **WinUiOracle 的三個雷** | `dotnet build` 最後一定印一個假的 MSB4062（看 exe 在不在）；Loaded 裡丟例外 App 直接死掉、什麼都不留 → 錯誤寫進輸出檔；`XamlReader.Load` 讀不了 `x:Bind`（要編譯）→ 對照時 WinUI 那邊換成 `{Binding}`、工具那邊照原樣讀 | WinUiOracle |
+| 200 | **「範本被換掉」要在框架前綴之前判** | 原因長這樣：`chrome of <ToggleButton> is unknown: style … replaces the ControlTemplate, and …（chrome of <ContentPresenter> is unknown: WinUI: …）`。`NormalizeReason` 先找 `WinUI: ` 的話，名字是外面那個、原因是括號裡那個，連右括號都帶著（語料 powertoys 4 種理由）。WPF 的理由一個都沒變（語料比過） | 語料（powertoys） |
+| 201 | **`x:Uid` 的字不是 XAML 上寫的字** | WinUI 執行時 .resw 的值蓋過 XAML 的字面值（XamlA11y 第十一輪量過，空字串也贏）。照字面值量就是量一段畫面上沒有的字 → 改寫成資源鍵 `Uid.屬性`（`{loc:Uid …}`）；指到別份 .resw 的（`/Other/Key`）量不到。.resw 還不讀 | XamlA11y 坑、改寫時讀到 |
 
 ### 中文輸出（`--lang en|zh-Hant`，`Report/Lang.cs` + `Report/Zh.cs`）
 
@@ -528,6 +533,7 @@ bash scripts/verify-budget.sh                # budget 不擋門 + 每列都有�
 bash scripts/verify-cli.sh                   # 50 條 CLI 路徑的退出碼
 bash scripts/verify-readme-facts.sh          # README 的 Action 範例釘的版本 = CHANGELOG 最新版（--update 重貼）
 AVALONIA_TELEMETRY_OPTOUT=1 dotnet run -c Release --project prototype/AvaloniaOracle -- --layout   # 61 案 vs 真的 Avalonia（三個平台都跑得起來）；有 OVER 或 wrong 就要修
+XF_METRICS=<含 Segoe UI 的度量檔> prototype/WinUiOracle/bin/Release/net10.0-windows10.0.19041.0/win-x64/winuioracle.exe --layout <out.txt>   # 55 案 vs 真的 WinUI 3（Windows only；先 dotnet build -c Release，坑 199）；有 OVER 或 WRONG 就要修。--chrome-json <out> 重產 src/XamlFit.Core/winui-chrome.json
 dotnet run -c Release --project prototype/LayoutOracle   # 285 案 vs 真的 WPF 視窗（--check 用檢查模式的排法再跑一次；--wrap 比換行的行數；--vertical 比高度；--popups 量快顯的內距）（Windows）；有高估就回 1
 ```
 

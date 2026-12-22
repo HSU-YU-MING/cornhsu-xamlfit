@@ -17,6 +17,7 @@
     <EmbeddedResource Include="font-fallback.json" LogicalName="XamlFit.Core.font-fallback.json" />
     <EmbeddedResource Include="theme-chrome.json" LogicalName="XamlFit.Core.theme-chrome.json" />
     <EmbeddedResource Include="avalonia-fluent-chrome.json" LogicalName="XamlFit.Core.avalonia-fluent-chrome.json" />
+    <EmbeddedResource Include="winui-chrome.json" LogicalName="XamlFit.Core.winui-chrome.json" />
     <EmbeddedResource Include="avalonia-inter.fonts.json.gz" LogicalName="XamlFit.Core.avalonia-inter.fonts.json.gz" />
   </ItemGroup>
 </Project>

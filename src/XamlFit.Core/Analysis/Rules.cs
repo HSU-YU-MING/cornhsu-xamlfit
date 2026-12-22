@@ -137,11 +137,13 @@ public static class Rules
         //   「找到、點名、不分析」18 欄 —— 兩種語言各自算過，不是同一個補法
         Para(lang.T(
             "reads                       WPF\n"
+            + "reads                       WinUI 3 (default theme; the project file references Microsoft.WindowsAppSDK)\n"
             + "reads when declared         Avalonia (FluentTheme; set avalonia.defaultFontFamily in the config)\n"
-            + "found, named, not analysed  WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms",
+            + "found, named, not analysed  UWP and other WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms",
             "讀取                        WPF\n"
+            + "讀取                        WinUI 3（預設主題；專案檔引用 Microsoft.WindowsAppSDK）\n"
             + "宣告之後讀取                Avalonia（FluentTheme；在設定檔寫 avalonia.defaultFontFamily）\n"
-            + "找到、點名、不分析          WinUI/UWP, Avalonia（沒宣告時）, .NET MAUI, Xamarin.Forms"));
+            + "找到、點名、不分析          UWP 與其他 WinUI/UWP, Avalonia（沒宣告時）, .NET MAUI, Xamarin.Forms"));
         Para(lang.T(
             "Both .xaml and .axaml are scanned. Avalonia's own extension is .axaml, and a tool\n"
             + "that does not even look at it reports '0 XAML files' — which reads exactly like\n"
@@ -154,11 +156,13 @@ public static class Rules
             "The chrome table, the default font and every layout rule here were measured\n"
             + "against real WPF windows (Avalonia's against Avalonia's own renderer, FluentTheme\n"
             + "only: other themes, and project styles that change fonts or padding, are reported\n"
-            + "as blocked). Claiming a framework without measuring it is worse than not\n"
+            + "as blocked; WinUI 3's against a real WinUI 3 window, Windows App SDK 1.7 default\n"
+            + "theme, the same way). Claiming a framework without measuring it is worse than not\n"
             + "supporting it, so those files are named rather than guessed at.",
             "這裡的外框尺寸表、預設字型與每一條版面規則，都是對真的 WPF 視窗量出來的\n"
             + "（Avalonia 的是對 Avalonia 自己的排版量的，只量了 FluentTheme：別的主題、\n"
-            + "改了字型或內距的專案樣式，一律報成量不到）。\n"
+            + "改了字型或內距的專案樣式，一律報成量不到；WinUI 3 的是對真的 WinUI 3 視窗量的，\n"
+            + "Windows App SDK 1.7 的預設主題，同樣的規矩）。\n"
             + "宣稱支援一個框架而沒有真的去量，比不支援糟 —— 所以那些檔是被點名，不是被猜。"));
         o.WriteLine();
         Para(lang.T(
