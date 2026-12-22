@@ -67,8 +67,12 @@
    - **字寬可以移植**：沒寫字型的字在 Fluent 主題下是 `fonts:Inter#Inter, $Default`、14 號。有內嵌 Inter 時，
      XamlFit 用 Inter 的度量算出來的寬，**無條件進位到整數**之後跟 Avalonia 排出來的 28 組（4 種字級 × 7 段字）全部一樣 ——
      Avalonia 的版面預設 `UseLayoutRounding`，字寬往上取整數像素（WPF 沒有這一步）。Inter 是 OFL，度量可以進 repo。
-   - **沒內嵌 Inter 就落到平台的字型**：這台是 Segoe UI（`FontManager.DefaultFontFamily`），字窄 1 px、行高差 1～2 px。
-     Linux 與 macOS 各是另一支，要在那兩個平台各跑一次才知道 —— 這一半跟 MAUI 是同一個問題，**宣告了平台才量**，沒宣告就是量不到。
+   - **有內嵌 Inter 的答案跟平台無關（實測）**：GitHub 的 Windows、Ubuntu 24.04 arm64、Ubuntu 26.04 x64、macOS 15 Intel 四台跑出來
+     逐字相同（字寬 28 組、內距表、行高）。
+   - **沒內嵌 Inter 就落到平台的字型**（`FontManager.DefaultFontFamily`）：Windows 是 Segoe UI、Ubuntu 是 DejaVu Sans、macOS 是 Helvetica。
+     「Hello」14 號分別是 33／36／32 px（Inter 34），Button 的高分別是 32／30／27。這一半跟 MAUI 是同一個問題，
+     **宣告了平台才量**，沒宣告就是量不到。⚠ Ubuntu 那台是 GitHub 的 runner；桌面版 Linux 的預設字型跟著 fontconfig 走，不一定是 DejaVu。
+   - **控制項外框的寬度跟字型無關**：同一個控制項在三支字型下多出的寬度一樣（Button 都是 18），只有高度跟著字型變。
    - **控制項的預設內距跟 WPF 不同**，例如 Button `8,5,8,6`＋邊框 1（WPF 是 `1`＋`1`）、TabItem 的字是 **24 號**、
      CheckBox 前面 20 px 的方框加 8 px 間距。整張表是對照程式的第 2 段，要寫進一份 Avalonia 的 chrome 表（跟 WPF 那份分開）。
    還沒解的兩件，**依危險程度排**：
