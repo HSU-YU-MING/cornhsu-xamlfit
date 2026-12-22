@@ -105,7 +105,9 @@ public static class AvaloniaRewrite
             {
                 if (el.Name.LocalName.Contains('.', StringComparison.Ordinal)) continue;   // 屬性元素
                 var fromParent = el.Parent is { } p && Owner(p) is { } owner && inherited.TryGetValue(owner, out var r) ? r : null;
-                if ((scope ?? project.ReasonFor(el, rel) ?? fromParent) is { } why) styled[el] = why;
+                // 整個範圍已經擋下來的話，每個元素的答案都是 scope，不用再跟規則逐條比（那是 元素數 × 規則數）
+                if (scope is not null) { styled[el] = scope; continue; }
+                if ((project.ReasonFor(el, rel) ?? fromParent) is { } why) styled[el] = why;
                 if ((project.ReasonFor(el, rel, inheritedOnly: true) ?? fromParent) is { } down) inherited[el] = down;
             }
         }

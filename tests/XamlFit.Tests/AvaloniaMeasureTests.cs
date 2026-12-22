@@ -232,6 +232,17 @@ public class AvaloniaMeasureTests
         Assert.Contains($"more than {AvaloniaProject.MaxRules}", p.ScopeReason("Main.axaml"));
     }
 
+    /// <summary>規則依型別分桶之後，訊息還是要講文件裡最前面的那一條（跟逐條比的時候一樣）。</summary>
+    [Fact]
+    public void The_earliest_matching_style_names_the_reason_whatever_its_bucket()
+    {
+        var p = WithApp("<Window.Styles><Style Selector=\".big\"><Setter Property=\"FontSize\" Value=\"30\"/></Style><Style Selector=\"Button\"><Setter Property=\"Padding\" Value=\"9\"/></Style></Window.Styles>");
+        var doc = Rewritten("<StackPanel><Button Classes=\"big\"/><Button/></StackPanel>", p);
+        var buttons = doc.Descendants().Where(e => e.Name.LocalName == "Button").Select(ReasonOf).ToList();
+        Assert.Contains("FontSize", buttons[0]);
+        Assert.Contains("Padding", buttons[1]);
+    }
+
     [Fact]
     public void A_selector_just_under_the_limits_is_read_as_usual()
     {

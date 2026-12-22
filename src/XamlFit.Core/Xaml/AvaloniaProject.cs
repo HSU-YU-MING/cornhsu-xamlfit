@@ -39,6 +39,9 @@ public sealed partial class AvaloniaProject
 
     private readonly List<Rule> _rules = [];
 
+    /// <summary>依型別分桶（沒有型別的在 "*"），值是規則在 <see cref="_rules"/> 的位置 —— 比對時取最前面的那條，訊息跟逐條比的時候一樣。</summary>
+    private readonly Dictionary<string, List<int>> _byType = new(StringComparer.Ordinal);
+
     /// <summary>
     /// 一個選擇器最長幾個字、整個專案最多幾條樣式規則。⚠ 這兩個上限擋的是**別人的 repo 放大成我們的工作量**：
     /// 每一個元素都要跟每一條規則比一次，而一個逗號就是一條規則，所以一份 1 MB 的檔可以塞出幾十萬條，
@@ -46,7 +49,7 @@ public sealed partial class AvaloniaProject
     /// 語料實查（2026-12-22，`~/.xamla11y-corpus` 的 .axaml）：最長的選擇器 510 字（sukiui 的 ScrollBarBehaviorStyles），一個專案所有選擇器的選項合計最多 2,201 個（fluentavalonia）。
     /// </summary>
     internal const int MaxSelectorLength = 2000;
-    internal const int MaxRules = 20000;
+    internal const int MaxRules = 5000;
 
     /// <param name="Scope">定義它的檔案屬於哪個 App（資料夾）；null = 不在任何 App 底下，每個 App 都算。</param>
     private sealed record Rule(string? Type, string[] Classes, string? Name, bool Inherits, string Reason, string? Scope);
@@ -251,6 +254,9 @@ public sealed partial class AvaloniaProject
             Global(rel, $"the project has more than {MaxRules} Avalonia style rules");
             return false;
         }
+        var key = rule.Type ?? "*";
+        if (!_byType.TryGetValue(key, out var bucket)) _byType[key] = bucket = [];
+        bucket.Add(_rules.Count);
         _rules.Add(rule);
         return true;
     }
@@ -307,16 +313,26 @@ public sealed partial class AvaloniaProject
         var app = AppOf(rel);
         var classes = ClassesOf(el, out var boundClasses);
         var elName = (string?)el.Attribute("Name") ?? (string?)el.Attribute(XName.Get("Name", XamlNs));
-        foreach (var r in _rules)
+        var best = int.MaxValue;
+        foreach (var key in new[] { local, "*" })
         {
-            if (inheritedOnly && !r.Inherits) continue;
-            if (r.Scope is not null && !string.Equals(r.Scope, app, StringComparison.OrdinalIgnoreCase)) continue;
-            if (r.Type is not null && !string.Equals(r.Type, local, StringComparison.Ordinal)) continue;
-            if (r.Name is not null && !string.Equals(r.Name, elName, StringComparison.Ordinal)) continue;
-            if (!boundClasses && r.Classes.Any(c => !classes.Contains(c))) continue;
-            return r.Reason;
+            if (!_byType.TryGetValue(key, out var bucket)) continue;
+            foreach (var i in bucket)
+            {
+                if (i >= best) break;   // 桶內照位置排好的，後面不會更前面
+                if (Matches(_rules[i], local, app, classes, boundClasses, elName, inheritedOnly)) { best = i; break; }
+            }
         }
-        return null;
+        return best == int.MaxValue ? null : _rules[best].Reason;
+    }
+
+    private static bool Matches(Rule r, string local, string? app, HashSet<string> classes, bool boundClasses, string? elName, bool inheritedOnly)
+    {
+        if (inheritedOnly && !r.Inherits) return false;
+        if (r.Scope is not null && !string.Equals(r.Scope, app, StringComparison.OrdinalIgnoreCase)) return false;
+        if (r.Type is not null && !string.Equals(r.Type, local, StringComparison.Ordinal)) return false;
+        if (r.Name is not null && !string.Equals(r.Name, elName, StringComparison.Ordinal)) return false;
+        return boundClasses || r.Classes.All(classes.Contains);
     }
 
     /// <summary>元素的 Classes。有綁定或用 Classes.xxx 條件式寫法時，回傳 bound = true（可能有任何一個）。</summary>
