@@ -60,6 +60,22 @@
    NoResize 與 ToolWindow 49.6；刪節號後的字停在按鈕前 1.6～4 DIP；系統標題字型這台是 Microsoft JhengHei UI 12。
    按鈕一顆 49.3 DIP、不是名義上的 46：DIP 值跟著縮放變，只量一種縮放的模型可能在別的縮放高估 —— 所以還沒開。
 
+6. **Avalonia（`.axaml`）。** 原本列在「明確不做」，2026-12-22 改排進來：四件套的規矩是**四支支援的框架站在同一個位子**，
+   XamlContrast（1.x，PR #82）與 XamlKeys 已經讀 Avalonia，這一支不能是那個例外。WinUI 與 MAUI 照舊不做（理由見下）。
+   真值的量尺在 `prototype/AvaloniaOracle`（Avalonia 12.2.2 的 headless 平台＋Skia，**不用螢幕、三個平台都跑得起來**）。
+   第一次量的結果（Windows 11）：
+   - **字寬可以移植**：沒寫字型的字在 Fluent 主題下是 `fonts:Inter#Inter, $Default`、14 號。有內嵌 Inter 時，
+     XamlFit 用 Inter 的度量算出來的寬，**無條件進位到整數**之後跟 Avalonia 排出來的 28 組（4 種字級 × 7 段字）全部一樣 ——
+     Avalonia 的版面預設 `UseLayoutRounding`，字寬往上取整數像素（WPF 沒有這一步）。Inter 是 OFL，度量可以進 repo。
+   - **沒內嵌 Inter 就落到平台的字型**：這台是 Segoe UI（`FontManager.DefaultFontFamily`），字窄 1 px、行高差 1～2 px。
+     Linux 與 macOS 各是另一支，要在那兩個平台各跑一次才知道 —— 這一半跟 MAUI 是同一個問題，**宣告了平台才量**，沒宣告就是量不到。
+   - **控制項的預設內距跟 WPF 不同**，例如 Button `8,5,8,6`＋邊框 1（WPF 是 `1`＋`1`）、TabItem 的字是 **24 號**、
+     CheckBox 前面 20 px 的方框加 8 px 間距。整張表是對照程式的第 2 段，要寫進一份 Avalonia 的 chrome 表（跟 WPF 那份分開）。
+   還沒解的兩件，**依危險程度排**：
+   1. **選擇器樣式（`<Style Selector=…>`）與 `ControlTheme`。** 語料 2,222 個 Avalonia 檔裡各約三分之一在用。
+      讀不懂它們時**一定要說量不到**，不能照預設值算 —— 那會把「被樣式改小的字級／加大的內距」算成沒改，是偏綠的那一邊。
+   2. **第三方主題**（Semi、SukiUI、Ursa…）的控制項外框，跟 WPF 那邊的外部佈景同一套處理：宣告了、量過了才算。
+
 **不打算做的**：`SharedSizeGroup`（欄寬由整個 scope 的其他 Grid 共同決定）、
 Auto 欄裡的跨欄子元素（WPF 的分攤規則複雜，算錯會連帶弄錯星號分配）、
 `DataGrid` 的儲存格（寬度來自 DataGridColumn 自己的尺寸系統）。
@@ -88,11 +104,12 @@ Auto 欄裡的跨欄子元素（WPF 的分攤規則複雜，算錯會連帶弄�
   ⚠ `xamlfit screen` 讀的是**別人**跑出來的量測。界線在誰去跑，不在資料從哪來：
   這支工具自己不啟動、不驅動、不注入任何 App，加了那個入口也一樣。
 - **自動修版面。** 寬度要放到哪裡是設計決定，工具只報不改。
-- **WinUI／Avalonia／MAUI。** 內距、預設字型、版面語意都不一樣；那是另一支工具。
+- **WinUI／MAUI。** 內距、預設字型、版面語意都不一樣。WinUI 要一支 WinUI 的對照程式、預設值整套不同；
+  MAUI 同一份 XAML 在各平台量出來不一樣，「放得下嗎」沒有單一答案。（Avalonia 原本也在這一條，2026-12-22 移到上面 0.x 第 6 項。）
   ⚠ **`xamlfit screen` 不是 Avalonia 支援，即使那份畫面資料是一個 Avalonia App 匯出的。**
   它判的是「這段字需要多寬、它的框多寬」，而那兩個數字是匯出端在它自己的平台上量的；
   這支工具重算寬度用的是 WPF 的字型後備與 Display 模式規則（坑 49、93、119）。
-  所以 Avalonia 的 `.axaml` 掃出來照舊是「沒有檢查」，`check` 與 `budget` 也照舊只認 WPF。
+  所以在 0.x 第 6 項做完之前，Avalonia 的 `.axaml` 掃出來照舊是「沒有檢查」，`check` 與 `budget` 也照舊只認 WPF。
   有人拿它判 Avalonia 匯出的資料時，對帳那一關會替我們說話：重算不出來就是 `unverified-fit`，
   不會變成一句「掃過了，沒問題」。
 - **npm 包裝。** 使用者是 .NET 開發者，人人都有 dotnet。

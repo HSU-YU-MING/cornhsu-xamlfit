@@ -1,0 +1,176 @@
+// AvaloniaOracle —— 拿 Avalonia 自己（headless 平台＋Skia，真的排字）當真值，量 XamlFit 要支援 Avalonia 之前得先知道的事。
+//
+// 跟 LayoutOracle（WPF）不一樣的地方：這裡不開真的視窗，Avalonia 的 headless 平台照樣跑完整的版面與排字
+// （UseHeadlessDrawing = false 才是 Skia＋HarfBuzz；true 的話字寬是假的）。所以 Linux／macOS 也跑得起來 ——
+// 預設字型跟著平台走（Skia 的 SKTypeface.Default），那一格的答案要在每個平台各跑一次。
+//
+// 拋棄式工具。用法（build 前先設 AVALONIA_TELEMETRY_OPTOUT=1，Avalonia.BuildServices 會在建置時送統計）：
+//   dotnet run -c Release                 Fluent 主題＋內嵌 Inter（WithInterFont）
+//   dotnet run -c Release -- --no-inter   Fluent 主題、沒有內嵌 Inter：預設字型落到平台那一支
+//
+// 印三段：
+//   1. 預設字型與字級：沒寫 FontFamily／FontSize 的 TextBlock、Button 裡的字，實際用哪支字型、幾號字
+//   2. 控制項預設值：Fluent 主題下的 Padding／BorderThickness／MinHeight，以及「放一段字之後比字寬多出幾 px」
+//   3. 字寬：同一段字，Avalonia 排出來多寬 vs XamlFit 拿 Inter 的度量算出來多寬（只在有 Inter 時）
+
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Themes.Fluent;
+using Avalonia.VisualTree;
+using XamlFit.Core.Fonts;
+using XamlFit.Core.OpenType;
+using FontMetrics = XamlFit.Core.Fonts.FontMetrics;
+
+internal sealed class OracleApp : Application
+{
+    public override void Initialize() => Styles.Add(new FluentTheme());
+}
+
+internal static class WithInter
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<OracleApp>()
+        .UseSkia().WithInterFont()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+internal static class WithoutInter
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<OracleApp>()
+        .UseSkia()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+internal static class Program
+{
+    private static readonly string[] Samples =
+    [
+        "OK", "Cancel", "Save changes", "Hello, World!",
+        "The quick brown fox jumps over the lazy dog",
+        "AVAWAY Tolerance 1234567890", "Ünïcödé façade — naïve",
+    ];
+
+    private static int Main(string[] args)
+    {
+        var inter = !args.Contains("--no-inter");
+        using var session = HeadlessUnitTestSession.StartNew(inter ? typeof(WithInter) : typeof(WithoutInter));
+        return session.Dispatch(() => Run(inter), CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    private static int Run(bool inter)
+    {
+        Console.WriteLine($"Avalonia {typeof(Application).Assembly.GetName().Version}  OS {System.Runtime.InteropServices.RuntimeInformation.OSDescription}  inter={inter}");
+        Console.WriteLine($"FontManager.DefaultFontFamily = {FontManager.Current.DefaultFontFamily.Name}");
+
+        // ---- 1. 預設字型與字級 ----
+        var tb = new TextBlock { Text = "Hello" };
+        var btn = new Button { Content = "Hello" };
+        var box = new TextBox { Text = "Hello" };
+        var win = Host(new StackPanel { Children = { tb, btn, box } });
+        Console.WriteLine();
+        Console.WriteLine("== 1. defaults (nothing set in XAML)");
+        Describe("TextBlock", tb);
+        Describe("Button > TextBlock", Inner<TextBlock>(btn) ?? (Control?)Inner<ContentPresenter>(btn));
+        Describe("TextBox > TextPresenter", Inner<TextPresenter>(box));
+        win.Close();
+
+        // ---- 2. 控制項預設值 ----
+        Console.WriteLine();
+        Console.WriteLine("== 2. Fluent control chrome (content \"Hello\")");
+        Console.WriteLine($"{"control",-14} {"padding",-16} {"border",-10} {"minH",5} {"minW",5} {"size",5} {"width",7} {"text",7} {"extra",6} {"height",6}");
+        var text = Measure("Hello", null, null);
+        foreach (var c in new Control[]
+                 {
+                     new Button { Content = "Hello" }, new ToggleButton { Content = "Hello" }, new RepeatButton { Content = "Hello" },
+                     new CheckBox { Content = "Hello" }, new RadioButton { Content = "Hello" }, new Label { Content = "Hello" },
+                     new TextBox { Text = "Hello" }, new ComboBox { ItemsSource = new[] { "Hello" }, SelectedIndex = 0 },
+                     new ListBoxItem { Content = "Hello" }, new ComboBoxItem { Content = "Hello" }, new TabItem { Header = "Hello" },
+                     new MenuItem { Header = "Hello" }, new Expander { Header = "Hello" }, new ToggleSwitch { Content = "Hello" },
+                     new HyperlinkButton { Content = "Hello" }, new SplitButton { Content = "Hello" }, new DropDownButton { Content = "Hello" },
+                 })
+        {
+            var host = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
+            c.HorizontalAlignment = HorizontalAlignment.Left;
+            host.Children.Add(c);
+            var w = Host(host);
+            var pad = c is TemplatedControl tc ? Fmt(tc.Padding) : "-";
+            var bt = c is TemplatedControl tc2 ? Fmt(tc2.BorderThickness) : "-";
+            var size = c is TemplatedControl tc3 ? tc3.FontSize : double.NaN;
+            Console.WriteLine($"{c.GetType().Name,-14} {pad,-16} {bt,-10} {c.MinHeight,5:0.##} {c.MinWidth,5:0.##} {size,5:0.##} {c.Bounds.Width,7:F2} {text,7:F2} {c.Bounds.Width - text,6:F2} {c.Bounds.Height,6:F2}");
+            w.Close();
+        }
+
+        // ---- 3. 字寬：Avalonia vs XamlFit（Inter 的度量） ----
+        if (!inter) return 0;
+        Console.WriteLine();
+        Console.WriteLine("== 3. text width: Avalonia (Skia+HarfBuzz) vs XamlFit TextMeasure on the embedded Inter");
+        var metrics = LoadInter();
+        if (metrics is null) { Console.WriteLine("Inter not found in Avalonia.Fonts.Inter assets"); return 2; }
+        var worst = 0.0;
+        foreach (var size in new[] { 12.0, 14.0, 16.0, 20.0 })
+        foreach (var s in Samples)
+        {
+            var ava = Measure(s, null, size);
+            var xf = TextMeasure.Measure(s, [metrics], size);
+            var d = xf.WidthPx - ava;
+            worst = Math.Max(worst, Math.Abs(d));
+            Console.WriteLine($"{size,4} {ava,9:F3} {xf.WidthPx,9:F3} {d,8:F3}{(xf.IsReliable ? "" : "  (unreliable: " + xf.UnreliableReason + ")")}  {s}");
+        }
+        Console.WriteLine($"worst |XamlFit - Avalonia| = {worst:F3} px");
+        return 0;
+    }
+
+    private static FontMetrics? LoadInter()
+    {
+        foreach (var uri in AssetLoader.GetAssets(new Uri("avares://Avalonia.Fonts.Inter/Assets"), null))
+        {
+            using var st = AssetLoader.Open(uri);
+            using var ms = new MemoryStream();
+            st.CopyTo(ms);
+            var all = FontMetricsExtractor.FromBytes(ms.ToArray());
+            Console.WriteLine($"asset {uri.AbsolutePath}: {string.Join(", ", all.Select(m => $"{m.Family} {m.Weight}{(m.Style == FontStyleKind.Normal ? "" : " " + m.Style)}{(m.Variable ? " var" : "")}"))}");
+            var hit = all.FirstOrDefault(m => m.Family == "Inter" && m.Weight == 400 && m.Style == FontStyleKind.Normal);
+            if (hit is not null) return hit;
+        }
+        return null;
+    }
+
+    private static double Measure(string s, FontFamily? family, double? size)
+    {
+        var t = new TextBlock { Text = s };
+        if (family is not null) t.FontFamily = family;
+        if (size is { } z) t.FontSize = z;
+        var w = Host(new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, Children = { t } });
+        var width = t.DesiredSize.Width;
+        w.Close();
+        return width;
+    }
+
+    private static Window Host(Control content)
+    {
+        var w = new Window { Width = 2000, Height = 1000, Content = content, SizeToContent = SizeToContent.Manual };
+        w.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        return w;
+    }
+
+    private static T? Inner<T>(Control c) where T : Control => c.GetVisualDescendants().OfType<T>().FirstOrDefault();
+
+    private static void Describe(string label, Control? c)
+    {
+        if (c is null) { Console.WriteLine($"{label,-24} (not found)"); return; }
+        var fam = c.GetValue(TextElement.FontFamilyProperty);
+        var size = c.GetValue(TextElement.FontSizeProperty);
+        var typeface = new Typeface(fam);
+        var resolved = FontManager.Current.TryGetGlyphTypeface(typeface, out var g) ? g.FamilyName : "(none)";
+        Console.WriteLine($"{label,-24} FontFamily=\"{fam}\"  FontSize={size}  resolves to \"{resolved}\"");
+    }
+
+    private static string Fmt(Thickness t) => t.Left == t.Right && t.Top == t.Bottom && t.Left == t.Top ? $"{t.Left:0.##}" : $"{t.Left:0.##},{t.Top:0.##},{t.Right:0.##},{t.Bottom:0.##}";
+}
