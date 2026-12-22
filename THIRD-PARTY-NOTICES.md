@@ -53,6 +53,30 @@ licence:
 Only the Unicode ranges, language tags, scale factors and font family names are kept; no font
 data is included.
 
+### `data/avalonia-fluent-chrome.json`
+
+How much horizontal space each built-in Avalonia control consumes around its content under
+Avalonia 12.2.2's `FluentTheme`, **measured** by placing a `Border` of known width inside each
+control on Avalonia's headless platform with the Skia renderer (see `prototype/AvaloniaOracle`,
+`--chrome-json`). The list of elements without a control template is read from Avalonia's own
+types by reflection. It holds numbers and type names, not the theme's XAML. Avalonia is MIT
+licensed (Copyright 2013-2026 © The AvaloniaUI Project, as stated in its NuGet packages); no part of it is
+redistributed.
+
+### `avalonia-inter.fonts.json.gz` (embedded in XamlFit.Core)
+
+Advance widths, kerning adjustments and the widths of shaped letters for **Inter 3.019**, the six
+weights that the `Avalonia.Fonts.Inter` 12.2.2 package embeds and `WithInterFont()` installs.
+Produced with this tool's own `xamlfit fonts export` from those font files (written out by
+`prototype/AvaloniaOracle --dump-inter`); it holds numbers only — no glyph outlines and no font
+software.
+
+Inter is Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter) and is licensed
+under the **SIL Open Font License, Version 1.1** (https://openfontlicense.org), as stated in the
+font's own name table. This is the one metrics file the package ships: unlike the fonts on a
+user's machine (see "Font metrics" below), Inter's licence allows it, and Avalonia applications
+that call `WithInterFont()` draw text with exactly these files.
+
 ## Not bundled
 
 ### Font metrics

@@ -76,6 +76,11 @@ public sealed class ChromeTable
     private readonly Dictionary<string, Entry> _controls;
     private readonly Dictionary<string, double> _headers;
     private readonly Dictionary<string, double> _overrides;
+    private readonly HashSet<string> _namespaces;
+    private readonly HashSet<string> _noTemplate;
+
+    /// <summary>這份表描述哪個框架的內建控制項（"WPF"、"Avalonia"）。表裡沒寫就是 WPF。</summary>
+    public string Platform { get; }
 
     public string Theme { get; }
     public string GeneratedOn { get; }
@@ -110,8 +115,12 @@ public sealed class ChromeTable
 
     private ChromeTable(
         Dictionary<string, Entry> controls, Dictionary<string, double> headers, Dictionary<string, double> overrides,
-        string theme, string on, double scrollBarWidth, double windowFrame, double windowFrameThreeD)
+        string theme, string on, double scrollBarWidth, double windowFrame, double windowFrameThreeD,
+        string platform, HashSet<string> namespaces, HashSet<string> noTemplate)
     {
+        Platform = platform;
+        _namespaces = namespaces;
+        _noTemplate = noTemplate;
         _controls = controls;
         _headers = headers;
         _overrides = overrides;
@@ -152,6 +161,13 @@ public sealed class ChromeTable
             foreach (var p in hs.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.Number) headers[p.Name] = p.Value.GetDouble();
 
+        // 表自己可以說它描述哪個框架：namespaces 與 noTemplate 都沒寫時照舊是 WPF（control-chrome.json、外部佈景的表）。
+        //   Avalonia 的表（avalonia-fluent-chrome.json）兩個都寫：命名空間不同，沒有範本的元素清單是 AvaloniaOracle 用反射問出來的。
+        HashSet<string>? Names(string name) =>
+            root.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array
+                ? new HashSet<string>(a.EnumerateArray().Select(x => x.GetString() ?? ""), StringComparer.Ordinal)
+                : null;
+
         double Number(string name, double fallback) =>
             root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : fallback;
 
@@ -159,7 +175,9 @@ public sealed class ChromeTable
             controls, headers, new Dictionary<string, double>(StringComparer.Ordinal),
             root.TryGetProperty("theme", out var t) ? t.GetString() ?? "" : "",
             root.TryGetProperty("generatedOn", out var g) ? g.GetString() ?? "" : "",
-            Number("scrollBarWidth", 0), Number("windowFrame", 16), Number("windowFrameThreeD", 20));
+            Number("scrollBarWidth", 0), Number("windowFrame", 16), Number("windowFrameThreeD", 20),
+            root.TryGetProperty("platform", out var pl) ? pl.GetString() ?? "WPF" : "WPF",
+            Names("namespaces") ?? WpfNamespaces, Names("noTemplate") ?? NoTemplate);
     }
 
     /// <summary>內建的表（隨套件走）。</summary>
@@ -183,7 +201,7 @@ public sealed class ChromeTable
         var merged = new Dictionary<string, double>(_overrides, StringComparer.Ordinal);
         foreach (var (k, v) in overrides) merged[k] = v;
         return new ChromeTable(_controls, _headers, merged, Theme, GeneratedOn,
-            ScrollBarWidth, WindowFrame, WindowFrameThreeD);
+            ScrollBarWidth, WindowFrame, WindowFrameThreeD, Platform, _namespaces, _noTemplate);
     }
 
     public static bool IsWpfNamespace(string ns) => WpfNamespaces.Contains(ns);
@@ -203,10 +221,10 @@ public sealed class ChromeTable
         if (_overrides.TryGetValue(local, out var declared))
             return new ChromeInfo(ChromeKind.Control, declared, "");
 
-        if (!IsWpfNamespace(name.NamespaceName))
-            return ChromeInfo.NotKnown("it is not a built-in WPF element");
+        if (!_namespaces.Contains(name.NamespaceName))
+            return ChromeInfo.NotKnown($"it is not a built-in {Platform} element");
 
-        if (NoTemplate.Contains(local)) return ChromeInfo.None;
+        if (_noTemplate.Contains(local)) return ChromeInfo.None;
 
         if (!_controls.TryGetValue(local, out var entry))
             return ChromeInfo.NotKnown("there is no chrome data for it");
@@ -225,11 +243,24 @@ public sealed class ChromeTable
     }
 
     /// <summary>
+    /// Avalonia 12 的 Fluent 主題（隨套件走）。由 <c>prototype/AvaloniaOracle --chrome-json</c> 在 headless 平台上量出來，不是抄主題 XAML。
+    /// ⚠ 還沒有任何分析路徑用到它：Avalonia 的檔案照舊是「找到、點名、不分析」（ROADMAP 0.x 第 6 項）。
+    /// </summary>
+    public static ChromeTable AvaloniaFluent()
+    {
+        var asm = typeof(ChromeTable).Assembly;
+        using var s = asm.GetManifestResourceStream("XamlFit.Core.avalonia-fluent-chrome.json")
+                      ?? throw new InvalidOperationException("embedded avalonia-fluent-chrome.json is missing");
+        using var r = new StreamReader(s);
+        return Parse(r.ReadToEnd());
+    }
+
+    /// <summary>
     /// 佈景預設樣式給這個控制項的 Padding 與 BorderThickness（左右合計）。
     /// 自訂範本裡的 <c>{TemplateBinding Padding}</c> 在專案沒設定時拿到的就是這個。不知道回 null。
     /// </summary>
     public (double Padding, double Border)? DefaultsOf(XName name) =>
-        IsWpfNamespace(name.NamespaceName)
+        _namespaces.Contains(name.NamespaceName)
         && _controls.TryGetValue(name.LocalName, out var e) && (e.StylePadding ?? e.Padding) is { } p && e.Border is { } b
             ? (p, b)
             : null;

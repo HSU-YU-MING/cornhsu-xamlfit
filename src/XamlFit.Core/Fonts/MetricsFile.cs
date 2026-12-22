@@ -409,6 +409,21 @@ public sealed class MetricsFile
         gz.Write(bytes);
     }
 
+    /// <summary>
+    /// Avalonia 內嵌的 Inter（<c>Avalonia.Fonts.Inter</c> 12.2.2 帶的 Inter 3.019，<c>WithInterFont()</c> 實際用的那幾支），隨套件走。
+    /// 由 <c>prototype/AvaloniaOracle --dump-inter</c> 倒出字型檔、再用 <c>xamlfit fonts export</c> 產生 —— 跟使用者自己匯出的檔是同一個格式。
+    /// Inter 是 SIL Open Font License 1.1，見 THIRD-PARTY-NOTICES。
+    /// ⚠ 還沒有任何分析路徑用到它（ROADMAP 0.x 第 6 項）。
+    /// </summary>
+    public static MetricsFile AvaloniaInter()
+    {
+        using var s = typeof(MetricsFile).Assembly.GetManifestResourceStream("XamlFit.Core.avalonia-inter.fonts.json.gz")
+                      ?? throw new InvalidOperationException("embedded avalonia-inter.fonts.json.gz is missing");
+        using var gz = new System.IO.Compression.GZipStream(s, System.IO.Compression.CompressionMode.Decompress);
+        using var r = new StreamReader(gz);
+        return Parse(r.ReadToEnd());
+    }
+
     public static MetricsFile Parse(string json)
     {
         var f = JsonSerializer.Deserialize<MetricsFile>(json)

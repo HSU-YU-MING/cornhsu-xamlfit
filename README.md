@@ -478,7 +478,9 @@ Invisible characters (variation selectors, zero-width space and joiner, BOM) hav
 Nobody has said whether extracting these numbers from a commercial font is allowed. Microsoft's
 font redistribution FAQ forbids redistributing, modifying or converting the fonts and says nothing
 about metrics, and no court has ruled on font metrics either way. XamlFit itself ships metrics for
-no proprietary font: you generate the file from fonts licensed to your machine. Everything the file
+no proprietary font: you generate the file from fonts licensed to your machine. (The one font it does carry
+metrics for is Inter, which Avalonia embeds and which is under the SIL Open Font License; it is
+not used by any check yet.) Everything the file
 holds is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#font-metrics). This is not
 legal advice.
 

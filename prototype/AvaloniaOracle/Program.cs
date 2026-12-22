@@ -7,6 +7,8 @@
 // 拋棄式工具。用法（build 前先設 AVALONIA_TELEMETRY_OPTOUT=1，Avalonia.BuildServices 會在建置時送統計）：
 //   dotnet run -c Release                 Fluent 主題＋內嵌 Inter（WithInterFont）
 //   dotnet run -c Release -- --no-inter   Fluent 主題、沒有內嵌 Inter：預設字型落到平台那一支
+//   dotnet run -c Release -- --chrome-json <out>   產生 avalonia-fluent-chrome.json（見 Generate.cs）
+//   dotnet run -c Release -- --dump-inter <dir>    倒出 Avalonia 內嵌的 Inter 字型檔（給 xamlfit fonts export）
 //
 // 印三段：
 //   1. 預設字型與字級：沒寫 FontFamily／FontSize 的 TextBlock、Button 裡的字，實際用哪支字型、幾號字
@@ -58,6 +60,13 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        var gen = Array.IndexOf(args, "--chrome-json") is var ci and >= 0 ? ("chrome", args[ci + 1])
+            : Array.IndexOf(args, "--dump-inter") is var di and >= 0 ? ("inter", args[di + 1]) : (null, null);
+        if (gen.Item1 is not null)
+        {
+            using var g = HeadlessUnitTestSession.StartNew(typeof(WithInter));
+            return g.Dispatch(() => gen.Item1 == "chrome" ? Generate.ChromeJson(gen.Item2!) : Generate.DumpInter(gen.Item2!), CancellationToken.None).GetAwaiter().GetResult();
+        }
         var inter = !args.Contains("--no-inter");
         using var session = HeadlessUnitTestSession.StartNew(inter ? typeof(WithInter) : typeof(WithoutInter));
         return session.Dispatch(() => Run(inter), CancellationToken.None).GetAwaiter().GetResult();
