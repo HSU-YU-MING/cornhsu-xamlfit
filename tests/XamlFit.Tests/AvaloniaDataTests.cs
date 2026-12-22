@@ -6,7 +6,7 @@ namespace XamlFit.Tests;
 
 /// <summary>
 /// 隨套件走的兩份 Avalonia 資料（ROADMAP 0.x 第 6 項的第一步）。都由 prototype/AvaloniaOracle 量出來；
-/// 這裡守的是「讀得進來、而且讀進來的數字就是量到的那些」。還沒有任何分析路徑用到它們。
+/// 這裡守的是「讀得進來、而且讀進來的數字就是量到的那些」。分析怎麼用它們由 `AvaloniaMeasureTests` 守。
 /// </summary>
 public class AvaloniaDataTests
 {

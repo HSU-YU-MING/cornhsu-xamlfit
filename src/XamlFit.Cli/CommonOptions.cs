@@ -94,6 +94,9 @@ internal sealed class CommonOptions
     /// <summary>Visibility 轉換器的意思（設定檔 visibilityConverters）。</summary>
     public IReadOnlyDictionary<string, bool> VisibilityConverters { get; set; } = new Dictionary<string, bool>();
 
+    /// <summary>Avalonia 的檔用哪支字型量（設定檔 avalonia.defaultFontFamily）。null = Avalonia 的檔不分析。</summary>
+    public string? AvaloniaFont { get; set; }
+
     /// <summary>CSV 不做公式中和。餵進翻譯平台 API、需要逐位元組相同的原文時用。</summary>
     public bool CsvRaw { get; set; }
     public bool Pseudo { get; set; }
@@ -299,6 +302,7 @@ internal sealed class CommonOptions
         if (!o.WasGiven("--popup-max-width") && config.PopupMaxWidth is { } popupMaxWidth) o.PopupMaxWidth = popupMaxWidth;
         if (config.WindowTitleBar == "windows11") o.WindowTitleBarWindows11 = true;
         if (config.VisibilityConverters is { } converters) o.VisibilityConverters = converters;
+        if (config.Avalonia?.DefaultFontFamily is { } avaloniaFont) o.AvaloniaFont = avaloniaFont.Trim();
 
         if (!o.WasGiven("--source-culture") && config.SourceCulture is { } sourceCulture) o.SourceCulture = sourceCulture;
         if (config.ElementLanguage is { } elementLanguage) o.ElementLanguage = elementLanguage;

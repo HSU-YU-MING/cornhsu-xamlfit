@@ -134,6 +134,9 @@ public class RulesTests
         var text = Catalogue();
         Assert.Contains("reads", text, StringComparison.Ordinal);
         Assert.Contains("found, named, not analysed", text, StringComparison.Ordinal);
+        // Avalonia 要宣告字型才分析：目錄要說出要寫哪一格，不然使用者只看得到「不分析」
+        Assert.Contains("reads when declared", text, StringComparison.Ordinal);
+        Assert.Contains("avalonia.defaultFontFamily", text, StringComparison.Ordinal);
         // 宣稱支援而沒實查過比不支援糟（憲法第 3 條）—— 目錄要寫出理由，不是只寫結論
         Assert.Contains("worse", text, StringComparison.Ordinal);
     }

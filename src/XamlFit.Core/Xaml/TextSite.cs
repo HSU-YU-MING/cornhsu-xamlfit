@@ -88,6 +88,20 @@ public sealed class TextSite
     /// Segoe UI 沒有的字，Windows 用它自己的字型連結補 —— 那種字量不到。</summary>
     public bool DrawnBySystem { get; init; }
 
+    /// <summary>哪一個框架的文字："WPF" 或 "Avalonia"（<see cref="ScanOptions.NativeDialect"/>）。</summary>
+    public string Platform { get; set; } = "WPF";
+
+    /// <summary>
+    /// 量這段字要用的字型解析器與預設字型；null = 分析器自己的（WPF）。Avalonia 的文字有自己的
+    /// （內嵌 Inter、不做 WPF 的複合字型後備、寬度進位到像素：<see cref="FontResolver.ForAvalonia"/>），
+    /// 預設字型也不跟著 Windows 的語言走。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FontResolver? Fonts { get; set; }
+
+    /// <inheritdoc cref="Fonts"/>
+    public string? DefaultFontFamily { get; set; }
+
     public string Location => $"{File}:{Line}";
 
     public override string ToString() => $"<{Element}> \"{Text}\" @ {Location}";

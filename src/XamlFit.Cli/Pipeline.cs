@@ -11,6 +11,16 @@ internal sealed record Prepared(ChromeTable Chrome, FontResolver Fonts, XamlScan
 
 internal static class Pipeline
 {
+    /// <summary>
+    /// Avalonia 的文字寬度進位到哪些縮放比例的裝置像素（取最寬的）。只放 100%：AvaloniaOracle 只在那裡比對過。
+    /// ⚠ 不要把 125%～200% 加回來「保守一點」：Avalonia 在那些比例下連上界（Width、欄寬）也一起捨入到裝置像素，
+    ///   只進位文字、不捨入上界，就會在原文剛好放得下的地方報溢出 —— 語料實跑：avsamples 的
+    ///   <c>TextBlock Width="70" Text="Rectangle:"</c> 在 100% 是 70 對 70，125% 是 88 對 88 裝置像素，
+    ///   都放得下，進位到 125% 卻報需要 70.4。兩邊都捨入之後只剩不到一個裝置像素的差，
+    ///   跟 WPF 那邊的 UseLayoutRounding 差距同一類（坑 77），工具不報。
+    /// </summary>
+    private static readonly IReadOnlyList<double> AvaloniaRoundingScales = [1.0];
+
     /// <param name="sharing">budget：整排（給譯者的預算要讓後面的按鈕也留在畫面裡）；
     /// check：WPF 實際的順序（要報的是哪一個真的被裁）。</param>
     public static Prepared? Prepare(CommonOptions opts, out int exitCode, RowSharing sharing = RowSharing.WholeRow)
@@ -30,6 +40,21 @@ internal static class Pipeline
 
         opts.ResolveSourceFont();
 
+        // Avalonia：宣告了字型才分析。自己的內距表、字型解析器（內嵌 Inter、進位到像素）、FluentTheme 的預設字級 14
+        XamlScanner? avalonia = null;
+        if (opts.AvaloniaFont is { } avaloniaFont)
+            avalonia = new XamlScanner(ChromeTable.AvaloniaFluent().ForRewrittenAvalonia(), new ScanOptions
+            {
+                NativeDialect = "Avalonia",
+                DefaultFontFamily = avaloniaFont,
+                DefaultFontSize = 14,
+                ExcludeGlobs = opts.Exclude,
+                DefaultFontPinned = true,
+                ElementLanguage = opts.SourceElementLanguage,
+                Sharing = sharing,
+                AssumeWindowMinWidth = opts.AssumeWindowMinWidth,
+            }, fonts.ForAvalonia(MetricsFile.AvaloniaInter().ToMetrics(), AvaloniaRoundingScales));
+
         var scanner = new XamlScanner(chrome, new ScanOptions
         {
             DefaultFontFamily = opts.DefaultFont,
@@ -48,7 +73,10 @@ internal static class Pipeline
             PopupMaxWidth = opts.PopupMaxWidth,
             WindowTitleBarWindows11 = opts.WindowTitleBarWindows11,
             VisibilityConverters = opts.VisibilityConverters,
-        }, fonts);
+        }, fonts)
+        {
+            Avalonia = avalonia,
+        };
 
         var scan = scanner.Scan(opts.Root!);
 
@@ -120,6 +148,10 @@ internal static class Pipeline
             Console.Error.WriteLine(
                 L.Note($"  !! {scan.ForeignFiles.Count} file(s) are not WPF XAML ({byDialect}) and were NOT analysed. " +
                 "XamlFit's chrome table, default font and layout rules are WPF's."));
+            if (scan.ForeignFiles.Any(f => f.Dialect == "Avalonia"))
+                Console.Error.WriteLine(
+                    L.Note("     Avalonia files are analysed once you name the font the App draws text with: " +
+                    "set avalonia.defaultFontFamily in xamlfit.config.json (for example Inter)."));
         }
 
         foreach (var theme in scan.ExternalThemes.Where(t => t.Profile is not null).DistinctBy(t => (t.Profile, t.Scope)))

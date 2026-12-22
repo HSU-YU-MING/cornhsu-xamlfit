@@ -360,7 +360,20 @@ public static class TextMeasure
     public static Measurement Measure(string text, FontLookup lookup, double fontSizePx)
     {
         if (string.IsNullOrEmpty(text) || lookup.Chain.Count == 0) return new Measurement(0, 0, false);
-        return WithComposed(text, x => WithDigits(x, t => Core(t, lookup.Chain, lookup.Fallback, fontSizePx, int.MaxValue, lookup.Language), lookup.Language));
+        var m = WithComposed(text, x => WithDigits(x, t => Core(t, lookup.Chain, lookup.Fallback, fontSizePx, int.MaxValue, lookup.Language), lookup.Language));
+        return lookup.RoundUpScales is { Count: > 0 } scales && m.IsReliable ? m with { WidthPx = RoundUp(m.WidthPx, scales) } : m;
+    }
+
+    /// <summary>
+    /// 版面捨入：Avalonia 把期望尺寸往上捨入到裝置像素（LayoutHelper.RoundLayoutSizeUp：ceil(寬 × 縮放) ÷ 縮放）。
+    /// AvaloniaOracle 實測：用 Inter 度量算的寬度進位之後，跟 Avalonia 排出來的 28/28 相同（縮放 1）。
+    /// 縮放比例不知道，所以每一個都算、取最大的；1e-6 的容差擋掉 33.000000001 這種浮點誤差變成 34。
+    /// </summary>
+    public static double RoundUp(double widthPx, IReadOnlyList<double> scales)
+    {
+        double widest = 0;
+        foreach (var s in scales) widest = Math.Max(widest, Math.Ceiling(widthPx * s - 1e-6) / s);
+        return widest;
     }
 
     public static Measurement Measure(

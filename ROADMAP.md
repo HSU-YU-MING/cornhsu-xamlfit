@@ -60,7 +60,9 @@
    NoResize 與 ToolWindow 49.6；刪節號後的字停在按鈕前 1.6～4 DIP；系統標題字型這台是 Microsoft JhengHei UI 12。
    按鈕一顆 49.3 DIP、不是名義上的 46：DIP 值跟著縮放變，只量一種縮放的模型可能在別的縮放高估 —— 所以還沒開。
 
-6. **Avalonia（`.axaml`）。** 原本列在「明確不做」，2026-12-22 改排進來：四件套的規矩是**四支支援的框架站在同一個位子**，
+6. ~~**Avalonia（`.axaml`）。**~~ ✅ 下一版（還沒發版）：宣告 `avalonia.defaultFontFamily` 才量，FluentTheme 以外的主題、
+   會改寬度的選擇器樣式與 ControlTheme 一律量不到（主題以 App.axaml 的資料夾為範圍）。還沒做的在下面「還沒解的」。
+   原本的筆記：原本列在「明確不做」，2026-12-22 改排進來：四件套的規矩是**四支支援的框架站在同一個位子**，
    XamlContrast（1.x，PR #82）與 XamlKeys 已經讀 Avalonia，這一支不能是那個例外。WinUI 與 MAUI 照舊不做（理由見下）。
    真值的量尺在 `prototype/AvaloniaOracle`（Avalonia 12.2.2 的 headless 平台＋Skia，**不用螢幕、三個平台都跑得起來**）。
    第一次量的結果（Windows 11）：
@@ -75,10 +77,12 @@
    - **控制項外框的寬度跟字型無關**：同一個控制項在三支字型下多出的寬度一樣（Button 都是 18），只有高度跟著字型變。
    - **控制項的預設內距跟 WPF 不同**，例如 Button `8,5,8,6`＋邊框 1（WPF 是 `1`＋`1`）、TabItem 的字是 **24 號**、
      CheckBox 前面 20 px 的方框加 8 px 間距。整張表是對照程式的第 2 段，要寫進一份 Avalonia 的 chrome 表（跟 WPF 那份分開）。
-   還沒解的兩件，**依危險程度排**：
-   1. **選擇器樣式（`<Style Selector=…>`）與 `ControlTheme`。** 語料 2,222 個 Avalonia 檔裡各約三分之一在用。
-      讀不懂它們時**一定要說量不到**，不能照預設值算 —— 那會把「被樣式改小的字級／加大的內距」算成沒改，是偏綠的那一邊。
+   還沒解的，**依危險程度排**：
+   1. ~~**選擇器樣式與 `ControlTheme`。**~~ ✅ 讀不懂就量不到（只看選擇器的最後一段；類別、名稱、`/template/`、`^` 巢狀；
+      白名單外的屬性一律當成會改寬度）。**還沒做的是「讀懂」**：把樣式設的 FontSize／Padding 套上去，量到的會多很多。
    2. **第三方主題**（Semi、SukiUI、Ursa…）的控制項外框，跟 WPF 那邊的外部佈景同一套處理：宣告了、量過了才算。
+      13 個語料專案裡大部分的 Avalonia 文字卡在這一條。
+   3. 125%～200% 縮放、`using:` 放進去的 UserControl、ComboBox／Expander／TabControl 等還沒建模的控制項。
 
 **不打算做的**：`SharedSizeGroup`（欄寬由整個 scope 的其他 Grid 共同決定）、
 Auto 欄裡的跨欄子元素（WPF 的分攤規則複雜，算錯會連帶弄錯星號分配）、
@@ -113,7 +117,7 @@ Auto 欄裡的跨欄子元素（WPF 的分攤規則複雜，算錯會連帶弄�
   ⚠ **`xamlfit screen` 不是 Avalonia 支援，即使那份畫面資料是一個 Avalonia App 匯出的。**
   它判的是「這段字需要多寬、它的框多寬」，而那兩個數字是匯出端在它自己的平台上量的；
   這支工具重算寬度用的是 WPF 的字型後備與 Display 模式規則（坑 49、93、119）。
-  所以在 0.x 第 6 項做完之前，Avalonia 的 `.axaml` 掃出來照舊是「沒有檢查」，`check` 與 `budget` 也照舊只認 WPF。
+  （0.x 第 6 項做完之後，`check` 與 `budget` 讀得懂宣告過的 Avalonia 專案，但 `screen` 照舊不是：它重算寬度的規則是 WPF 的。）
   有人拿它判 Avalonia 匯出的資料時，對帳那一關會替我們說話：重算不出來就是 `unverified-fit`，
   不會變成一句「掃過了，沒問題」。
 - **npm 包裝。** 使用者是 .NET 開發者，人人都有 dotnet。

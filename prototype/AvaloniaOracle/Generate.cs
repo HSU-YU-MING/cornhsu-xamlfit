@@ -110,6 +110,7 @@ internal static class Generate
         Content("Label", () => new Label { Content = Box() });
         Content("ContentControl", () => new ContentControl { Content = Box() });
         Content("UserControl", () => new UserControl { Content = Box() });
+        Content("ScrollViewer", () => new ScrollViewer { Content = Box() }, "Fluent scroll bars overlay the content (AllowAutoHide); see scrollBarWidth");
         Content("ComboBoxItem", () => new ComboBoxItem { Content = Box() });
         Content("ListBoxItem", () => new ListBoxItem { Content = Box() });
         Content("TabItem", () => new TabItem { Header = Box() }, "Header width; Fluent sets the header FontSize to 24");
@@ -149,25 +150,34 @@ internal static class Generate
         sb.Append(Invariant($"  \"scrollBarWidth\": {scrollBar},\n"));
         sb.Append("  \"scrollBarWidthNote\": \"Fluent scroll bars auto-hide and overlay the content, so the content keeps its width (measured: ScrollViewer 300 wide, content height 5000).\",\n");
         sb.Append(Invariant($"  \"windowFrame\": {windowFrame},\n"));
-        sb.Append("  \"windowFrameNote\": \"Avalonia's Window.Width is the client width (measured on the headless platform). Not yet confirmed against desktop windows with system decorations.\",\n");
+        sb.Append("  \"windowFrameNote\": \"Avalonia's Window.Width is the client width (measured on the headless platform). Confirmed on a Windows desktop window with system decorations at 125%: ClientSize 500, content 500, FrameSize 514.4.\",\n");
         sb.Append(Invariant($"  \"windowFrameThreeD\": {windowFrame},\n"));
         sb.Append(Invariant($"  \"headers\": {{ \"Expander\": {expanderHeader} }},\n"));
         sb.Append("  \"headersNote\": \"Expander: header row width minus the header content (MinWidth 96 still applies to the whole control).\",\n");
         // 沒有控制項範本的元素：反射問的（不是 TemplatedControl 的 Control），不是憑印象列
         var candidates = new[] { "Grid", "StackPanel", "DockPanel", "WrapPanel", "Canvas", "UniformGrid", "RelativePanel", "Panel",
             "VirtualizingStackPanel", "Border", "Viewbox", "Decorator", "LayoutTransformControl", "ContentPresenter", "ItemsPresenter",
-            "ScrollContentPresenter", "TextBlock", "SelectableTextBlock", "Image", "Rectangle", "Ellipse", "Path", "Line", "Polygon" };
+            "ScrollContentPresenter", "TextBlock", "SelectableTextBlock", "Image", "Rectangle", "Ellipse", "Path", "Line", "Polygon",
+            "Run", "Span", "Bold", "Italic", "Underline", "LineBreak", "InlineUIContainer" };
         var controlsAsm = typeof(Button).Assembly;
         Type? Find(string n) => controlsAsm.GetType("Avalonia.Controls." + n) ?? controlsAsm.GetType("Avalonia.Controls.Presenters." + n)
-            ?? controlsAsm.GetType("Avalonia.Controls.Shapes." + n) ?? controlsAsm.GetType("Avalonia.Controls.Primitives." + n);
-        var noTemplate = candidates.Where(n => Find(n) is { } t && typeof(Control).IsAssignableFrom(t) && !typeof(TemplatedControl).IsAssignableFrom(t)).ToList();
+            ?? controlsAsm.GetType("Avalonia.Controls.Shapes." + n) ?? controlsAsm.GetType("Avalonia.Controls.Primitives." + n) ?? controlsAsm.GetType("Avalonia.Controls.Documents." + n);
+        // 行內文字元素（Run、Bold…）不是 Control（是 TextElement），也一樣沒有範本
+        var noTemplate = candidates.Where(n => Find(n) is { } t && !typeof(TemplatedControl).IsAssignableFrom(t)
+            && (typeof(Control).IsAssignableFrom(t) || t.Namespace == "Avalonia.Controls.Documents")).ToList();
         var missing = candidates.Where(n => Find(n) is null).ToList();
         if (missing.Count > 0) Console.Error.WriteLine("not found: " + string.Join(", ", missing));
         sb.Append("  \"platform\": \"Avalonia\",\n");
         sb.Append("  \"namespaces\": [\"https://github.com/avaloniaui\"],\n");
         sb.Append($"  \"noTemplate\": [{string.Join(", ", noTemplate.Select(n => "\"" + n + "\""))}],\n");
-        sb.Append("  \"noTemplateNote\": \"Elements that are Controls but not TemplatedControls (checked by reflection), so they add no chrome of their own.\",\n");
+        sb.Append("  \"noTemplateNote\": \"Elements that are Controls (or inline text elements) but not TemplatedControls (checked by reflection), so they add no chrome of their own.\",\n");
+        // 主題資源：Fluent 的範本用 {DynamicResource} 讀這些鍵拿內距、字級、字型。專案自己定義同一個鍵就換掉了內距表量的值
+        var themeKeys = ThemeResourceKeys();
+        sb.Append($"  \"themeResourceKeys\": [{string.Join(", ", themeKeys.Select(k => JsonSerializer.Serialize(k)))}],\n");
+        sb.Append("  \"themeResourceKeysNote\": \"Keys in FluentTheme's resources whose value is a Thickness, a number, a FontFamily, a FontWeight or a GridLength (listed by walking the theme's dictionaries). A project that defines one of these keys changes what the chrome above was measured with.\",\n");
         sb.Append("  \"controls\": {\n");
+        // 視窗：內容區就是 Width（上面量的 windowFrame），本身沒有內距
+        rows.Insert(0, ("Window", 0, 0, 0, null, null, 0, "Window.Width is the client width; the frame is outside (windowFrame)"));
         for (var i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
@@ -184,6 +194,24 @@ internal static class Generate
         File.WriteAllText(outPath, sb.ToString());
         Console.Write(sb.ToString());
         return 0;
+    }
+
+    /// <summary>FluentTheme 的資源裡、值會改變寬度的鍵（Thickness、數字、字型、字重、GridLength），排序後回傳。</summary>
+    private static List<string> ThemeResourceKeys()
+    {
+        var keys = new SortedSet<string>(StringComparer.Ordinal);
+        void Walk(Avalonia.Controls.IResourceProvider? p)
+        {
+            if (p is not Avalonia.Controls.ResourceDictionary d) return;
+            foreach (var k in d.Keys) if (k is string s) keys.Add(s);
+            foreach (var m in d.MergedDictionaries) Walk(m);
+            foreach (var t in d.ThemeDictionaries.Values) Walk(t as Avalonia.Controls.IResourceProvider);
+        }
+        foreach (var style in Application.Current!.Styles)
+            if (style is Avalonia.Styling.Styles s) Walk(s.Resources as Avalonia.Controls.IResourceProvider);
+        return keys.Where(k => Application.Current!.TryGetResource(k, Avalonia.Styling.ThemeVariant.Light, out var v)
+                && v is Thickness or double or int or Avalonia.Media.FontFamily or Avalonia.Media.FontWeight or GridLength)
+            .ToList();
     }
 
     private static string Invariant(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);

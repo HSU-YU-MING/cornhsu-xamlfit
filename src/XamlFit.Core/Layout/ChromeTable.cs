@@ -177,8 +177,17 @@ public sealed class ChromeTable
             root.TryGetProperty("generatedOn", out var g) ? g.GetString() ?? "" : "",
             Number("scrollBarWidth", 0), Number("windowFrame", 16), Number("windowFrameThreeD", 20),
             root.TryGetProperty("platform", out var pl) ? pl.GetString() ?? "WPF" : "WPF",
-            Names("namespaces") ?? WpfNamespaces, Names("noTemplate") ?? NoTemplate);
+            Names("namespaces") ?? WpfNamespaces, Names("noTemplate") ?? NoTemplate)
+        {
+            ThemeResourceKeys = Names("themeResourceKeys") ?? [],
+        };
     }
+
+    /// <summary>
+    /// 主題的範本用 {DynamicResource} 讀的鍵（值會改變寬度的那些）。專案自己定義同一個鍵，表裡的數字就不再成立。
+    /// 只有 Avalonia 的表有（AvaloniaOracle 走 FluentTheme 的資源字典列出來的）；WPF 的表是空的。
+    /// </summary>
+    public IReadOnlySet<string> ThemeResourceKeys { get; private init; } = new HashSet<string>();
 
     /// <summary>內建的表（隨套件走）。</summary>
     public static ChromeTable Builtin()
@@ -201,7 +210,10 @@ public sealed class ChromeTable
         var merged = new Dictionary<string, double>(_overrides, StringComparer.Ordinal);
         foreach (var (k, v) in overrides) merged[k] = v;
         return new ChromeTable(_controls, _headers, merged, Theme, GeneratedOn,
-            ScrollBarWidth, WindowFrame, WindowFrameThreeD, Platform, _namespaces, _noTemplate);
+            ScrollBarWidth, WindowFrame, WindowFrameThreeD, Platform, _namespaces, _noTemplate)
+        {
+            ThemeResourceKeys = ThemeResourceKeys,
+        };
     }
 
     public static bool IsWpfNamespace(string ns) => WpfNamespaces.Contains(ns);
@@ -222,7 +234,7 @@ public sealed class ChromeTable
             return new ChromeInfo(ChromeKind.Control, declared, "");
 
         if (!_namespaces.Contains(name.NamespaceName))
-            return ChromeInfo.NotKnown($"it is not a built-in {Platform} element");
+            return ChromeInfo.NotKnown(Xaml.AvaloniaRewrite.UnmodelledReason(name.NamespaceName) ?? $"it is not a built-in {Platform} element");
 
         if (_noTemplate.Contains(local)) return ChromeInfo.None;
 
@@ -244,7 +256,7 @@ public sealed class ChromeTable
 
     /// <summary>
     /// Avalonia 12 的 Fluent 主題（隨套件走）。由 <c>prototype/AvaloniaOracle --chrome-json</c> 在 headless 平台上量出來，不是抄主題 XAML。
-    /// ⚠ 還沒有任何分析路徑用到它：Avalonia 的檔案照舊是「找到、點名、不分析」（ROADMAP 0.x 第 6 項）。
+    /// ⚠ 設定檔宣告 `avalonia.defaultFontFamily` 時，Avalonia 那一趟用它（經過 `ForRewrittenAvalonia`）；沒宣告時 Avalonia 的檔照舊「找到、點名、不分析」。
     /// </summary>
     public static ChromeTable AvaloniaFluent()
     {
@@ -254,6 +266,17 @@ public sealed class ChromeTable
         using var r = new StreamReader(s);
         return Parse(r.ReadToEnd());
     }
+
+    /// <summary>
+    /// 給改寫過的 Avalonia 文件用（<see cref="Xaml.AvaloniaRewrite"/>）：比對過的元素已經改名成 WPF 命名空間，
+    /// 數字照舊是 Avalonia 的。沒建模的元素在 <see cref="Xaml.AvaloniaRewrite.UnmodelledNamespace"/>，查不到、原因照實說。
+    /// </summary>
+    public ChromeTable ForRewrittenAvalonia() =>
+        new(_controls, _headers, _overrides, Theme, GeneratedOn, ScrollBarWidth, WindowFrame, WindowFrameThreeD,
+            Platform, WpfNamespaces, _noTemplate)
+        {
+            ThemeResourceKeys = ThemeResourceKeys,
+        };
 
     /// <summary>
     /// 佈景預設樣式給這個控制項的 Padding 與 BorderThickness（左右合計）。

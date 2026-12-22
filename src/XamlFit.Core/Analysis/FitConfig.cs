@@ -114,6 +114,18 @@ public sealed class FitConfig
     /// </summary>
     [JsonPropertyName("visibilityConverters")] public Dictionary<string, bool>? VisibilityConverters { get; set; }
 
+    /// <summary>
+    /// 分析 Avalonia 的檔：<c>{ "avalonia": { "defaultFontFamily": "Inter" } }</c>。沒宣告時 Avalonia 的檔照舊點名、不分析。
+    /// 要宣告的是 App 實際拿來畫字的字型 —— FluentTheme 加 <c>WithInterFont()</c> 是 Inter；沒加的話是平台的預設字型，
+    /// 每個平台不一樣，工具猜不到（這正是不預設的理由）。
+    /// </summary>
+    [JsonPropertyName("avalonia")] public AvaloniaConfig? Avalonia { get; set; }
+
+    public sealed class AvaloniaConfig
+    {
+        [JsonPropertyName("defaultFontFamily")] public string? DefaultFontFamily { get; set; }
+    }
+
     [JsonPropertyName("cultures")] public List<string>? Cultures { get; set; }
     [JsonPropertyName("resx")] public List<string>? Resx { get; set; }
 
@@ -164,6 +176,10 @@ public sealed class FitConfig
         Check("popupMaxWidth", config.PopupMaxWidth, 1, 4000);
         if (config.WindowTitleBar is { } titleBar && titleBar != "windows11")
             problems.Add(new Problem("windowTitleBar", "must be \"windows11\" (the only title bar that has been measured)"));
+
+        if (config.Avalonia is { } avalonia && string.IsNullOrWhiteSpace(avalonia.DefaultFontFamily))
+            problems.Add(new Problem("avalonia.defaultFontFamily",
+                "name the font the App draws text with (FluentTheme with WithInterFont(): \"Inter\")"));
 
         if (config.DefaultFontFamily is { Length: 0 })
             problems.Add(new Problem("defaultFontFamily", "must not be empty"));

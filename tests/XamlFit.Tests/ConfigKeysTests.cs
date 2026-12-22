@@ -53,6 +53,8 @@ public class ConfigKeysTests
     [InlineData("{ \"popupMaxWidth\": 0 }", "popupMaxWidth")]
     [InlineData("{ \"popupMaxWidth\": 99999 }", "popupMaxWidth")]
     [InlineData("{ \"windowTitleBar\": \"windows10\" }", "windowTitleBar")]
+    [InlineData("{ \"avalonia\": { \"defaultFontFamily\": \"\" } }", "avalonia.defaultFontFamily")]
+    [InlineData("{ \"avalonia\": {} }", "avalonia.defaultFontFamily")]
     public void A_bad_value_names_its_field(string json, string field)
     {
         var (_, problems) = Load(json);
