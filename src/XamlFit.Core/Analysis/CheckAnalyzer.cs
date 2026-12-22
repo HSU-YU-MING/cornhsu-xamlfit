@@ -209,7 +209,7 @@ public sealed class CheckAnalyzer
             }
             if (site.SuppressedReason is not null) { suppressed++; continue; }
 
-            var lookup = _fonts.Resolve(site.FontFamily, site.FontWeight, site.FontStyle, _defaultFamily, site.Language);
+            var lookup = (site.Fonts ?? _fonts).Resolve(site.FontFamily, site.FontWeight, site.FontStyle, site.DefaultFontFamily ?? _defaultFamily, site.Language);
             if (lookup.Chain.Count == 0) continue;   // 可量測的位置掃描時已經確認過字型；防禦用
 
             var key = site.ResourceKey ?? site.Text;
@@ -449,6 +449,8 @@ public sealed class CheckAnalyzer
     /// </summary>
     public static int? LineCount(TextSite site, string text, FontResolver fonts, string defaultFamily)
     {
+        fonts = site.Fonts ?? fonts;
+        defaultFamily = site.DefaultFontFamily ?? defaultFamily;
         var lookup = fonts.Resolve(site.FontFamily, site.FontWeight, site.FontStyle, defaultFamily, site.Language);
         if (lookup.Chain.Count == 0) return null;
         var layout = new CheckAnalyzer(fonts, defaultFamily, 0).Layout(site, text, lookup);
@@ -682,7 +684,7 @@ public sealed class CheckAnalyzer
     /// <summary>行高（DIP）。度量檔有 ascender/descender/lineGap 就用它。</summary>
     private double LineHeightOf(TextSite site)
     {
-        var lookup = _fonts.Resolve(site.FontFamily, site.FontWeight, site.FontStyle, _defaultFamily, site.Language);
+        var lookup = (site.Fonts ?? _fonts).Resolve(site.FontFamily, site.FontWeight, site.FontStyle, site.DefaultFontFamily ?? _defaultFamily, site.Language);
         if (lookup.Chain.Count == 0) return 0;
         var f = lookup.Chain[0];
         return f.UnitsPerEm == 0 ? 0 : (double)f.LineHeight * site.FontSize / f.UnitsPerEm;

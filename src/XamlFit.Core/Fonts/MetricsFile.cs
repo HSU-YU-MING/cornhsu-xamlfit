@@ -413,7 +413,7 @@ public sealed class MetricsFile
     /// Avalonia 內嵌的 Inter（<c>Avalonia.Fonts.Inter</c> 12.2.2 帶的 Inter 3.019，<c>WithInterFont()</c> 實際用的那幾支），隨套件走。
     /// 由 <c>prototype/AvaloniaOracle --dump-inter</c> 倒出字型檔、再用 <c>xamlfit fonts export</c> 產生 —— 跟使用者自己匯出的檔是同一個格式。
     /// Inter 是 SIL Open Font License 1.1，見 THIRD-PARTY-NOTICES。
-    /// ⚠ 還沒有任何分析路徑用到它（ROADMAP 0.x 第 6 項）。
+    /// ⚠ 設定檔宣告 `avalonia.defaultFontFamily` 時，Avalonia 那一趟用它（`FontResolver.ForAvalonia`；使用者的度量檔已經有 Inter 就用使用者的）。
     /// </summary>
     public static MetricsFile AvaloniaInter()
     {

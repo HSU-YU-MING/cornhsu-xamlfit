@@ -17,5 +17,7 @@
     <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <!-- layout 模式在執行期載入 XAML 字串 -->
+    <PackageReference Include="Avalonia.Markup.Xaml.Loader" Version="12.2.2" />
   </ItemGroup>
 </Project>

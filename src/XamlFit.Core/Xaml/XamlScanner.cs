@@ -57,6 +57,12 @@ public sealed record ScanOptions
 
     /// <summary>Visibility 轉換器的鍵 → 綁定的值是 true 還是 false 時看得見（設定檔的 visibilityConverters；見 <see cref="WidthResolver.VisibilityConverters"/>）。</summary>
     public IReadOnlyDictionary<string, bool> VisibilityConverters { get; init; } = new Dictionary<string, bool>();
+
+    /// <summary>
+    /// 這個掃描器分析哪一種方言（null = WPF）。設成 "Avalonia" 時只看 Avalonia 的檔，讀進來先經過
+    /// <see cref="AvaloniaRewrite"/>，其他方言的檔安靜跳過（由 WPF 那一趟負責點名）。見 <see cref="XamlScanner.Avalonia"/>。
+    /// </summary>
+    public string? NativeDialect { get; init; }
 }
 
 /// <summary>一個不是 WPF 的 XAML 檔（WinUI／UWP、Avalonia、MAUI）。不分析，但要講出來。</summary>
@@ -196,6 +202,26 @@ public sealed partial class XamlScanner
 
     public StyleIndex Styles => _styles;
 
+    /// <summary>
+    /// 第二趟掃描器：分析 Avalonia 的檔（<see cref="ScanOptions.NativeDialect"/> = "Avalonia"，自己的內距表、字型與預設字級）。
+    /// 設了的話這個（WPF 的）掃描器不再把 Avalonia 的檔列成「不是 WPF」，<see cref="Scan"/>／<see cref="Rescan"/>
+    /// 會連它一起跑、把結果併在一起。沒設 = Avalonia 的檔照舊點名、不分析（使用者沒宣告預設字型時就是這樣）。
+    /// </summary>
+    public XamlScanner? Avalonia { get; init; }
+
+    /// <summary>NativeDialect 模式下，別的方言的檔：安靜跳過，不列成 ForeignFiles（另一個掃描器會列）。⚠ 判方言的第一趟一定要讀原樣（SafeXml.Load），不能走 LoadXaml。</summary>
+    private const string SkipDialect = "\u0000skip";
+
+    private AvaloniaProject? _avaloniaProject;
+
+    /// <summary>讀一個 XAML 檔；Avalonia 那一趟讀進來就改寫（<see cref="AvaloniaRewrite"/>）。</summary>
+    private XDocument LoadXaml(string path, string rel, bool lineInfo = false)
+    {
+        var doc = SafeXml.Load(path, lineInfo);
+        if (_options.NativeDialect is not null) AvaloniaRewrite.Rewrite(doc, _avaloniaProject, rel);
+        return doc;
+    }
+
     // ⚠ 跟著 _styles 一起重建（Scan 會換掉 _styles，這個拿著舊的就等於解不開任何資源引用的高度）
     private HeightResolver _heights = new(new StyleIndex());
 
@@ -245,8 +271,12 @@ public sealed partial class XamlScanner
     /// </summary>
     private void Prepare(string root)
     {
+        Avalonia?.Prepare(root);
+
         var files = EnumerateXaml(root).ToList();
         var rels = files.Select(f => Rel(root, f)).ToList();
+        var native = _options.NativeDialect;
+        var originals = native is null ? null : new XDocument?[files.Count];
 
         // ── 第一趟：方言、樣式、字串字典、外部佈景 ──
         // ⚠ 一定要先收齊再算。字型大小與版面內距大量寫在樣式裡，不先收就會用預設值去量
@@ -269,16 +299,31 @@ public sealed partial class XamlScanner
             if (doc.Root is null) continue;
 
             (dialects[i], marked[i]) = DialectOf(doc.Root);
+            if (originals is not null) originals[i] = doc;
         }
 
         ResolveAmbiguousDialects(rels, dialects, marked);
+
+        if (native is not null)
+        {
+            // 只留這一趟的方言；專案層級的主題與樣式要在改寫任何一份檔之前收齊（樣式可以寫在任何一個檔裡）
+            var nativeDocs = new List<(XDocument, string)>();
+            for (var i = 0; i < files.Count; i++)
+            {
+                // ⚠ 解析失敗的檔也照鄰居投票分到某個方言：分到這一趟的要留著（Rescan 讀不進來會記成解析失敗），
+                //   不然兩趟都跳過它、一個壞掉的檔就靜靜消失了（測試抓到的）
+                if (dialects[i] == native) { dialects[i] = null; if (originals![i] is { } d) nativeDocs.Add((d, rels[i])); }
+                else dialects[i] = SkipDialect;
+            }
+            _avaloniaProject = AvaloniaProject.Collect(nativeDocs, _chrome.ThemeResourceKeys);
+        }
 
         for (var i = 0; i < files.Count; i++)
         {
             if (dialects[i] is not null) continue;
 
             XDocument doc;
-            try { doc = SafeXml.Load(files[i]); }
+            try { doc = LoadXaml(files[i], rels[i]); }
             catch (Exception) { continue; }
             if (doc.Root is null) continue;
 
@@ -290,8 +335,13 @@ public sealed partial class XamlScanner
             var rootName = doc.Root.Name.LocalName;
             if (rootName == "Application") appDirs.Add(DirOf(rels[i]));
 
-            foreach (var theme in ExternalThemesIn(doc.Root, rels))
-                themeDeclarations.Add((i, theme, rootName is "Application" or "ResourceDictionary"));
+            // ⚠ Avalonia 那一趟不找 WPF 的外部佈景：它的 ResourceInclude／StyleInclude 由 AvaloniaProject 判
+            //   （範圍是那個 App 的資料夾、只擋從掃描範圍外引進的）。這裡照 WPF 的規則找，會把專案自己的
+            //   MergeResourceInclude 當成「外部佈景」，再印 WPF 的「宣告 chrome、--assume-default-theme」建議 ——
+            //   那兩個在 Avalonia 那一趟都不生效（語料 avsamples 實跑）
+            if (_options.NativeDialect is null)
+                foreach (var theme in ExternalThemesIn(doc.Root, rels))
+                    themeDeclarations.Add((i, theme, rootName is "Application" or "ResourceDictionary"));
 
             if (ReadStringTable(doc.Root) is { Count: > 0 } table)
                 stringTables.Add((rels[i], CultureOfDictionary(files[i]), table));
@@ -365,8 +415,12 @@ public sealed partial class XamlScanner
 
         for (var i = 0; i < files.Count; i++)
         {
+            // 另一個掃描器的檔：解析失敗與方言都由負責它的那一趟算（不然解析失敗會算兩次）
+            if (dialects[i] == SkipDialect) continue;
+            if (Avalonia is not null && dialects[i] == Avalonia._options.NativeDialect) continue;
+
             XDocument doc;
-            try { doc = SafeXml.Load(files[i], lineInfo: true); }
+            try { doc = LoadXaml(files[i], rels[i], lineInfo: true); }
             catch (Exception) { errors.Add(rels[i]); continue; }
             if (doc.Root is null) continue;
 
@@ -390,11 +444,22 @@ public sealed partial class XamlScanner
                 if (TryWatermarkSite(el, rels[i]) is { } mark) sites.Add(mark);
                 if (TryTitleSite(el, rels[i]) is { } title) sites.Add(title);
             }
-            if (doc.Root.DescendantsAndSelf().Any(e => string.Equals((string?)e.Attribute("UseLayoutRounding"), "True", StringComparison.OrdinalIgnoreCase)))
+            // Avalonia 的版面捨入有建模（文字寬度進位，FontResolver.RoundUpScales），不必另外講
+            if (_options.NativeDialect is null
+                && doc.Root.DescendantsAndSelf().Any(e => string.Equals((string?)e.Attribute("UseLayoutRounding"), "True", StringComparison.OrdinalIgnoreCase)))
                 rounding.Add(rels[i]);
         }
 
-        return new ScanResult(sites, files.Count, errors.Count, errors)
+        // Avalonia 的文字用 Avalonia 的字型解析器與預設字型量（分析器看 TextSite.Fonts）
+        if (_options.NativeDialect is { } nativeDialect)
+            foreach (var s in sites)
+            {
+                s.Platform = nativeDialect;
+                s.Fonts = _fonts;
+                s.DefaultFontFamily = defaultFontFamily;
+            }
+
+        var result = new ScanResult(sites, files.Count, errors.Count, errors)
         {
             ForeignFiles = foreign,
             ExternalThemes = _options.TrustDefaultChrome ? [] : themes,
@@ -402,6 +467,21 @@ public sealed partial class XamlScanner
             Strings = _strings,
             NeighbourTextUses = (measurer?.ResourceLookups ?? 0) + (measurer?.ResourceMisses ?? 0),
             LayoutRoundingFiles = rounding,
+        };
+        if (Avalonia is null) return result;
+
+        // 第二趟：Avalonia 的檔。預設字型是宣告的那一支（不跟著 Windows 的語言走），字串與元素語言照這一次的
+        var ava = Avalonia.Rescan(Avalonia._options.DefaultFontFamily, strings, language);
+        return result with
+        {
+            Sites = [.. result.Sites, .. ava.Sites],
+            ParseErrors = result.ParseErrors + ava.ParseErrors,
+            ParseErrorFiles = [.. result.ParseErrorFiles, .. ava.ParseErrorFiles],
+            ForeignFiles = [.. result.ForeignFiles, .. ava.ForeignFiles],
+            ExternalThemes = [.. result.ExternalThemes, .. ava.ExternalThemes],
+            MissingFonts = [.. result.MissingFonts.Union(ava.MissingFonts, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)],
+            Strings = [.. result.Strings, .. ava.Strings],
+            NeighbourTextUses = result.NeighbourTextUses + ava.NeighbourTextUses,
         };
     }
 
@@ -476,7 +556,7 @@ public sealed partial class XamlScanner
             if (!isWindow && !places) continue;
 
             XDocument doc;
-            try { doc = SafeXml.Load(files[i]); }
+            try { doc = LoadXaml(files[i], rels[i]); }
             catch (Exception) { continue; }
             if (doc.Root is null) continue;
 
@@ -609,7 +689,7 @@ public sealed partial class XamlScanner
             if (!cache.TryGetValue(rel, out var doc))
             {
                 var i = _rels.IndexOf(rel);
-                try { doc = i < 0 ? null : SafeXml.Load(_files[i], lineInfo: true); }
+                try { doc = i < 0 ? null : LoadXaml(_files[i], rel, lineInfo: true); }
                 catch (Exception) { doc = null; }
                 if (doc?.Root is not null)
                 {

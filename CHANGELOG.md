@@ -6,8 +6,19 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **Avalonia 的兩份量測資料（還沒有任何分析用到，ROADMAP 0.x 第 6 項的第一步）。** 行為完全沒變：
-  Avalonia 的檔照舊「找到、點名、不分析」。
+- **XamlFit 會量 Avalonia 了 —— 設定檔寫上 `"avalonia": { "defaultFontFamily": "Inter" }` 之後。**
+  沒寫的話行為完全沒變（Avalonia 的檔照舊「找到、點名、不分析」，主控台多一行說要寫哪一格；
+  55 個語料專案凍結的數字一個都沒動）。寫了之後 `check` 與 `budget` 用 Avalonia 自己的
+  FluentTheme 內距表、14 號字、在 100% 把字寬進位到整數像素去量，跟 WPF 的結果併在同一份報告裡。
+  版面規則拿 `prototype/AvaloniaOracle --layout` 對照真的 Avalonia：59 案一致、2 案偏保守、0 案高估。
+  **讀不懂的一律量不到，不照預設值算**：App 的主題不是單純的 FluentTheme、樣式或資源從掃描範圍外引進、
+  重新定義 Fluent 範本讀的資源鍵、會改寬度的 `<Style Selector>`、隱含的 `ControlTheme`、還沒建模的控制項。
+  主題**以 App.axaml 所在的資料夾為單位**判 —— 一個 repo 裡別的範例換了主題不會把這個 App 一起擋掉
+  （語料實跑：第一版這樣擋掉了 avalonia repo 裡 1,030 個 TextBlock）。
+  13 個公開 Avalonia 專案實跑：大部分文字照實報成量不到（Semi、SukiUI、Simple 主題、自訂樣式），
+  量到的那些逐一對過原始碼。
+  - `--rules` 的框架一節多一列「reads when declared」。
+- **Avalonia 的兩份量測資料（ROADMAP 0.x 第 6 項的第一步，上面那一條用的就是它們）。**
   - `data/avalonia-fluent-chrome.json`：Avalonia 12.2.2 `FluentTheme` 下 19 種內建控制項的外框（Button 18、CheckBox 28、
     TextBox 18 且最小 64、ComboBox 44⋯），格式跟 `control-chrome.json` 一樣。`prototype/AvaloniaOracle --chrome-json` 在
     headless 平台＋Skia 上量出來，不是抄主題 XAML；沒有範本的元素清單用反射問 Avalonia 自己的型別。

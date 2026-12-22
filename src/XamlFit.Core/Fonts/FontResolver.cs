@@ -28,6 +28,12 @@ public sealed record FontLookup(
     /// <summary>元素的語言（決定阿拉伯文用哪個 OpenType 語言系統的字形）。</summary>
     public string? Language { get; init; }
 
+    /// <summary>
+    /// 量出來的寬度要無條件進位到裝置像素（Avalonia 的 UseLayoutRounding，預設開著）：每個縮放比例 s 取 ceil(寬 × s) ÷ s，再取最大的。
+    /// null = 不進位（WPF：Ideal 模式不捨入，UseLayoutRounding 另外講，見 ScanResult.LayoutRoundingFiles）。
+    /// </summary>
+    public IReadOnlyList<double>? RoundUpScales { get; init; }
+
     /// <summary>某個字 WPF 會依序嘗試的後備字型（給「該匯出哪支字型」的提示用）。</summary>
     public Func<int, IReadOnlyList<string>>? FallbackCandidates { get; init; }
 
@@ -85,6 +91,20 @@ public sealed class FontResolver
             .GroupBy(m => Normalize(m.LegacyFamily!), StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         _absent = new HashSet<string>((absentFamilies ?? []).Select(Normalize), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// 給 Avalonia 的文字用的解析器：同一份度量，加上內嵌的 Inter（Avalonia.Fonts.Inter 那一支，度量檔裡沒有 Inter 時才加），
+    /// 不做 WPF 的複合字型後備（Skia 的後備是另一套，沒比對過 → 度量檔裡的字型畫不出來的字量不到），
+    /// 不拆「家族 + 字面名稱」（那是 WPF 的規則），寬度無條件進位到裝置像素（Avalonia 預設的 UseLayoutRounding）。
+    /// </summary>
+    /// <param name="inter">內嵌的 Inter 度量（<see cref="MetricsFile.AvaloniaInter"/>）。</param>
+    /// <param name="scales">進位用的縮放比例。</param>
+    public FontResolver ForAvalonia(IEnumerable<FontMetrics> inter, IReadOnlyList<double> scales)
+    {
+        var faces = new List<FontMetrics>(_all);
+        if (!_byFamily.ContainsKey(Normalize("Inter"))) faces.AddRange(inter);
+        return new FontResolver(faces, _absent) { AutoFallback = false, RoundUpScales = scales };
     }
 
     public int FamilyCount => _byFamily.Count;
@@ -165,7 +185,7 @@ public sealed class FontResolver
         //   依字的範圍與元素的語言挑一串候選字型。只認明寫的後備清單會讓真實專案的中文字串大量變成
         //   「量不到」（實測 QuillNest 掉到個位數）；而第一版「度量檔裡的其他字型依字母順序」
         //   跟 WPF 無關，日文假名量寬了 40%（CorpusRender 實測）。
-        if (!AutoFallback) return new FontLookup(chain, FontMissReason.None, null, declared) { Language = language };
+        if (!AutoFallback) return new FontLookup(chain, FontMissReason.None, null, declared) { Language = language, RoundUpScales = RoundUpScales };
 
         var cache = new Dictionary<int, (FontMetrics, double)?>();
         (FontMetrics Face, double Scale)? Fallback(int cp)
@@ -205,6 +225,7 @@ public sealed class FontResolver
         {
             Fallback = Fallback,
             Language = language,
+            RoundUpScales = RoundUpScales,
             FallbackCandidates = cp => FontFallback.For(cp, language).Targets,
         };
     }
@@ -257,6 +278,11 @@ public sealed class FontResolver
         }
         return null;
     }
+
+    /// <summary>
+    /// 量到的寬度無條件進位到這些縮放比例的裝置像素（見 <see cref="FontLookup.RoundUpScales"/>）。Avalonia 用；WPF 是 null。
+    /// </summary>
+    public IReadOnlyList<double>? RoundUpScales { get; init; }
 
     /// <summary>照 WPF 的複合字型規則補字（見 <see cref="FontFallback"/>）。
     /// 關掉它會讓明寫字型畫不出來的字一律量不到。</summary>

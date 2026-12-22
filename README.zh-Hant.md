@@ -18,8 +18,9 @@ xamlfit check  ./src --resx ./Resources   # 翻譯之後：真的裝不下就擋
 > CI 在 **Linux**（Ubuntu 24.04，一般模式與很多 Linux CI 映像檔用的 globalization-invariant 模式各跑一次）
 > 與 **Windows** 上跑：單元測試、示範專案的精確計數、budget 模式、每一條 CLI 路徑。
 >
-> **只做 WPF。** WinUI／UWP、Avalonia、MAUI 的檔案會被辨識出來並回報「沒有分析」——
+> **WPF；Avalonia 在宣告字型之後也量。** WinUI／UWP、MAUI 的檔案會被辨識出來並回報「沒有分析」——
 > 它們的控制項內距、預設字型、版面規則都不一樣，拿 WPF 的去算只會得到錯的數字。
+> Avalonia 有自己的內距表與版面檢查，是對 Avalonia 本身量出來的（見 [Avalonia](#avalonia)）。
 
 ## 它做了什麼別人沒做的事
 
@@ -341,7 +342,7 @@ WPF 的候選字型在度量檔裡都畫不出來的字算量不到，報告會�
 ### 字型度量與授權
 
 從商用字型萃取這些數字可不可以，目前沒有人給過答案。Microsoft 的字型轉散布 FAQ 禁止轉散布、修改、轉換字型格式，
-對度量數字一個字都沒提；字型度量也沒有任何判決。XamlFit 本身不附任何商用字型的度量：檔案是你從這台機器上有授權的字型產生的。（唯一帶著的是 Inter 的度量：Avalonia 內嵌它，授權是 SIL Open Font License；目前還沒有任何檢查用到。）
+對度量數字一個字都沒提；字型度量也沒有任何判決。XamlFit 本身不附任何商用字型的度量：檔案是你從這台機器上有授權的字型產生的。（唯一帶著的是 Inter 的度量：Avalonia 內嵌它，授權是 SIL Open Font License；App 用 Inter 時，Avalonia 的字就是拿它量的。）
 檔案裡有什麼，[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#font-metrics) 全部列出來了。以上不是法律意見。
 
 我們問過了。Microsoft 的 FAQ 把自家字型的延伸授權指向 Monotype，所以 2026-11-19 寄了五個問題給 Monotype：
@@ -650,7 +651,8 @@ xamlfit --rules      # 框架那一節就在裡面，跟「它報什麼」放在
 | | |
 |---|---|
 | **讀** | WPF |
-| **找到、點名、不分析** | WinUI／UWP、Avalonia、.NET MAUI、Xamarin.Forms |
+| **宣告之後讀** | Avalonia（FluentTheme；設定 `avalonia.defaultFontFamily`） |
+| **找到、點名、不分析** | WinUI／UWP、Avalonia（沒宣告時）、.NET MAUI、Xamarin.Forms |
 
 `.xaml` 與 `.axaml` 都會掃。`.axaml` 是 Avalonia 的慣用副檔名，而這支工具讀的是 WPF ——
 所以掃它不是為了分析，是為了**看得見**。從來不看 `.axaml` 的工具會對一個 Avalonia 專案說
@@ -658,6 +660,33 @@ xamlfit --rules      # 框架那一節就在裡面，跟「它報什麼」放在
 
 這裡的內距表、預設字型與每一條版面規則都是對真的 WPF 視窗量出來的。
 **宣稱支援而沒有實查過，比不支援糟** —— 所以別的框架的檔案是被點名，不是被猜。
+
+### Avalonia
+
+寫上 App 拿來畫字的字型，就會量 Avalonia 的檔：
+
+```jsonc
+{ "avalonia": { "defaultFontFamily": "Inter" } }   // `.WithInterFont()`／FluentTheme 用的字型
+```
+
+刻意沒有預設值：沒內嵌字型時 Avalonia 落到平台的字型（Segoe UI、DejaVu Sans、Helvetica⋯），
+同一個視窗有三種答案。沒寫這一格，那些檔照舊是「找到、點名、不分析」，主控台會說要寫哪一格。
+
+用到的東西都拿 `prototype/AvaloniaOracle` 量過（Avalonia 12.2.2，headless＋Skia —— Linux 與 macOS 也跑得起來）：
+Avalonia 自己的 FluentTheme 內距表、預設 14 號字，以及照 Avalonia 的版面捨入，在 100% **把字寬進位到整數像素**。
+Inter 的度量隨 XamlFit 附上；其他字型從你的度量檔來。
+
+**哪些情況會說量不到，而不是用猜的**（每一種照預設值算都會被算成「放得下」）：
+
+- App 的主題不是單純的 `FluentTheme`（Semi、SukiUI、Simple、不是 Normal 的 `DensityStyle`）、
+  樣式或資源從掃描範圍外引進、或專案重新定義了 FluentTheme 範本讀的資源鍵（`ButtonPadding`⋯）。
+  **以 App 為單位**判：在某個 `App.axaml` 底下的檔跟著那個 App，不在任何 App 底下的（控制項函式庫）量不到；
+- `<Style Selector>` 設了任何會改寬度的東西（內距、字型、大小、範本⋯）→ 它選到的控制項量不到；
+  字型類的屬性連裡面的內容一起；
+- 隱含的 `ControlTheme`、控制項上的 `Theme="…"`、或這一版還沒建模的控制項（會說是哪一個）。
+
+已知的限制：只有 100% 縮放跟 Avalonia 對照過；設定檔的 `chrome` 宣告只用在 WPF；
+用 `using:` 命名空間放進去的 UserControl 不會順著放置關係找到視窗。
 
 ### .NET MAUI 明文不做
 

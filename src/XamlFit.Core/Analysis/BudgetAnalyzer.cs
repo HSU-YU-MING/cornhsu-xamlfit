@@ -353,7 +353,7 @@ public sealed class BudgetAnalyzer
 
     private SiteFit? Fit(TextSite site, string? source)
     {
-        var lookup = _fonts.Resolve(site.FontFamily, site.FontWeight, site.FontStyle, _defaultFamily, site.Language);
+        var lookup = (site.Fonts ?? _fonts).Resolve(site.FontFamily, site.FontWeight, site.FontStyle, site.DefaultFontFamily ?? _defaultFamily, site.Language);
         if (lookup.Chain.Count == 0) return null;
 
         var average = AverageCharWidth(lookup.Chain, site.FontSize);
@@ -397,6 +397,11 @@ public sealed class BudgetAnalyzer
         var gt = lt < 0 ? -1 : reason.IndexOf('>', lt);
         if (gt < 0) return null;
 
+        // Avalonia 的：內距宣告不套到 Avalonia 那一趟（使用者寫的 chrome 是 WPF 的名字），列出來只會叫人做沒用的事
+        if (reason.Contains(Xaml.AvaloniaRewrite.ReasonPrefix, StringComparison.Ordinal)
+            || reason.Contains("not a built-in Avalonia element", StringComparison.Ordinal))
+            return null;
+
         // 範本被換掉、內容寬度不往外傳：宣告內距解決不了，不列
         if (reason.Contains("replaces the ControlTemplate", StringComparison.Ordinal)
             || reason.Contains("has its own ControlTemplate", StringComparison.Ordinal))
@@ -417,6 +422,9 @@ public sealed class BudgetAnalyzer
             var lt = reason.IndexOf('<');
             var gt = reason.IndexOf('>');
             var name = lt >= 0 && gt > lt ? reason[(lt + 1)..gt] : "?";
+            var ava = reason.IndexOf(Xaml.AvaloniaRewrite.ReasonPrefix, StringComparison.Ordinal);
+            if (ava >= 0) return $"Avalonia <{name}>: {reason[(ava + Xaml.AvaloniaRewrite.ReasonPrefix.Length)..]}";
+            if (Has("not a built-in Avalonia element")) return $"Avalonia control this tool does not model: {name}";
             if (Has("external theme")) return $"control chrome is unknown under the external theme: {name}";
             if (Has("ControlTemplate")) return $"control template is replaced: {name}";
             if (Has("not defined in the project") || Has("cannot read")) return $"control is styled from outside the project: {name}";

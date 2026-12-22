@@ -22,9 +22,10 @@ xamlfit check  ./src --resx ./Resources   # after translation: fail CI on real o
 > which many Linux CI images use) and on **Windows**: the unit tests, the demo audit with exact
 > counts, budget mode and every CLI path.
 >
-> **WPF only.** WinUI/UWP, Avalonia and MAUI files are recognised and reported as *not
-> analysed* — their chrome, default font and layout rules are different, and numbers computed
-> with WPF's would simply be wrong.
+> **WPF, and Avalonia once you declare its font.** WinUI/UWP and MAUI files are recognised and
+> reported as *not analysed* — their chrome, default font and layout rules are different, and
+> numbers computed with WPF's would simply be wrong. Avalonia has its own chrome table and
+> layout checks, measured against Avalonia itself (see [Avalonia](#avalonia)).
 
 ---
 
@@ -480,7 +481,7 @@ font redistribution FAQ forbids redistributing, modifying or converting the font
 about metrics, and no court has ruled on font metrics either way. XamlFit itself ships metrics for
 no proprietary font: you generate the file from fonts licensed to your machine. (The one font it does carry
 metrics for is Inter, which Avalonia embeds and which is under the SIL Open Font License; it is
-not used by any check yet.) Everything the file
+what Avalonia text is measured with when the App uses Inter.) Everything the file
 holds is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#font-metrics). This is not
 legal advice.
 
@@ -854,7 +855,8 @@ xamlfit --rules      # the frameworks section is in here, next to what it report
 | | |
 |---|---|
 | **reads** | WPF |
-| **found, named, not analysed** | WinUI/UWP, Avalonia, .NET MAUI, Xamarin.Forms |
+| **reads when declared** | Avalonia (FluentTheme; set `avalonia.defaultFontFamily`) |
+| **found, named, not analysed** | WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms |
 
 Both `.xaml` and `.axaml` are scanned. `.axaml` is Avalonia's own extension, and this tool reads
 WPF — so scanning it is not about analysing it, it is about being able to see it. A tool that never
@@ -864,6 +866,38 @@ me at the wrong folder*.
 The chrome table, the default font and every layout rule here were measured against real WPF
 windows. **Claiming a framework without measuring it is worse than not supporting it**, so files
 from another framework are named rather than guessed at.
+
+### Avalonia
+
+Avalonia files are measured once you name the font the App draws text with:
+
+```jsonc
+{ "avalonia": { "defaultFontFamily": "Inter" } }   // the font of `.WithInterFont()` / FluentTheme
+```
+
+There is no default on purpose: without an embedded font Avalonia falls back to the platform's
+(Segoe UI, DejaVu Sans, Helvetica…), so the same window has three answers. Without the key the
+files stay *found, named, not analysed* and the console says which key to set.
+
+What it uses, all measured with `prototype/AvaloniaOracle` (Avalonia 12.2.2, headless + Skia —
+it runs on Linux and macOS too): Avalonia's own FluentTheme chrome table, 14 pt as the default
+size, and text widths **rounded up to whole pixels** at 100 % the way Avalonia's layout rounding
+does. The Inter metrics ship with XamlFit; any other font comes from your metrics file.
+
+**What makes a text site blocked instead of guessed at**, because each would otherwise be counted
+as *fits*:
+
+- the App's theme is not plain `FluentTheme` (Semi, SukiUI, Simple, a non-normal `DensityStyle`),
+  styles or resources are included from outside the scanned files, or the project redefines a
+  resource key FluentTheme's templates read (`ButtonPadding`…). This is decided **per App**:
+  files under an `App.axaml` follow that App, and files under none (a control library) are blocked;
+- a `<Style Selector>` that sets anything that can change a width (padding, font, size,
+  template…) blocks the controls it targets — and, for font properties, their content;
+- an implicit `ControlTheme`, a `Theme="…"` on the control, or a control this version does not
+  model (it says which).
+
+Known limits: only 100 % scaling was compared against Avalonia; your `chrome` declarations apply
+to WPF only; UserControls placed through `using:` namespaces are not followed to their window.
 
 ### .NET MAUI will not be added
 
