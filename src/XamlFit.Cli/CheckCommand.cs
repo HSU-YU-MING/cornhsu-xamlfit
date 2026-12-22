@@ -187,9 +187,9 @@ internal static class CheckCommand
         Console.WriteLine(L.Note(opts.Pseudo
             ? "  mode             pseudo (simulated expansion — reports risk, never fails the build)"
             : $"  cultures         {(s.Cultures.Count > 0 ? string.Join(", ", s.Cultures) : L.Note("(none — only the source language was checked)"))}"));
-        Console.WriteLine(L.Note($"  default font     {opts.DefaultFont} {opts.DefaultSize:G}  (used where XAML sets no FontFamily; WPF takes it from the Windows display language)"));
+        Console.WriteLine(L.Note($"  default font     {CheckDiagnostics.ConsoleSafe(opts.DefaultFont)} {opts.DefaultSize:G}  (used where XAML sets no FontFamily; WPF takes it from the Windows display language)"));
         if (opts.AvaloniaFont is { } avaloniaFont)
-            Console.WriteLine(L.Note($"  avalonia font    {avaloniaFont} 14  (declared in the config; widths rounded up to whole pixels)"));
+            Console.WriteLine(L.Note($"  avalonia font    {CheckDiagnostics.ConsoleSafe(avaloniaFont)} 14  (declared in the config; widths rounded up to whole pixels)"));
         Console.WriteLine(L.Note($"  measurements     {s.Measurements}" +
                           (opts.Pseudo ? "" : $"  ({s.TranslatedMeasurements} translated, {s.Measurements - s.TranslatedMeasurements} source-language)")));
 

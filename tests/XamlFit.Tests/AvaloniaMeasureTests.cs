@@ -209,6 +209,36 @@ public class AvaloniaMeasureTests
         Assert.Contains("ButtonPadding", p.ScopeReason("Main.axaml"));
     }
 
+    /// <summary>
+    /// 別人的 repo 不能把工作量放大成我們的：超長的選擇器、或逗號塞出來的大量規則，整個範圍改成量不到。
+    /// ⚠ 方向是量不到，不是跳過那份樣式 —— 跳過的話它真的改的寬度就被當成沒改。
+    /// </summary>
+    [Fact]
+    public void A_selector_too_long_to_read_blocks_the_scope()
+    {
+        var selector = "Button" + string.Concat(Enumerable.Repeat(" StackPanel", AvaloniaProject.MaxSelectorLength / 11 + 1));
+        Assert.True(selector.Length > AvaloniaProject.MaxSelectorLength);
+        var p = WithApp($"<Window.Styles><Style Selector=\"{selector}\"><Setter Property=\"Padding\" Value=\"1\"/></Style></Window.Styles>");
+        Assert.Contains("longer than", p.ScopeReason("Main.axaml"));
+        Assert.DoesNotContain("StackPanel StackPanel", p.ScopeReason("Main.axaml"));   // 原因句不抄那串選擇器
+    }
+
+    [Fact]
+    public void Too_many_style_rules_block_the_scope()
+    {
+        // 每份樣式的選擇器都短（長度上限擋不到），規則靠份數湊
+        var one = $"<Style Selector=\"{string.Join(",", Enumerable.Repeat("Button", 200))}\"><Setter Property=\"Padding\" Value=\"1\"/></Style>";
+        var p = WithApp($"<Window.Styles>{string.Concat(Enumerable.Repeat(one, AvaloniaProject.MaxRules / 200 + 1))}</Window.Styles>");
+        Assert.Contains($"more than {AvaloniaProject.MaxRules}", p.ScopeReason("Main.axaml"));
+    }
+
+    [Fact]
+    public void A_selector_just_under_the_limits_is_read_as_usual()
+    {
+        var p = WithApp("<Window.Styles><Style Selector=\"Button, ToggleButton\"><Setter Property=\"Padding\" Value=\"1\"/></Style></Window.Styles>");
+        Assert.Null(p.ScopeReason("Main.axaml"));
+    }
+
     [Fact]
     public void A_style_that_only_paints_blocks_nothing()
     {

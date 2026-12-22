@@ -39,6 +39,15 @@ public sealed partial class AvaloniaProject
 
     private readonly List<Rule> _rules = [];
 
+    /// <summary>
+    /// 一個選擇器最長幾個字、整個專案最多幾條樣式規則。⚠ 這兩個上限擋的是**別人的 repo 放大成我們的工作量**：
+    /// 每一個元素都要跟每一條規則比一次，而一個逗號就是一條規則，所以一份 1 MB 的檔可以塞出幾十萬條，
+    /// 巢狀的 <c>^</c> 樣式還會把外層的長選擇器各抄一份進原因句。超過就把那個範圍整個擋下來（量不到，不是沒事）。
+    /// 語料實查（2026-12-22，`~/.xamla11y-corpus` 的 .axaml）：最長的選擇器 510 字（sukiui 的 ScrollBarBehaviorStyles），一個專案所有選擇器的選項合計最多 2,201 個（fluentavalonia）。
+    /// </summary>
+    internal const int MaxSelectorLength = 2000;
+    internal const int MaxRules = 20000;
+
     /// <param name="Scope">定義它的檔案屬於哪個 App（資料夾）；null = 不在任何 App 底下，每個 App 都算。</param>
     private sealed record Rule(string? Type, string[] Classes, string? Name, bool Inherits, string Reason, string? Scope);
 
@@ -149,7 +158,7 @@ public sealed partial class AvaloniaProject
 
                 if (el.Name == ava + "ControlTheme" && (string?)el.Attribute(x + "Key") is { } themeKey
                     && TypeOfMarkup(themeKey) is { } themed)
-                    project._rules.Add(new Rule(themed, [], null, true, $"a ControlTheme in {rel} replaces the Fluent theme of {themed}", project.AppOf(rel)));
+                    project.AddRule(rel, new Rule(themed, [], null, true, $"a ControlTheme in {rel} replaces the Fluent theme of {themed}", project.AppOf(rel)));
 
                 if (el.Name == ava + "Style" && el.Attribute("Selector") is not null)
                     project.AddStyle(el, rel, project.AppOf(rel));
@@ -223,10 +232,27 @@ public sealed partial class AvaloniaProject
             if (outer.Name == ava + "Style" && outer.Attribute("Selector") is { } os) selector = os.Value;
             else if (outer.Name == ava + "ControlTheme" && outer.Attribute("TargetType") is { } tt) selector = tt.Value.Trim();
 
+        if (selector.Length > MaxSelectorLength)
+        {
+            Global(rel, $"an Avalonia style in {rel} has a selector longer than {MaxSelectorLength} characters");
+            return;
+        }
         var inherits = affecting.Any(p => Inherited.Contains(p) || Inherited.Contains(Last(p)));
         var reason = $"an Avalonia style (Selector=\"{selector.Trim()}\" in {rel}) sets {string.Join(", ", affecting.Distinct())}";
         foreach (var alternative in SplitTopLevel(selector, ','))
-            _rules.Add(Target(alternative, inherits, reason) with { Scope = scope });
+            if (!AddRule(rel, Target(alternative, inherits, reason) with { Scope = scope })) return;
+    }
+
+    /// <summary>加一條規則；規則太多就改成把整個範圍擋下來，回 false 讓呼叫端停手。</summary>
+    private bool AddRule(string rel, Rule rule)
+    {
+        if (_rules.Count >= MaxRules)
+        {
+            Global(rel, $"the project has more than {MaxRules} Avalonia style rules");
+            return false;
+        }
+        _rules.Add(rule);
+        return true;
     }
 
     private static string Last(string property) => property.Contains('.') ? property[(property.LastIndexOf('.') + 1)..] : property;
