@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Avalonia 的兩份量測資料（還沒有任何分析用到，ROADMAP 0.x 第 6 項的第一步）。** 行為完全沒變：
+  Avalonia 的檔照舊「找到、點名、不分析」。
+  - `data/avalonia-fluent-chrome.json`：Avalonia 12.2.2 `FluentTheme` 下 19 種內建控制項的外框（Button 18、CheckBox 28、
+    TextBox 18 且最小 64、ComboBox 44⋯），格式跟 `control-chrome.json` 一樣。`prototype/AvaloniaOracle --chrome-json` 在
+    headless 平台＋Skia 上量出來，不是抄主題 XAML；沒有範本的元素清單用反射問 Avalonia 自己的型別。
+    跟 WPF 的表**互不收對方的元素**（同樣叫 Button，WPF 是 4、Avalonia 是 18）。視窗外框與捲軸都是 0：
+    `Window.Width` 是客戶區寬，Fluent 的捲軸自動隱藏、疊在內容上。
+  - 內嵌的 Inter 3.019 度量（`Avalonia.Fonts.Inter` 帶的六個字重，`WithInterFont()` 實際用的檔）。
+    Inter 是 SIL Open Font License 1.1，可以隨套件走 —— 這是套件唯一帶的度量檔，商用字型照舊不帶。
+    用它算的寬度**無條件進位到整數**之後，跟 Avalonia 實際排出來的 28/28 相同（12～20pt × 7 個字串；
+    Avalonia 在 Windows、Ubuntu arm64／x64、macOS 上排出來逐字一樣）。套件大約多 270 KB。
+
 ## [0.15.0] - 2026-12-17
 
 ### Changed

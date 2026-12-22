@@ -1,0 +1,190 @@
+// 產生 XamlFit 要內建的兩份 Avalonia 資料。都由這支量出來，不手抄主題 XAML（XamlA11y 坑 124：常數存在 ≠ 樣式用了它）。
+//   --chrome-json <out>  Fluent 主題的控制項外框表，格式跟 src/XamlFit.Core/control-chrome.json 一樣（ChromeTable.Parse 讀得懂）
+//   --dump-inter <dir>   Avalonia.Fonts.Inter 內嵌的那幾支 Inter（WithInterFont() 實際用的版本），給 `xamlfit fonts export` 用
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Platform;
+using Avalonia.VisualTree;
+
+internal static class Generate
+{
+    private const double W = 100;   // 放進去的內容寬度
+
+    public static int DumpInter(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        foreach (var uri in AssetLoader.GetAssets(new Uri("avares://Avalonia.Fonts.Inter/Assets"), null))
+        {
+            using var s = AssetLoader.Open(uri);
+            var path = Path.Combine(dir, Path.GetFileName(uri.AbsolutePath));
+            using var f = File.Create(path);
+            s.CopyTo(f);
+            Console.WriteLine($"{path} {f.Length} bytes");
+        }
+        return 0;
+    }
+
+    private static Window Host(Control c)
+    {
+        var w = new Window { Width = 2000, Height = 2000, Content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, Children = { c } } };
+        w.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        return w;
+    }
+
+    private static Border Box() => new() { Width = W, Height = 10 };
+
+    /// <summary>內容控制項：放一個 100 寬的方塊，量控制項多寬。</summary>
+    private static double Around(Func<Control> make, Action<Control>? tweak = null)
+    {
+        var c = make();
+        c.HorizontalAlignment = HorizontalAlignment.Left;
+        tweak?.Invoke(c);
+        var w = Host(c);
+        var width = c.Bounds.Width - W;
+        w.Close();
+        return width;
+    }
+
+    /// <summary>文字框類：給控制項固定寬度，量裡面放內容的那一層剩多寬（內容寬不會往外撐，跟 WPF 那份的註記一樣）。</summary>
+    private static double Host<THost>(Func<Control> make, Action<Control>? tweak = null) where THost : Control
+    {
+        var c = make();
+        c.Width = 300;
+        c.HorizontalAlignment = HorizontalAlignment.Left;
+        tweak?.Invoke(c);
+        var w = Host(c);
+        var inner = c.GetVisualDescendants().OfType<THost>().FirstOrDefault();
+        var width = inner is null ? double.NaN : 300 - inner.Bounds.Width;
+        w.Close();
+        return width;
+    }
+
+    private static double Sum(Thickness t) => t.Left + t.Right;
+
+    public static int ChromeJson(string outPath)
+    {
+        var rows = new List<(string Name, double Chrome, double? Pad, double? Border, string? PadMode, string? BorderMode, double MinWidth, string? Note)>();
+
+        void Content(string name, Func<Control> make, string? note = null)
+        {
+            var probe = make();
+            var host = Host(probe);
+            var pad = probe is TemplatedControl t ? Sum(t.Padding) : 0;
+            var border = probe is TemplatedControl t2 ? Sum(t2.BorderThickness) : 0;
+            var min = probe.MinWidth;
+            host.Close();
+            var chrome = Around(make);
+            // 明寫 Padding=0／BorderThickness=0：少掉的正好是預設值 → replace；沒變 → ignore；其他 → 不寫（當成疊加，保守的那一邊）
+            var noPad = Around(make, c => ((TemplatedControl)c).Padding = new Thickness(0));
+            var noBorder = Around(make, c => ((TemplatedControl)c).BorderThickness = new Thickness(0));
+            string? Mode(double without, double dflt) =>
+                Math.Abs(chrome - without - dflt) < 0.01 ? "replace" : Math.Abs(chrome - without) < 0.01 ? "ignore" : null;
+            rows.Add((name, chrome, pad, border, pad == 0 ? null : Mode(noPad, pad), border == 0 ? null : Mode(noBorder, border), min, note));
+        }
+
+        void Hosted<THost>(string name, Func<Control> make, string note) where THost : Control
+        {
+            var probe = make();
+            var host = Host(probe);
+            var pad = probe is TemplatedControl t ? Sum(t.Padding) : 0;
+            var border = probe is TemplatedControl t2 ? Sum(t2.BorderThickness) : 0;
+            var min = probe.MinWidth;
+            host.Close();
+            rows.Add((name, Host<THost>(make), pad, border, null, null, min, note));
+        }
+
+        Content("Button", () => new Button { Content = Box() });
+        Content("ToggleButton", () => new ToggleButton { Content = Box() });
+        Content("RepeatButton", () => new RepeatButton { Content = Box() });
+        Content("HyperlinkButton", () => new HyperlinkButton { Content = Box() });
+        Content("CheckBox", () => new CheckBox { Content = Box() });
+        Content("RadioButton", () => new RadioButton { Content = Box() });
+        Content("ToggleSwitch", () => new ToggleSwitch { Content = Box() }, "Content is the header above the switch; the switch itself is not in this width");
+        Content("Label", () => new Label { Content = Box() });
+        Content("ContentControl", () => new ContentControl { Content = Box() });
+        Content("UserControl", () => new UserControl { Content = Box() });
+        Content("ComboBoxItem", () => new ComboBoxItem { Content = Box() });
+        Content("ListBoxItem", () => new ListBoxItem { Content = Box() });
+        Content("TabItem", () => new TabItem { Header = Box() }, "Header width; Fluent sets the header FontSize to 24");
+        Content("MenuItem", () => new MenuItem { Header = Box() }, "a MenuItem outside a Menu (the popup-item template); top-level items in a Menu use another template");
+        Content("Expander", () => new Expander { IsExpanded = true, Header = new Border { Width = 1, Height = 1 }, Content = Box() }, "content width (expanded); the header is in headers.Expander");
+        Content("SplitButton", () => new SplitButton { Content = Box() });
+        Content("DropDownButton", () => new DropDownButton { Content = Box() });
+        Hosted<TextPresenter>("TextBox", () => new TextBox(), "measured via the templated text host (content width does not propagate)");
+        Content("ComboBox", () => new ComboBox { ItemsSource = new object[] { Box() }, SelectedIndex = 0 }, "Avalonia sizes the box to the selected item (WPF does not); includes the drop-down glyph");
+
+        // 標題：Expander 的標題列比標題內容多出多少
+        var exp = new Expander { Header = Box(), HorizontalAlignment = HorizontalAlignment.Left };
+        var ew = Host(exp);
+        var expanderHeader = exp.Bounds.Width - W;
+        ew.Close();
+
+        // 視窗：headless 平台沒有外框，Window.Width 就是客戶區寬
+        var win = new Window { Width = 500, Height = 300, Content = new Border() };
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var windowFrame = 500 - ((Control)win.Content!).Bounds.Width;
+        win.Close();
+
+        // 捲軸：Fluent 的捲軸預設自動隱藏、疊在內容上 —— 量內容真的少了多少
+        var inner = new Border { Height = 5000, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var sv = new ScrollViewer { Width = 300, Height = 200, Content = inner };
+        var sw = Host(sv);
+        var scrollBar = 300 - inner.Bounds.Width;
+        sw.Close();
+
+        var sb = new StringBuilder();
+        sb.Append("{\n  \"schemaVersion\": 2,\n");
+        sb.Append($"  \"generatedOn\": \"{DateTime.UtcNow:yyyy-MM-dd}\",\n");
+        sb.Append($"  \"theme\": \"Avalonia Fluent {typeof(Application).Assembly.GetName().Version!.ToString(3)}\",\n");
+        sb.Append($"  \"dotnet\": \"{Environment.Version}\",\n");
+        sb.Append("  \"note\": \"Horizontal chrome in DIPs around the content of Avalonia's built-in controls under FluentTheme. Generated by prototype/AvaloniaOracle --chrome-json (headless platform + Skia), not hand-copied. Same fields as control-chrome.json; the chrome widths do not depend on the font (checked with Inter, Segoe UI, DejaVu Sans and Helvetica).\",\n");
+        sb.Append(Invariant($"  \"scrollBarWidth\": {scrollBar},\n"));
+        sb.Append("  \"scrollBarWidthNote\": \"Fluent scroll bars auto-hide and overlay the content, so the content keeps its width (measured: ScrollViewer 300 wide, content height 5000).\",\n");
+        sb.Append(Invariant($"  \"windowFrame\": {windowFrame},\n"));
+        sb.Append("  \"windowFrameNote\": \"Avalonia's Window.Width is the client width (measured on the headless platform). Not yet confirmed against desktop windows with system decorations.\",\n");
+        sb.Append(Invariant($"  \"windowFrameThreeD\": {windowFrame},\n"));
+        sb.Append(Invariant($"  \"headers\": {{ \"Expander\": {expanderHeader} }},\n"));
+        sb.Append("  \"headersNote\": \"Expander: header row width minus the header content (MinWidth 96 still applies to the whole control).\",\n");
+        // 沒有控制項範本的元素：反射問的（不是 TemplatedControl 的 Control），不是憑印象列
+        var candidates = new[] { "Grid", "StackPanel", "DockPanel", "WrapPanel", "Canvas", "UniformGrid", "RelativePanel", "Panel",
+            "VirtualizingStackPanel", "Border", "Viewbox", "Decorator", "LayoutTransformControl", "ContentPresenter", "ItemsPresenter",
+            "ScrollContentPresenter", "TextBlock", "SelectableTextBlock", "Image", "Rectangle", "Ellipse", "Path", "Line", "Polygon" };
+        var controlsAsm = typeof(Button).Assembly;
+        Type? Find(string n) => controlsAsm.GetType("Avalonia.Controls." + n) ?? controlsAsm.GetType("Avalonia.Controls.Presenters." + n)
+            ?? controlsAsm.GetType("Avalonia.Controls.Shapes." + n) ?? controlsAsm.GetType("Avalonia.Controls.Primitives." + n);
+        var noTemplate = candidates.Where(n => Find(n) is { } t && typeof(Control).IsAssignableFrom(t) && !typeof(TemplatedControl).IsAssignableFrom(t)).ToList();
+        var missing = candidates.Where(n => Find(n) is null).ToList();
+        if (missing.Count > 0) Console.Error.WriteLine("not found: " + string.Join(", ", missing));
+        sb.Append("  \"platform\": \"Avalonia\",\n");
+        sb.Append("  \"namespaces\": [\"https://github.com/avaloniaui\"],\n");
+        sb.Append($"  \"noTemplate\": [{string.Join(", ", noTemplate.Select(n => "\"" + n + "\""))}],\n");
+        sb.Append("  \"noTemplateNote\": \"Elements that are Controls but not TemplatedControls (checked by reflection), so they add no chrome of their own.\",\n");
+        sb.Append("  \"controls\": {\n");
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            var parts = new List<string> { Invariant($"\"chromeWidth\": {Math.Round(r.Chrome, 3)}") };
+            if (r.Pad is { } p) parts.Add(Invariant($"\"padding\": {p}"));
+            if (r.Border is { } b) parts.Add(Invariant($"\"border\": {b}"));
+            if (r.PadMode is { } pm) parts.Add($"\"paddingMode\": \"{pm}\"");
+            if (r.BorderMode is { } bm) parts.Add($"\"borderMode\": \"{bm}\"");
+            if (r.MinWidth > 0) parts.Add(Invariant($"\"minWidth\": {r.MinWidth}"));
+            if (r.Note is { } n) parts.Add($"\"note\": {JsonSerializer.Serialize(n)}");
+            sb.Append($"    \"{r.Name}\": {{ {string.Join(", ", parts)} }}{(i < rows.Count - 1 ? "," : "")}\n");
+        }
+        sb.Append("  }\n}\n");
+        File.WriteAllText(outPath, sb.ToString());
+        Console.Write(sb.ToString());
+        return 0;
+    }
+
+    private static string Invariant(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+}
