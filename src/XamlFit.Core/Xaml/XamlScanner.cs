@@ -255,7 +255,7 @@ public sealed partial class XamlScanner
     private XDocument LoadXaml(string path, string rel, bool lineInfo = false)
     {
         var doc = SafeXml.Load(path, lineInfo);
-        if (IsWinUiFamily(_options.NativeDialect)) WinUiRewrite.Rewrite(doc);
+        if (IsWinUiFamily(_options.NativeDialect)) WinUiRewrite.Rewrite(doc, _uidScopes.GetValueOrDefault(rel));
         else if (_options.NativeDialect is not null) AvaloniaRewrite.Rewrite(doc, _avaloniaProject, rel, _chrome.FontWeights);
         return doc;
     }
@@ -362,6 +362,9 @@ public sealed partial class XamlScanner
                     if (dialects[i] is null && !OwnsTheme(_avaloniaProject.ThemeOf(rels[i]))) dialects[i] = SkipDialect;
             }
         }
+
+        // WinUI 那幾趟：x:Uid 的字從所屬專案的 .resw 來（XamlScanner.Resw.cs）。要在改寫任何一份檔之前收：改寫要用範圍
+        if (IsWinUiFamily(native)) CollectResw(root, rels, dialects, stringTables);
 
         for (var i = 0; i < files.Count; i++)
         {
@@ -929,14 +932,7 @@ public sealed partial class XamlScanner
             || d.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         try
         {
-            string? project = null;
-            for (var d = dir; d is not null && Inside(d) && project is null; d = Path.GetDirectoryName(d))
-                project = Directory.EnumerateFiles(d)
-                    .Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-                        || f.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
-                        || f.EndsWith(".vcxproj", StringComparison.OrdinalIgnoreCase))
-                    .Order(StringComparer.Ordinal).FirstOrDefault();
-            if (project is null) return null;
+            if (NearestProject(fullRoot, dir) is not { } project) return null;
 
             if (Probe(fullRoot, project) != Reach.Safe) return null;
             var text = File.ReadAllText(project);
@@ -2391,6 +2387,10 @@ public sealed partial class XamlScanner
             if (dot >= 0 && dot + 1 < path.Length) return path[(dot + 1)..];
             return null;
         }
+
+        // ⚠ 要在 LocExtensionRegex 之前：它的鍵只收 [\w.]，帶專案範圍的 x:Uid 鍵會被截成範圍的第一段
+        m = UidKeyRegex().Match(markup);
+        if (m.Success) return m.Groups["key"].Value;
 
         m = LocExtensionRegex().Match(markup);
         return m.Success ? m.Groups["key"].Value : null;

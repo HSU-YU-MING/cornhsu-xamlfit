@@ -364,9 +364,112 @@ public class WinUiMeasureTests
             var hello = scan.Sites.Single(s => s.Text == "Hello");
             Assert.Equal(160, hello.Width.Px, 3);
             Assert.DoesNotContain(scan.Sites, s => s.Text == "Hi");
-            Assert.Contains(scan.Sites, s => s.ResourceKey == "Greeting.Text");
+            Assert.Contains(scan.Sites, s => s.ResourceKey == "App/App.csproj|Greeting.Text");
         }
         finally { Cleanup(dir); }
+    }
+
+    // ── .resw：x:Uid 的字從所屬專案的 Resources.resw 來（XamlScanner.Resw.cs）──
+
+    private static string Resw(params (string Key, string Value)[] entries) =>
+        "<root>" + string.Concat(entries.Select(e => $"<data name=\"{e.Key}\" xml:space=\"preserve\"><value>{e.Value}</value></data>")) + "</root>";
+
+    private static string UidPage(string element) => $"<Page {WinNs}>{element}</Page>";
+
+    /// <summary>來源語言的 .resw 給「目前多寬」，其他語言的拿去 check；資料夾名稱的大小寫不拘（PowerToys 是 en-us）。</summary>
+    [Fact]
+    public void Uid_text_comes_from_the_projects_resw()
+    {
+        var dir = TempProject(
+            ("App/App.csproj", WinUi3Project),
+            ("App/MainPage.xaml", UidPage("<Button Width=\"80\" x:Uid=\"Save\" Content=\"S\"/>")),
+            ("App/Strings/en-us/Resources.resw", Resw(("Save.Content", "Save"))),
+            ("App/Strings/de-DE/Resources.resw", Resw(("Save.Content", "Speichern unter einem neuen Namen"))));
+        try
+        {
+            var scan = Scanner(winUi: true).Scan(dir);
+            var neutral = Assert.Single(scan.Strings, s => s.Culture == ResxReader.NeutralCulture);
+            Assert.Equal("Save", neutral.Values["App/App.csproj|Save.Content"]);
+            var site = Assert.Single(scan.Sites, s => s.ResourceKey == "App/App.csproj|Save.Content");
+            Assert.Equal("Save", site.SourceText);
+
+            var fonts = Fonts();
+            var budget = new BudgetAnalyzer(fonts, MonoFamily).Analyze(scan, "");
+            var result = new CheckAnalyzer(fonts, MonoFamily, 0).Analyze(scan, budget, scan.Strings, pseudo: false);
+            var finding = Assert.Single(result.Findings, f => f.Kind == FitKind.Overflow);
+            Assert.Equal("de-DE", finding.Culture);
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>
+    /// 同一個鍵在兩個專案是兩句話：各量各的。⚠ 併成一張表的話，後讀到的那一份會被另一個專案的字蓋掉（或反過來），
+    /// 錯在哪一邊都說不準。巢狀專案的 .resw 也不歸外面那個。
+    /// </summary>
+    [Fact]
+    public void Each_project_reads_its_own_resw()
+    {
+        var dir = TempProject(
+            ("A/A.csproj", WinUi3Project),
+            ("A/Page.xaml", UidPage("<TextBlock x:Uid=\"Title\"/>")),
+            ("A/Strings/en-US/Resources.resw", Resw(("Title.Text", "Short"))),
+            ("B/B.csproj", WinUi3Project),
+            ("B/Page.xaml", UidPage("<TextBlock x:Uid=\"Title\"/>")),
+            ("B/Strings/en-US/Resources.resw", Resw(("Title.Text", "A much longer title"))),
+            ("B/Inner/Inner.csproj", WinUi3Project),
+            ("B/Inner/Page.xaml", UidPage("<TextBlock x:Uid=\"Other\"/>")),
+            ("B/Inner/Strings/en-US/Resources.resw", Resw(("Other.Text", "Inner"))));
+        try
+        {
+            var scan = Scanner(winUi: true).Scan(dir);
+            Assert.Equal("Short", Assert.Single(scan.Sites, s => s.ResourceKey == "A/A.csproj|Title.Text").SourceText);
+            Assert.Equal("A much longer title", Assert.Single(scan.Sites, s => s.ResourceKey == "B/B.csproj|Title.Text").SourceText);
+            var keys = scan.Strings.SelectMany(s => s.Values.Keys).ToList();
+            Assert.Contains("B/Inner/Inner.csproj|Other.Text", keys);
+            Assert.DoesNotContain("B/B.csproj|Other.Text", keys);
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>專案的 DefaultLanguage 那一份才是來源語言；en-US 在這裡是譯文。</summary>
+    [Fact]
+    public void The_default_language_resw_is_the_source()
+    {
+        var project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><UseWinUI>true</UseWinUI><DefaultLanguage>zh-tw</DefaultLanguage></PropertyGroup></Project>";
+        var dir = TempProject(
+            ("App/App.csproj", project),
+            ("App/Page.xaml", UidPage("<TextBlock x:Uid=\"Hi\"/>")),
+            ("App/Strings/zh-TW/Resources.resw", Resw(("Hi.Text", "你好"))),
+            ("App/Strings/en-US/Resources.resw", Resw(("Hi.Text", "Hello"))));
+        try
+        {
+            var scan = Scanner(winUi: true).Scan(dir);
+            Assert.Equal("你好", Assert.Single(scan.Sites, s => s.ResourceKey == "App/App.csproj|Hi.Text").SourceText);
+            Assert.Contains(scan.Strings, s => s.Culture == "en-US" && s.Values.ContainsKey("App/App.csproj|Hi.Text"));
+        }
+        finally { Cleanup(dir); }
+    }
+
+    [Theory]
+    [InlineData("App/Strings/en-us/Resources.resw", "Resources", "en-US")]
+    [InlineData("App/Strings/zh-hant-tw/Resources.resw", "Resources", "zh-Hant-TW")]
+    [InlineData("App/Strings/Resources.lang-de-de.resw", "Resources", "de-DE")]
+    [InlineData("App/Strings/Resources.scale-100_language-fr.resw", "Resources", "fr")]
+    [InlineData("App/Strings/Resources.resw", "Resources", null)]
+    [InlineData("App/Strings/lang-ja/Errors.resw", "Errors", "ja")]
+    public void Resw_language_comes_from_the_file_name_or_its_folder(string path, string map, string? culture)
+    {
+        var id = XamlScanner.ReswIdentity(path);
+        Assert.NotNull(id);
+        Assert.Equal(map, id.Value.Map);
+        Assert.Equal(culture, id.Value.Culture);
+    }
+
+    /// <summary>檔名有別的限定詞、沒有語言的（高對比那一份）不是預設的字。</summary>
+    [Fact]
+    public void A_resw_qualified_by_something_else_is_not_read()
+    {
+        Assert.Null(XamlScanner.ReswIdentity("App/Strings/Resources.contrast-high.resw"));
     }
 
     /// <summary>WinUI 的字用 WinUI 的字型與字級量（14），不是 WPF 那一趟的預設字級（這裡 10）。</summary>

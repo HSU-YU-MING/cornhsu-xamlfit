@@ -706,20 +706,24 @@ WinUI 3 的檔不用任何設定就會量。WinUI 與 UWP 寫的是同一種 XAM
 UWP 專案用自己的表量（見 [UWP](#uwp)）。Uno（`Uno.Sdk`：別的平台不是 WinUI 畫的）與往上找不到
 專案檔的照舊「找到、點名、不分析」，主控台會說為什麼。
 
-用到的東西都拿 `prototype/WinUiOracle` 量過（Windows App SDK 1.7，真的 WinUI 3 視窗；55 個版面案例，
-52 個一樣、3 個偏保守、沒有高估）：預設主題的內距表、**Segoe UI 14**（主題的
+用到的東西都拿 `prototype/WinUiOracle` 量過（Windows App SDK 1.7，真的 WinUI 3 視窗；76 個版面案例，
+73 個一樣、3 個偏保守、沒有高估）：預設主題的內距表、**Segoe UI 14**（主題的
 `ContentControlThemeFontFamily` 與 `ControlContentThemeFontSize`），以及照 WinUI 的版面捨入，在 100%
 **把字寬進位到整數像素**。Segoe UI 要在你的度量檔裡，跟 WPF 一樣。
 
 **哪些情況會說量不到，而不是用猜的**：
 
-- 這一版還沒跟 WinUI 對照過的控制項（`NavigationView`、`ComboBox`、`Expander`、`ContentPresenter`、
-  community toolkit 的控制項⋯ —— 會說是哪一個）；
-- 不是 0 的 `Grid.ColumnSpacing`、`CharacterSpacing`、`OpticalMarginAlignment`，不是字面數字的
-  `StackPanel` `Spacing` 或面板 `Padding`；
+- 這一版還沒跟 WinUI 對照過的控制項（`NavigationView`、`Expander`、`ContentPresenter`、
+  community toolkit 的控制項⋯ —— 會說是哪一個），以及放在 `Auto` 欄裡的 `ComboBox`（寬度跟著選中的那一項）；
+- 不是 0 的 `CharacterSpacing`、`OpticalMarginAlignment`，不是字面數字的 `StackPanel` `Spacing`、
+  `Grid.ColumnSpacing` 或面板 `Padding`，樣式設的 `Spacing`／`ColumnSpacing`，以及子元素的
+  `Grid.Column`／`Grid.ColumnSpan` 不是字面值（或同一個檔有 `Setter` 設它）的 `ColumnSpacing` Grid；
 - 不在專案裡的樣式 —— 包括 WinUI 自己的具名樣式，例如 `AccentButtonStyle`、`SubtitleTextBlockStyle`；
-- 來自 `x:Uid` 的字。`.resw` 的值會蓋掉 XAML 上寫的，所以字面值不是畫面上的字；那個位置是資源字串
-  （`Key.Property`），而 `.resw` 還不讀。
+- `x:Uid="/Other/Key"`：指到別的資源對應。
+
+`x:Uid` 的字從 `.resw` 讀，不看 XAML 上寫的（`.resw` 的值會蓋掉它）。每個專案讀自己的 `Resources.resw`
+（`Strings/<語言>/Resources.resw` 或 `Resources.lang-<語言>.resw`），鍵帶著專案檔，所以同一個 repo 裡兩個專案用同一個鍵
+也不會拿到對方的字。專案的 `<DefaultLanguage>`（沒寫是 en-US）那一份是來源語言，其他的拿去 `check`。
 
 量之前會改寫的：`{x:Bind}` 跟 `{Binding}` 一樣是資料、`{ThemeResource}` 當 `{DynamicResource}`、
 水平 `StackPanel` 的 `Spacing` 變成左邊距、`Grid`／`StackPanel` 的 `Padding` 或 `BorderThickness`
@@ -752,11 +756,12 @@ UWP 畫控制項的方式跟 WinUI 3 不同，而且還看 App 載入哪一套�
 錯在「放得下」那一邊。
 
 用到的東西都拿 `prototype/UwpOracle` 量過（Windows 11 上用 XAML Island 裝真的 `Windows.UI.Xaml`；
-跟 WinUI 3 同一組 55 個版面案例，每張表都是 52 個一樣、3 個偏保守、沒有高估）：三套都是 **Segoe UI 14**
+跟 WinUI 3 同一組 76 個版面案例，每張表都是 73 個一樣、3 個偏保守、沒有高估）：三套都是 **Segoe UI 14**
 一般字重，在 100% 把字寬進位到整數像素。三張表在要緊的地方不一樣 —— WinUI 2 的 `DropDownButton`、
 `SplitButton` 跟 WinUI 3 的不同，`ListViewItem` 在 2.7 是 24 DIP、2.8 是 28 —— 所以不能拿一張頂另一張。
 
-已知的限制：系統樣式只在 Windows 11 上量過；哪些情況量不到，跟 WinUI 3 那一份清單一樣。
+系統樣式跟著 Windows 走，所以那張表另外在 Windows Server 2022（20348，Windows 10 那一代的 `Windows.UI.Xaml`）
+與 Server 2025（26100）上重量：19 種控制項跟 Windows 11 逐格相同。哪些情況量不到，跟 WinUI 3 那一份清單一樣。
 
 ### .NET MAUI 明文不做
 

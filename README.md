@@ -920,22 +920,29 @@ own tables (see [UWP](#uwp)). Uno (`Uno.Sdk`: other platforms are not drawn by W
 with no project file above them stay *found, named, not analysed*, and the console says why.
 
 What it uses, all measured with `prototype/WinUiOracle` (Windows App SDK 1.7, a real WinUI 3
-window; 55 layout cases, 52 identical, 3 conservative, none over-estimated): the default theme's
+window; 76 layout cases, 73 identical, 3 conservative, none over-estimated): the default theme's
 chrome table, **Segoe UI 14** (the theme's `ContentControlThemeFontFamily` and
 `ControlContentThemeFontSize`), and text widths **rounded up to whole pixels** at 100 % the way
 WinUI's layout rounding does. Segoe UI has to be in your metrics file, like for WPF.
 
 **What makes a text site blocked instead of guessed at**:
 
-- a control this version has not compared against WinUI (`NavigationView`, `ComboBox`,
-  `Expander`, `ContentPresenter`, community toolkit controls… — it says which);
-- `Grid.ColumnSpacing`, `CharacterSpacing` or `OpticalMarginAlignment` that is not zero, a
-  `StackPanel` `Spacing` or panel `Padding` that is not a literal number;
+- a control this version has not compared against WinUI (`NavigationView`, `Expander`,
+  `ContentPresenter`, community toolkit controls… — it says which), and a `ComboBox` in an
+  `Auto` column (its width follows the selected item);
+- `CharacterSpacing` or `OpticalMarginAlignment` that is not zero, a `StackPanel` `Spacing`,
+  `Grid.ColumnSpacing` or panel `Padding` that is not a literal number, a `Spacing` or
+  `ColumnSpacing` set by a style, and a `ColumnSpacing` grid whose children's `Grid.Column` or
+  `Grid.ColumnSpan` is not a literal (or is set by a `Setter` in the same file);
 - a style that is not in the project — including WinUI's own named styles such as
   `AccentButtonStyle` or `SubtitleTextBlockStyle`;
-- text that comes from `x:Uid`. The `.resw` value replaces what the XAML says, so the literal is
-  not what is on screen; the site is a resource string (`Key.Property`), and `.resw` files are not
-  read yet.
+- `x:Uid="/Other/Key"`, which points into another resource map.
+
+Text that comes from `x:Uid` is read from `.resw`, not from the XAML: the `.resw` value replaces
+what the XAML says. Each project reads its own `Resources.resw` (`Strings/<language>/Resources.resw`
+or `Resources.lang-<language>.resw`), keyed by the project file, so two projects in one repo that
+use the same key do not borrow each other's text. The project's `<DefaultLanguage>` (en-US when
+absent) is the source language; the others are what `check` checks.
 
 What it rewrites before measuring: `{x:Bind}` is data like `{Binding}`, `{ThemeResource}` is
 `{DynamicResource}`, a horizontal `StackPanel`'s `Spacing` becomes left margins, and a
@@ -973,14 +980,15 @@ and a project that references `Microsoft.UI.Xaml` but whose `App.xaml` merges no
 would under-count a `Button` by 4 px, on the *it fits* side.
 
 What it uses, measured with `prototype/UwpOracle` (real `Windows.UI.Xaml` hosted in a XAML Island
-on Windows 11; the same 55 layout cases as WinUI 3, per table 52 identical, 3 conservative, none
+on Windows 11; the same 76 layout cases as WinUI 3, per table 73 identical, 3 conservative, none
 over-estimated): **Segoe UI 14** regular for all three, and widths rounded up to whole pixels at
 100 %. The tables differ where it matters — WinUI 2's `DropDownButton` and `SplitButton` are not
 WinUI 3's, and `ListViewItem` is 24 DIP in 2.7 but 28 in 2.8 — so none of them stands in for
 another.
 
-Known limits: the system styles were measured on Windows 11 only; what blocks a site is the same
-list as for WinUI 3.
+The system styles come with Windows, so the table was measured again on Windows Server 2022
+(build 20348, the Windows 10 generation of `Windows.UI.Xaml`) and Server 2025 (26100): all 19
+controls identical to Windows 11. What blocks a site is the same list as for WinUI 3.
 
 ### .NET MAUI will not be added
 

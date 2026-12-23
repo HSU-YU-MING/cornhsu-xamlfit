@@ -82,14 +82,16 @@ public static class WinUiRewrite
 
     private const string XamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-    public static bool Rewrite(XDocument doc)
+    /// <param name="uidScope">x:Uid 的資源鍵前面加的專案範圍（<see cref="XamlScanner.UidScopeSeparator"/> 隔開）；
+    /// null = 不加（對照程式、單元測試）。為什麼要加見 <c>XamlScanner.Resw.cs</c>。</param>
+    public static bool Rewrite(XDocument doc, string? uidScope = null)
     {
         if (doc.Root is not { } root) return false;
         XNamespace wpf = WpfNamespace;
         XNamespace x = XamlNamespace;
 
         foreach (var el in root.DescendantsAndSelf())
-            if (el.Attribute(x + "Uid") is { } uid) Uid(el, uid.Value.Trim());
+            if (el.Attribute(x + "Uid") is { } uid) Uid(el, uid.Value.Trim(), uidScope);
 
         // 樣式或 VisualState 的 Setter 設 Grid.Column／ColumnSpan 時，子元素在哪一欄改寫時讀不到 —— ColumnSpacing 換不了。
         // 要在改名之前找：Setter 不在 Modelled 裡，改完名字就在別的命名空間了（這裡只看名字，不看命名空間）
@@ -142,7 +144,7 @@ public static class WinUiRewrite
     /// <c>x:Uid</c>：這個元素的文字屬性換成資源鍵「Uid.屬性」（<c>{loc:Uid …}</c>，掃描器認得的本地化標記延伸寫法）。
     /// <c>/Other/Key</c> 這種指到別的 .resw 的寫法、或鍵裡有別的字元 → 這個元素搬進「沒建模」：字從哪一份來這裡不讀。
     /// </summary>
-    private static void Uid(XElement el, string uid)
+    private static void Uid(XElement el, string uid, string? scope)
     {
         if (XamlScanner.TextPropertyOf(el.Name.LocalName) is not { } property) return;
         if (uid.Length == 0 || !uid.All(c => char.IsLetterOrDigit(c) || c is '_' or '.'))
@@ -150,7 +152,8 @@ public static class WinUiRewrite
             el.Name = Unmodelled(el.Name.LocalName, "its text comes from x:Uid \"" + uid + "\" in a .resw this tool cannot locate");
             return;
         }
-        el.SetAttributeValue(property, "{loc:Uid " + uid + "." + property + "}");
+        var key = uid + "." + property;
+        el.SetAttributeValue(property, "{loc:Uid " + (scope is null ? key : scope + XamlScanner.UidScopeSeparator + key) + "}");
     }
 
     private static XName Unmodelled(string local, string why) =>

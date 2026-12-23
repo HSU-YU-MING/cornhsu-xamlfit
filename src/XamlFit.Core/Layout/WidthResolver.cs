@@ -2382,7 +2382,7 @@ public sealed class WidthResolver
             return $"<{panel.Name.LocalName}>'s {property} was written for a vertical panel, but a style makes it horizontal";
         var styled = _styles.ResolveEx(panel, property, inheritable: false);
         if (styled.Kind == ResolveKind.NotSet) return null;
-        if (styled.IsValue && double.TryParse(styled.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v == 0) return null;
+        if (styled.IsValue && double.TryParse(styled.Value?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v == 0) return null;
         return $"WinUI: <{panel.Name.LocalName}>'s {property} comes from a style, which is not modelled";
     }
 

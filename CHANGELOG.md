@@ -12,9 +12,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   版面規則拿 `prototype/WinUiOracle --layout` 對照真的 WinUI 3 視窗（Windows App SDK 1.7）：55 案 52 一致、3 案偏保守、0 案高估；
   WinUI 的字寬跟 Segoe UI 的度量 108/108 相同。
   **WinUI 3 與 UWP 的 XAML 長得一樣，內距卻不一樣**，所以分不出來的照舊「找到、點名、不分析」：UWP、Uno、往上找不到專案檔的。
-  **讀不懂的一律量不到**：還沒對照過的控制項（NavigationView、ComboBox、Expander、ContentPresenter、社群工具包的控制項⋯）、
-  不是 0 的 `ColumnSpacing`／`CharacterSpacing`、專案外的樣式（包括 WinUI 自己的 `AccentButtonStyle` 這類具名樣式）。
-  `x:Uid` 的字是 .resw 的值、不是 XAML 上寫的字 —— 那個位置當成資源字串（`Key.Property`）；.resw 還不讀。
+  **讀不懂的一律量不到**：還沒對照過的控制項（NavigationView、Expander、ContentPresenter、社群工具包的控制項⋯）、
+  不是 0 的 `CharacterSpacing`、專案外的樣式（包括 WinUI 自己的 `AccentButtonStyle` 這類具名樣式）。
+  `x:Uid` 的字是 .resw 的值、不是 XAML 上寫的字 —— 那個位置當成資源字串（`Key.Property`），字從專案的 .resw 來（見下面）。
   - `--rules` 的框架一節：WinUI 3 從「找到、點名、不分析」搬到「讀取」。
   - 語料（`scripts/corpus-fetch.sh`）多抓專案檔，不然語料裡的 WinUI 3 專案分不出來、對這個改動會回報「沒有漂移」。
     專案檔也讓 WPF 佈景套件的版本讀得到，所以凍結表裡 WPF 那邊也有幾種理由的位置數變了（main 跑同一份語料一樣）。
@@ -64,6 +64,16 @@ This project follows [Semantic Versioning](https://semver.org/).
     `check` 多一行「uwp font」。
   - `prototype/WinUiOracle` 的 Chrome.cs、Layout.cs 改成兩支對照程式共用（`#if UWP_ORACLE`），重產 `winui-chrome.json` 時說明文字會略有不同。
   - 中文 README 補上原本漏掉的 WinUI 3 一節。
+- **WinUI 3 與 UWP 的 ComboBox、`Grid.ColumnSpacing` 量得到了。** ComboBox 的內距從顯示選中項目的 ContentPresenter 量
+  （含下拉箭頭那一欄：WinUI 3 與 WinUI 2 是 50、UWP 系統樣式 44），四張表各加一列。`ColumnSpacing` 換成欄與欄之間的空白欄
+  （第 c 欄變 2c、跨 k 欄變 2k−1），子元素的欄號讀不出來、或同一個檔有 Setter 設 `Grid.Column` 的，那個 Grid 量不到。
+  `Auto` 欄裡的 ComboBox 寬度照選中的那一項決定，那種位置維持量不到。
+  **樣式設的 `Spacing`／`ColumnSpacing` 以前被當成 0**（WinUiOracle：WinUI 實際 343、工具 363，高估），現在那個面板量不到；
+  為垂直面板寫的 `Spacing` 被樣式改成水平的也一樣。`--layout` 73 案（WinUI 3 與三張 UWP 表）0 案高估。
+- **WinUI 3／UWP 的 `x:Uid` 讀 .resw 了。** 每個專案讀它自己的 `Resources.resw`（`Strings/<語言>/Resources.resw`、
+  `Resources.lang-<語言>.resw`，資料夾名稱大小寫不拘），鍵前面帶專案檔的相對路徑 —— PowerToys 這種一個 repo 幾十個專案的，
+  同一個鍵在不同專案是不同的字，不會互相蓋掉。專案的 `<DefaultLanguage>`（沒寫是 en-US）那一份是來源語言，其他的拿去 `check`。
+  巢狀的專案各讀各的；別的資源對應（`x:Uid="/Errors/Key"`）、帶其他限定詞的檔（`Resources.contrast-high.resw`）照舊不讀。
 
 ### Upgrading
 - **專案裡有 UWP 的檔，結果會變**：以前那些檔是「不是 WPF、沒分析」，現在用系統樣式或 WinUI 2.7／2.8 的表量、會報 finding，
