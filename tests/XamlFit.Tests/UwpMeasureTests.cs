@@ -129,6 +129,45 @@ public class UwpMeasureTests
         finally { Cleanup(dir); }
     }
 
+    /// <summary>
+    /// 專案檔是被掃的 repo 的檔案：ApplicationDefinition 指到掃描根外面（往上跳、絕對路徑、UNC —— Windows 讀 UNC 會送出 NTLM 認證）
+    /// 一律不碰檔案系統，點名「在掃描範圍外」。
+    /// </summary>
+    [Theory]
+    [InlineData("..\\..\\Outside\\App.xaml")]
+    [InlineData("C:\\Windows\\App.xaml")]
+    [InlineData("\\\\server\\share\\App.xaml")]
+    [InlineData("/etc/App.xaml")]
+    public void An_app_definition_outside_the_scanned_folder_is_not_read(string include)
+    {
+        var dir = TempProject(AppProject(UwpProject($"<ApplicationDefinition Include=\"{include}\" />"), App()));
+        try
+        {
+            var scan = Scanner().Scan(dir);
+            Assert.DoesNotContain(scan.Sites, s => s.Text == "Save");
+            Assert.All(scan.ForeignFiles, f => Assert.Equal("UWP (App.xaml is outside the scanned folder: styles unknown)", f.Dialect));
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>方言名會印到主控台與 CI 紀錄：App.xaml 的屬性值不能原樣放進去（`::` 開頭的一行在 GitHub Actions 是指令）。</summary>
+    [Fact]
+    public void An_unknown_controls_resources_version_is_not_echoed()
+    {
+        var dir = TempProject(AppProject(UwpProject(WinUi2Ref("2.8.6")),
+            App("<muxc:XamlControlsResources ControlsResourcesVersion=\"&#10;::error::x\"/>")));
+        try
+        {
+            var scan = Scanner().Scan(dir);
+            Assert.All(scan.ForeignFiles, f =>
+            {
+                Assert.Equal("UWP + WinUI 2 (ControlsResourcesVersion is not Version2: not measured)", f.Dialect);
+                Assert.DoesNotContain("::", f.Dialect);
+            });
+        }
+        finally { Cleanup(dir); }
+    }
+
     /// <summary>類別庫（沒有 App.xaml）不知道被哪個 App 用、用哪一套樣式。</summary>
     [Fact]
     public void A_library_without_an_app_is_named_not_guessed()

@@ -207,7 +207,7 @@ internal static class Pipeline
             var byDialect = string.Join(", ", scan.ForeignFiles
                 .GroupBy(f => f.Dialect)
                 .OrderByDescending(g => g.Count())
-                .Select(g => $"{g.Key}: {g.Count()}"));
+                .Select(g => $"{CheckDiagnostics.ConsoleSafe(g.Key)}: {g.Count()}"));
             Console.Error.WriteLine(
                 L.Note($"  !! {scan.ForeignFiles.Count} file(s) are not WPF XAML ({byDialect}) and were NOT analysed. " +
                 "XamlFit's chrome table, default font and layout rules are WPF's."));

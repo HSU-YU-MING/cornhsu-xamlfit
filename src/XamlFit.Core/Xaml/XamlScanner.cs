@@ -979,14 +979,21 @@ public sealed partial class XamlScanner
     /// </summary>
     internal static string UwpDialectOf(string fullRoot, string project, string projectText)
     {
+        // ⚠ 專案檔、App.xaml、packages.config 都是被掃的 repo 的檔案（可能是陌生人的 PR）：
+        //   一律用 SafeXml 讀（不用正規式掃文字），App.xaml 的路徑只接受掃描根底下的相對路徑
+        //   —— 絕對路徑、UNC（\\server\share 會讓 Windows 送出 NTLM 認證）、往上跳出去的、連結，都不碰檔案系統。
         var projectDir = Path.GetDirectoryName(project)!;
-        var appRel = System.Text.RegularExpressions.Regex.Match(projectText,
-            @"<ApplicationDefinition\s+Include=""([^""]+)""", System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } m
-            ? m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar)
-            : "App.xaml";
-        var appPath = Path.Combine(projectDir, appRel);
-        var version = WinUi2Version(fullRoot, projectDir, projectText);
+        XDocument? proj;
+        try { proj = SafeXml.Load(project); }
+        catch (Exception) { proj = null; }
+
+        var appRel = proj?.Descendants().FirstOrDefault(e => e.Name.LocalName == "ApplicationDefinition")
+            ?.Attribute("Include")?.Value ?? "App.xaml";
+        var appPath = InsideRoot(fullRoot, projectDir, appRel);
+        if (appPath is null) return "UWP (App.xaml is outside the scanned folder: styles unknown)";
+        var version = proj is null ? "?" : WinUi2Version(fullRoot, projectDir, proj);
         if (!File.Exists(appPath)) return "UWP (no App.xaml next to the project: styles unknown)";
+        if (new FileInfo(appPath).LinkTarget is not null) return "UWP (App.xaml is a link: styles unknown)";
 
         XDocument app;
         try { app = SafeXml.Load(appPath); }
@@ -997,49 +1004,88 @@ public sealed partial class XamlScanner
             return version is null
                 ? UwpSystemDialect
                 : "UWP (references Microsoft.UI.Xaml but App.xaml merges no XamlControlsResources: styles unknown)";
+        // 屬性值不原樣放進方言名：方言名會印到主控台與 CI 的紀錄裡
         if ((string?)xcr.Attribute("ControlsResourcesVersion") is { } crv && crv != "Version2")
-            return $"UWP + WinUI 2 (ControlsResourcesVersion={crv}: not measured)";
+            return crv == "Version1"
+                ? "UWP + WinUI 2 (ControlsResourcesVersion=Version1: not measured)"
+                : "UWP + WinUI 2 (ControlsResourcesVersion is not Version2: not measured)";
         return version switch
         {
             null or "?" => "UWP + WinUI 2 (version not readable from the project: not measured)",
             "2.7" => UwpWinUi27Dialect,
             "2.8" => UwpWinUi28Dialect,
-            _ => $"UWP + WinUI {version} (not measured)",
+            _ => $"UWP + WinUI {version} (not measured)",   // version 只會是「數字.數字」（Two）
         };
+    }
+
+    /// <summary>
+    /// <paramref name="rel"/> 接在 <paramref name="dir"/> 後面、正規化之後還在掃描根底下 → 完整路徑；否則 null。
+    /// 絕對路徑、UNC、裝置路徑（<c>\\?\</c>）、磁碟代號開頭的一律 null，連 Path.GetFullPath 都不讓它碰。
+    /// </summary>
+    private static string? InsideRoot(string fullRoot, string dir, string rel)
+    {
+        rel = rel.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        if (rel.Length == 0 || Path.IsPathRooted(rel) || rel.Contains(':') || rel.Contains('$')) return null;
+        string full;
+        try { full = Path.GetFullPath(Path.Combine(dir, rel)); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return full.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp) ? full : null;
     }
 
     /// <summary>
     /// 專案參考的 Microsoft.UI.Xaml（WinUI 2）的前兩段版本號：PackageReference 的 Version（屬性或子元素）、
     /// 中央套件管理的 Directory.Packages.props、舊式的 packages.config。沒參考 → null；參考了但讀不出版本（寫成 MSBuild 屬性 <c>$(…)</c>）→ "?"。
+    /// 回傳值只會是 null、"?" 或「數字.數字」。
     /// </summary>
-    private static string? WinUi2Version(string fullRoot, string projectDir, string projectText)
+    private static string? WinUi2Version(string fullRoot, string projectDir, XDocument project)
     {
-        const string Id = @"""Microsoft\.UI\.Xaml""";
-        var opts = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline;
-        string? Two(string? v) => v is not null && System.Text.RegularExpressions.Regex.Match(v, @"^\[?(\d+)\.(\d+)") is { Success: true } m
-            ? $"{m.Groups[1].Value}.{m.Groups[2].Value}" : null;
-        bool references = false;
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(projectText,
-                     $@"<PackageReference\s+Include={Id}(?<attrs>[^>]*?)(?:/>|>(?<body>.*?)</PackageReference>)", opts))
+        const string Id = "Microsoft.UI.Xaml";
+        static bool IsId(XElement e, string attr) =>
+            string.Equals(((string?)e.Attribute(attr))?.Trim(), Id, StringComparison.OrdinalIgnoreCase);
+        static string? Two(string? v)
+        {
+            if (v is null) return null;
+            var parts = v.Trim().TrimStart('[').Split('.');
+            return parts.Length >= 2 && parts[0].Length is > 0 and <= 4 && parts[1].Length is > 0 and <= 4
+                && parts[0].All(char.IsAsciiDigit) && parts[1].All(char.IsAsciiDigit)
+                ? $"{parts[0]}.{parts[1]}" : "?";
+        }
+
+        var references = false;
+        foreach (var pr in project.Descendants().Where(e => e.Name.LocalName == "PackageReference" && IsId(e, "Include")))
         {
             references = true;
-            var attr = System.Text.RegularExpressions.Regex.Match(m.Groups["attrs"].Value, @"Version=""([^""]+)""", opts);
-            if (attr.Success) return Two(attr.Groups[1].Value);
-            var child = System.Text.RegularExpressions.Regex.Match(m.Groups["body"].Value, @"<Version>([^<]+)</Version>", opts);
-            if (child.Success) return Two(child.Groups[1].Value);
+            var v = (string?)pr.Attribute("Version")
+                    ?? pr.Elements().FirstOrDefault(e => e.Name.LocalName == "Version")?.Value;
+            if (v is not null) return Two(v);
         }
         var config = Path.Combine(projectDir, "packages.config");
-        if (File.Exists(config) && System.Text.RegularExpressions.Regex.Match(File.ReadAllText(config),
-                @"<package\s+id=""Microsoft\.UI\.Xaml""\s+version=""([^""]+)""", opts) is { Success: true } pc)
-            return Two(pc.Groups[1].Value);
+        if (File.Exists(config))
+        {
+            try
+            {
+                var pc = SafeXml.Load(config).Descendants()
+                    .FirstOrDefault(e => e.Name.LocalName == "package" && IsId(e, "id"));
+                if (pc is not null) return Two((string?)pc.Attribute("version"));
+            }
+            catch (Exception) { if (references) return "?"; }
+        }
         if (!references) return null;
-        // 中央套件管理：最近的一份 Directory.Packages.props
-        for (var d = projectDir; d is not null && d.Length >= fullRoot.Length; d = Path.GetDirectoryName(d))
+        // 中央套件管理：最近的一份 Directory.Packages.props（只在掃描根底下找）
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var d = projectDir; d is not null && (string.Equals(d, fullRoot, cmp) || d.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp));
+             d = Path.GetDirectoryName(d))
         {
             var cpm = Path.Combine(d, "Directory.Packages.props");
             if (!File.Exists(cpm)) continue;
-            return System.Text.RegularExpressions.Regex.Match(File.ReadAllText(cpm),
-                $@"<PackageVersion\s+Include={Id}\s+Version=""([^""]+)""", opts) is { Success: true } v ? Two(v.Groups[1].Value) : "?";
+            try
+            {
+                var pv = SafeXml.Load(cpm).Descendants()
+                    .FirstOrDefault(e => e.Name.LocalName == "PackageVersion" && IsId(e, "Include"));
+                return pv is null ? "?" : Two((string?)pv.Attribute("Version"));
+            }
+            catch (Exception) { return "?"; }
         }
         return "?";
     }
