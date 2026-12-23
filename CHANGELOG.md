@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.16.0] - 2026-12-23
 
 ### Added
 - **XamlFit 會量 WinUI 3 了，不用設定。** 專案檔（往上最近的 .csproj／.vbproj／.vcxproj，或它吃到的
