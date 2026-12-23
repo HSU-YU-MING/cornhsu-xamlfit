@@ -34,19 +34,30 @@ public sealed partial class XamlScanner
         var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var projectOfDir = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var scopeOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? ProjectOf(string dir)
+        {
+            if (!projectOfDir.TryGetValue(dir, out var project)) projectOfDir[dir] = project = NearestProject(fullRoot, dir);
+            return project;
+        }
 
         for (var i = 0; i < rels.Count; i++)
         {
             if (dialects[i] is not null) continue;
-            var dir = Path.GetDirectoryName(Path.Combine(fullRoot, rels[i])) ?? fullRoot;
-            if (!projectOfDir.TryGetValue(dir, out var project)) projectOfDir[dir] = project = NearestProject(fullRoot, dir);
-            if (project is null) continue;
-            if (!scopeOf.TryGetValue(project, out var scope))
-            {
-                scopeOf[project] = scope = UidScope(Rel(fullRoot, project));
-                ReadResw(fullRoot, project, scope, projectOfDir, stringTables);
-            }
+            if (ProjectOf(Path.GetDirectoryName(Path.Combine(fullRoot, rels[i])) ?? fullRoot) is not { } project) continue;
+            if (!scopeOf.TryGetValue(project, out var scope)) scopeOf[project] = scope = UidScope(Rel(fullRoot, project));
             _uidScopes[rels[i]] = scope;
+        }
+        if (scopeOf.Count == 0) return;
+
+        // ⚠ 從掃描根列舉一次，不是從每個專案資料夾：--exclude 的路徑是相對掃描根比的（跟 XAML 一樣），
+        //   從專案資料夾列舉的話使用者排除的資料夾照樣被讀。bin、obj、點開頭的資料夾與連結 EnumerateFiltered 本來就不進去。
+        var defaultLanguage = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in EnumerateFiltered(fullRoot, ".resw", _options.ExcludeGlobs))
+        {
+            // 歸屬是往上最近的專案檔：巢狀專案的 .resw 不算外面那個的
+            if (ProjectOf(Path.GetDirectoryName(file)!) is not { } owner || !scopeOf.TryGetValue(owner, out var scope)) continue;
+            if (!defaultLanguage.TryGetValue(owner, out var source)) defaultLanguage[owner] = source = DefaultLanguageOf(fullRoot, owner) ?? "en-US";
+            if (ReadResw(fullRoot, file, scope, source) is { } table) stringTables.Add(table);
         }
     }
 
@@ -75,29 +86,19 @@ public sealed partial class XamlScanner
     [GeneratedRegex(@"[^\w./-]")]
     private static partial Regex UnsafeScopeChar();
 
-    private static void ReadResw(string fullRoot, string project, string scope,
-        Dictionary<string, string?> projectOfDir,
-        List<(string Rel, string Culture, Dictionary<string, string> Values)> stringTables)
+    private static (string Rel, string Culture, Dictionary<string, string> Values)? ReadResw(
+        string fullRoot, string file, string scope, string defaultLanguage)
     {
-        var projectDir = Path.GetDirectoryName(project)!;
-        var defaultLanguage = DefaultLanguageOf(fullRoot, project) ?? "en-US";
-        foreach (var file in EnumerateFiltered(projectDir, ".resw", []))
-        {
-            // ⚠ 被掃的 repo 可能是陌生人的 PR：連結（junction、符號連結）指到哪裡都不讀
-            if (Probe(fullRoot, file) != Reach.Safe) continue;
-            var dir = Path.GetDirectoryName(file)!;
-            if (!projectOfDir.TryGetValue(dir, out var owner)) projectOfDir[dir] = owner = NearestProject(fullRoot, dir);
-            if (!string.Equals(owner, project, StringComparison.OrdinalIgnoreCase)) continue;   // 更裡面那個專案的
+        // ⚠ 被掃的 repo 可能是陌生人的 PR：連結（junction、符號連結）指到哪裡都不讀
+        if (Probe(fullRoot, file) != Reach.Safe) return null;
+        if (ReswIdentity(file) is not { } id || !id.Map.Equals("Resources", StringComparison.OrdinalIgnoreCase)) return null;
+        var culture = id.Culture is null || id.Culture.Equals(defaultLanguage, StringComparison.OrdinalIgnoreCase)
+            ? ResxReader.NeutralCulture : id.Culture;
+        if (ResxReader.ReadFile(file, culture) is not { } table) return null;
 
-            if (ReswIdentity(file) is not { } id || !id.Map.Equals("Resources", StringComparison.OrdinalIgnoreCase)) continue;
-            var culture = id.Culture is null || id.Culture.Equals(defaultLanguage, StringComparison.OrdinalIgnoreCase)
-                ? ResxReader.NeutralCulture : id.Culture;
-            if (ResxReader.ReadFile(file, culture) is not { } table) continue;
-
-            var values = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (key, value) in table.Values) values[scope + UidScopeSeparator + key] = value;
-            stringTables.Add((Rel(fullRoot, file), culture, values));
-        }
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in table.Values) values[scope + UidScopeSeparator + key] = value;
+        return (Rel(fullRoot, file), culture, values);
     }
 
     /// <summary>專案檔的 <c>&lt;DefaultLanguage&gt;</c>（SafeXml 讀；讀不了、沒寫是 null）。</summary>

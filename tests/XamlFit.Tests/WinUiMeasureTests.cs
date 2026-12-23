@@ -265,15 +265,15 @@ public class WinUiMeasureTests
 
     // ── 掃描：專案檔分出 WinUI 3，兩趟併在一起 ──
 
-    private static XamlScanner Scanner(bool winUi)
+    private static XamlScanner Scanner(bool winUi, string[]? exclude = null)
     {
         var fonts = Fonts();
         var pass = winUi
             ? new XamlScanner(ChromeTable.WinUi(),
-                new ScanOptions { NativeDialect = XamlScanner.WinUi3Dialect, DefaultFontFamily = MonoFamily, DefaultFontSize = 14, DefaultFontPinned = true },
+                new ScanOptions { NativeDialect = XamlScanner.WinUi3Dialect, DefaultFontFamily = MonoFamily, DefaultFontSize = 14, DefaultFontPinned = true, ExcludeGlobs = exclude ?? [] },
                 fonts.ForWinUi([1.0]))
             : null;
-        return new XamlScanner(Chrome, new ScanOptions { DefaultFontFamily = MonoFamily, DefaultFontSize = MonoSize }, fonts) { WinUi = pass };
+        return new XamlScanner(Chrome, new ScanOptions { DefaultFontFamily = MonoFamily, DefaultFontSize = MonoSize, ExcludeGlobs = exclude ?? [] }, fonts) { WinUi = pass };
     }
 
     private const string WinUi3Project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><UseWinUI>true</UseWinUI></PropertyGroup></Project>";
@@ -427,6 +427,24 @@ public class WinUiMeasureTests
             var keys = scan.Strings.SelectMany(s => s.Values.Keys).ToList();
             Assert.Contains("B/Inner/Inner.csproj|Other.Text", keys);
             Assert.DoesNotContain("B/B.csproj|Other.Text", keys);
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>--exclude 排除的資料夾裡的 .resw 不讀（路徑跟 XAML 一樣相對掃描根比）。</summary>
+    [Fact]
+    public void An_excluded_resw_is_not_read()
+    {
+        var dir = TempProject(
+            ("App/App.csproj", WinUi3Project),
+            ("App/Page.xaml", UidPage("<TextBlock x:Uid='Hi'/>")),
+            ("App/Strings/en-US/Resources.resw", Resw(("Hi.Text", "Hello"))),
+            ("App/Strings/de-DE/Resources.resw", Resw(("Hi.Text", "Hallo"))));
+        try
+        {
+            var scan = Scanner(winUi: true, exclude: ["/App/Strings/de-DE/"]).Scan(dir);
+            Assert.Contains(scan.Strings, s => s.Culture == ResxReader.NeutralCulture);
+            Assert.DoesNotContain(scan.Strings, s => s.Culture == "de-DE");
         }
         finally { Cleanup(dir); }
     }
