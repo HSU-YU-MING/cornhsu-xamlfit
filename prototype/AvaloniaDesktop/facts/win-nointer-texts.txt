@@ -1,0 +1,31 @@
+# Avalonia 12.2.2.0, FluentTheme, desktop Microsoft Windows 10.0.26300 X64, inter=False
+default|Segoe UI
+textblock|FontFamily=compositefont:fonts:Inter#Inter, $Default#Inter, $Default|FontSize=14|resolves=Segoe UI
+width|12|16.800|OK
+width|12|35.200|Cancel
+width|12|72.000|Save changes
+width|12|69.600|Hello, World!
+width|12|238.400|The quick brown fox jumps over the lazy dog
+width|12|166.400|AVAWAY Tolerance 1234567890
+width|12|128.800|Ünïcödé façade — naïve
+width|14|19.200|OK
+width|14|41.600|Cancel
+width|14|84.000|Save changes
+width|14|80.800|Hello, World!
+width|14|277.600|The quick brown fox jumps over the lazy dog
+width|14|194.400|AVAWAY Tolerance 1234567890
+width|14|150.400|Ünïcödé façade — naïve
+width|16|21.600|OK
+width|16|47.200|Cancel
+width|16|96.000|Save changes
+width|16|92.000|Hello, World!
+width|16|317.600|The quick brown fox jumps over the lazy dog
+width|16|222.400|AVAWAY Tolerance 1234567890
+width|16|171.200|Ünïcödé façade — naïve
+width|20|27.200|OK
+width|20|59.200|Cancel
+width|20|119.200|Save changes
+width|20|115.200|Hello, World!
+width|20|396.800|The quick brown fox jumps over the lazy dog
+width|20|277.600|AVAWAY Tolerance 1234567890
+width|20|214.400|Ünïcödé façade — naïve
