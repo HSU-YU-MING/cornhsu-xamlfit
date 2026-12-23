@@ -1,0 +1,26 @@
+<Project>
+  <!-- XamlFit：AvaloniaOracle 的外框表與字寬，改在真的桌面視窗量（headless 那支只量過 headless）。
+       Generate.cs／Fonts.cs 直接編譯 ../AvaloniaOracle 那兩份，不另抄；只用 FluentTheme，所以不必拉其他主題的套件。
+       不匯入 Directory.Build.props：那裡的 SourceLink 只為了發佈，這支是拋棄式量尺（在 Mac 上不想為它多下載）。 -->
+  <PropertyGroup>
+    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>fitdesktop</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <Compile Include="../AvaloniaOracle/Generate.cs" Link="Generate.cs" />
+    <Compile Include="../AvaloniaOracle/Fonts.cs" Link="Fonts.cs" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

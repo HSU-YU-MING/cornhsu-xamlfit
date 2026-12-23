@@ -1,0 +1,31 @@
+# Avalonia 12.2.2.0, FluentTheme, desktop macOS 27.2.1 Arm64, inter=True
+default|Helvetica
+textblock|FontFamily=compositefont:fonts:Inter#Inter, $Default#Inter, $Default|FontSize=14|resolves=Inter
+width|12|17.000|OK
+width|12|39.500|Cancel
+width|12|79.500|Save changes
+width|12|71.500|Hello, World!
+width|12|254.000|The quick brown fox jumps over the lazy dog
+width|12|182.500|AVAWAY Tolerance 1234567890
+width|12|138.500|Ünïcödé façade — naïve
+width|14|20.000|OK
+width|14|46.000|Cancel
+width|14|92.500|Save changes
+width|14|83.500|Hello, World!
+width|14|296.500|The quick brown fox jumps over the lazy dog
+width|14|213.000|AVAWAY Tolerance 1234567890
+width|14|161.500|Ünïcödé façade — naïve
+width|16|23.000|OK
+width|16|52.500|Cancel
+width|16|106.000|Save changes
+width|16|95.500|Hello, World!
+width|16|339.000|The quick brown fox jumps over the lazy dog
+width|16|243.500|AVAWAY Tolerance 1234567890
+width|16|184.500|Ünïcödé façade — naïve
+width|20|28.500|OK
+width|20|65.500|Cancel
+width|20|132.000|Save changes
+width|20|119.500|Hello, World!
+width|20|423.500|The quick brown fox jumps over the lazy dog
+width|20|304.500|AVAWAY Tolerance 1234567890
+width|20|230.500|Ünïcödé façade — naïve

@@ -1,0 +1,6 @@
+Width|500
+ClientSize|500x300
+content|500x300
+FrameSize|500x328
+RenderScaling|2
+WindowDecorations|Full
