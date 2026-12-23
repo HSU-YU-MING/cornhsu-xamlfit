@@ -74,6 +74,9 @@ internal static partial class Oracle
         new("hstack spacing from style", $"<Grid><Grid.Resources><Style TargetType=\"StackPanel\"><Setter Property=\"Spacing\" Value=\"20\"/></Style></Grid.Resources><StackPanel Orientation=\"Horizontal\"><TextBlock Text=\"Name\"/>{P()}</StackPanel></Grid>", Want.Blocked),
         new("stack horizontal by style", $"<Grid><Grid.Resources><Style TargetType=\"StackPanel\"><Setter Property=\"Orientation\" Value=\"Horizontal\"/></Style></Grid.Resources><StackPanel Spacing=\"20\"><TextBlock Text=\"Name\"/>{P()}</StackPanel></Grid>", Want.Blocked),
         new("columnspacing from style", $"<Grid><Grid.Resources><Style TargetType=\"Grid\"><Setter Property=\"ColumnSpacing\" Value=\"24\"/></Style></Grid.Resources><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"1\"")}</Grid></Grid>", Want.Blocked),
+        // 坑 211：文字自己有 Width，上面又有擋路者 —— 以前照 Width 算（360），WinUI 被外層裁到 343（高估）
+        new("own width under style spacing", $"<Grid><Grid.Resources><Style TargetType=\"StackPanel\"><Setter Property=\"Spacing\" Value=\"20\"/></Style></Grid.Resources><StackPanel Orientation=\"Horizontal\"><TextBlock Text=\"Name\"/>{P("Width=\"360\"")}</StackPanel></Grid>", Want.Blocked),
+        new("own width beside an auto sibling", AutoStar("<TextBlock Text=\"{Binding Label}\"/>", "Width=\"360\""), Want.Blocked),
         new("columnspacing from style, one column", $"<Grid><Grid.Resources><Style TargetType=\"Grid\"><Setter Property=\"ColumnSpacing\" Value=\"24\"/></Style></Grid.Resources><Grid>{P()}</Grid></Grid>"),
         new("columnspacing one column", $"<Grid ColumnSpacing=\"30\">{P()}</Grid>"),
         new("columnspacing bound", $"<Grid ColumnSpacing=\"{{Binding Gap}}\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"1\"")}</Grid>", Want.Blocked),

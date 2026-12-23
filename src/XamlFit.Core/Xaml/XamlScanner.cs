@@ -1709,8 +1709,9 @@ public sealed partial class XamlScanner
         {
             if (drawn.Value.Unknown is { } why)
             {
-                // 擋路者不立刻放棄：上面根本沒有上界的話，答案仍然是「查不到上界」
-                if (width.Status == WidthStatus.Known)
+                // 擋路者不立刻放棄：上面根本沒有上界的話，答案仍然是「查不到上界」。
+                // 只知道上界的也一樣不能用：字是一個讀不出來的範本畫的
+                if (width.Status == WidthStatus.Known || width.UpperBoundPx is not null)
                     width = AvailableWidth.NotKnown(WidthStatus.Unmeasurable, why);
             }
             else
@@ -2160,7 +2161,15 @@ public sealed partial class XamlScanner
     private AvailableWidth FinalWidth(XElement el, FontSpec font, bool localizable)
     {
         var width = _width.Resolve(el);
-        if (width.Status != WidthStatus.Known) return width;
+        if (width.Status != WidthStatus.Known)
+        {
+            // ⚠ 只知道上界的位置（坑 166、211）check 會拿上界去量字：字型讀不出來、度量檔沒有的話，
+            //   那個上界就不能用 —— 以前這條路不經過 FinalFont，綁定的 FontSize 照預設字級量。
+            if (width.UpperBoundPx is not null
+                && FinalFont(width with { Status = WidthStatus.Known }, font, localizable) is { Status: not WidthStatus.Known } unfit)
+                return unfit;
+            return width;
+        }
 
         if (el.Name.LocalName == "Run" && el.Parent is { } parent)
         {

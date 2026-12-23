@@ -239,6 +239,18 @@ public sealed class WidthResolver
         /// <summary>上面不會再有上界了（走到根、快顯、可水平捲動）。</summary>
         private AvailableWidth Open(string reason)
         {
+            // ⚠ 坑 211：手上有明寫的 Width（_anchored），上面又有擋路者、擋路者之後還有上界時，那個上界可能比這個
+            //   Width 窄 —— 太寬的元素保持原寬、被外層裁掉（坑 72）。以前一律回 Known(b)：WinUiOracle 水平 StackPanel 裡
+            //   Width=360 的 TextBlock、前面有兄弟與樣式設的 Spacing，WinUI 畫出 343、工具說 360（錯在「放得下」那一邊）。
+            //   現在回「量不到、最多 b」（坑 166 的形狀）：check 連上界都放不下照報，放得下不判。
+            //   擋路者之後**沒有**上界（一路到根都沒有）時照舊是 Known(b)：沒有東西裁它。
+            if (_best is { } anchored && _anchored && _boundAfterPending && _pending is { } blocker)
+            {
+                var known = Known(anchored);
+                return known.IsMeasurable
+                    ? known with { Status = blocker.Status, Reason = blocker.Reason, UpperBoundPx = Math.Max(0, known.Px) }
+                    : known;
+            }
             if (_best is { } b && (!_boundAfterPending || _anchored)) return Known(b);
             if (_boundAfterPending && _pending is { } p) return Blocked(p.Status, p.Reason);
             return Blocked(WidthStatus.NoDeclaredLimit, reason);

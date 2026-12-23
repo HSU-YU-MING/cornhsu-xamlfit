@@ -7,30 +7,31 @@ reason	sites	projects
 <UserControl> is placed in Extensions/dnSpy.AsmEditor/DnlibDialogs/CANamedArgumentsControl.xaml:26, and from there: inside <DataTemplate> (no element in <UserControl> shows a bound Content without its own template, so where it is drawn is not known)	1	1
 <UserControl> is placed in PackageExplorer/PackageChooser/PackageChooserDialog.xaml:149, and from there: inside <DataTemplate> (1 elements in <ListBox> could draw this DataTemplate by DataType, so where it is drawn is not known)	2	1
 <UserControl> is placed in source/Playnite.DesktopApp/Windows/GameEditWindow.xaml:1061, and from there: inside <DataTemplate>	16	1
-Auto column: a child's width is unknown	463	11
-Auto column: a spanning child contributes	9	2
+Auto column: a child's width is unknown	466	11
+Auto column: a spanning child contributes	11	2
 BorderThickness is not statically readable	14	4
 DockPanel layout is not statically readable	2	1
 ExpandDirection of <Expander> is not statically readable	2	1
-FontFamily is not statically readable	315	12
-FontSize is not statically readable	73	9
+FontFamily is not statically readable	444	12
+FontSize is not statically readable	106	10
 FontStyle is not statically readable	1	1
 FontWeight is not statically readable	1	1
 LayoutTransform changes the layout size	20	3
-Margin is not statically readable	63	4
+Margin is not statically readable	64	5
 MaxWidth is not statically readable	509	4
 Orientation is not statically readable	17	1
 Padding is not statically readable	791	12
 TabStripPlacement of <TabControl> is not statically readable	49	2
 TextFormattingMode="Display" (pixel-snapped glyph widths)	78	2
 Width is not statically readable	311	6
-WinUI <Flyout>: XamlFit does not model WinUI's Flyout yet	26	2
+WinUI <ContentDialog>: XamlFit does not model WinUI's ContentDialog yet	1	1
+WinUI <Flyout>: XamlFit does not model WinUI's Flyout yet	28	2
 WinUI <Grid>: its ColumnSpacing needs each child's column, and a Setter in this file sets Grid.Column	1	1
 WinUI <Hyperlink>: XamlFit does not model WinUI's Hyperlink yet	3	1
 WinUI <StackPanel>: its Spacing is not a literal number	2	1
 WinUI control this tool does not model: controls:Card	2	1
 WinUI control this tool does not model: controls:Case	22	1
-WinUI control this tool does not model: controls:SettingsCard	94	2
+WinUI control this tool does not model: controls:SettingsCard	95	2
 WinUI control this tool does not model: controls:SettingsExpander	19	1
 WinUI control this tool does not model: tkcontrols:OpacityMaskView	3	1
 WinUI control this tool does not model: tkcontrols:SegmentedItem	3	1
@@ -49,9 +50,9 @@ control chrome is unknown under the external theme: Label	60	4
 control chrome is unknown under the external theme: ListBoxItem	4	1
 control chrome is unknown under the external theme: MenuItem	4	1
 control chrome is unknown under the external theme: RadioButton	36	5
-control chrome is unknown under the external theme: ScrollViewer	62	2
+control chrome is unknown under the external theme: ScrollViewer	66	2
 control chrome is unknown under the external theme: StatusBarItem	4	2
-control chrome is unknown under the external theme: TabControl	26	3
+control chrome is unknown under the external theme: TabControl	30	3
 control chrome is unknown under the external theme: UserControl	1	1
 control chrome is unknown: ComboBoxEx	11	1
 control chrome is unknown: DataGridColumnHeader	57	7
@@ -125,7 +126,7 @@ control template is replaced: mah:Badged	3	1
 control template is replaced: mah:ColorEyeDropper	2	1
 control template is replaced: mah:DropDownButton	3	1
 control template is replaced: mah:FlipView	16	1
-control template is replaced: mah:FlyoutsControl	11	1
+control template is replaced: mah:FlyoutsControl	23	1
 control template is replaced: mah:MetroAnimatedSingleRowTabControl	6	1
 control template is replaced: mah:MetroAnimatedTabControl	3	1
 control template is replaced: mah:MetroContentControl	1	1
@@ -148,13 +149,14 @@ control template is replaced: ui:DropDownButton	4	2
 control template is replaced: ui:HyperlinkButton	7	1
 control template is replaced: ui:NavigationView	1	1
 control template is replaced: ui:SettingsExpander	3	1
-follows inline content on the same line whose width is unknown	9	3
+follows inline content on the same line whose width is unknown	8	2
 header placed beside the content	9	2
 layout nesting too deep	16	1
 list with a custom ItemsPanel	25	2
+no metrics for this weight/style of 'Segoe UI'	2	1
 placed through a property this tool does not model	68	7
 scroll bar visibility is not statically readable	333	2
-shares a panel with siblings whose width is unknown	545	24
+shares a panel with siblings whose width is unknown	380	20
 the DataGrid shows row headers, whose width is not modelled	10	1
 the DataGrid's template is replaced, so its column area is unknown	9	2
 the MahApps watermark needs the MahApps theme this tool has measured, and this file does not use it	192	2
@@ -167,7 +169,7 @@ the external theme ui:ThemesDictionary restyles <DataGrid>	11	3
 third-party control, chrome not declared: Fluent:Button	16	1
 third-party control, chrome not declared: Fluent:CheckBox	30	1
 third-party control, chrome not declared: Fluent:ToggleButton	12	1
-third-party control, chrome not declared: UserControl	32	5
+third-party control, chrome not declared: UserControl	33	5
 third-party control, chrome not declared: avalonDock:LayoutDocument	6	1
 third-party control, chrome not declared: avalondock:LayoutAnchorable	3	1
 third-party control, chrome not declared: avalondock:LayoutDocument	5	1
@@ -175,12 +177,14 @@ third-party control, chrome not declared: base:WpfUiWindow	12	1
 third-party control, chrome not declared: cont:BaseWindow	3	1
 third-party control, chrome not declared: controls:Flyout	2	1
 third-party control, chrome not declared: controls:GridEx	29	1
+third-party control, chrome not declared: controls:NamedPane	2	1
 third-party control, chrome not declared: controls:TextBlock	4	1
 third-party control, chrome not declared: dc:PivotItem	2	1
 third-party control, chrome not declared: emoji:TextBlock	6	1
 third-party control, chrome not declared: fluent:RibbonWindow	3	1
 third-party control, chrome not declared: hc:DashedBorder	2	1
-third-party control, chrome not declared: hc:RelativePanel	7	1
+third-party control, chrome not declared: hc:RelativePanel	14	1
+third-party control, chrome not declared: hc:ScrollViewer	1	1
 third-party control, chrome not declared: hc:SideMenuItem	11	2
 third-party control, chrome not declared: hc:SimplePanel	3	1
 third-party control, chrome not declared: hc:SplitButton	4	1
@@ -197,14 +201,14 @@ third-party control, chrome not declared: misc:UserControlWithPanes	13	1
 third-party control, chrome not declared: n:BaseRecorder	2	1
 third-party control, chrome not declared: pu:Carousel	5	1
 third-party control, chrome not declared: pu:FormGroup	1	1
-third-party control, chrome not declared: self:StandardDialog	39	1
+third-party control, chrome not declared: self:StandardDialog	45	1
 third-party control, chrome not declared: theme:SystemDropShadowChrome	1	1
 third-party control, chrome not declared: ui:Button	195	2
 third-party control, chrome not declared: ui:Card	10	1
 third-party control, chrome not declared: ui:CardAction	5	1
 third-party control, chrome not declared: ui:ContentDialog	7	1
 third-party control, chrome not declared: ui:DropDownButton	5	1
-third-party control, chrome not declared: ui:FluentWindow	177	3
+third-party control, chrome not declared: ui:FluentWindow	186	3
 third-party control, chrome not declared: ui:Flyout	9	2
 third-party control, chrome not declared: ui:HyperlinkButton	3	2
 third-party control, chrome not declared: ui:NavigationItem	1	1
@@ -214,7 +218,7 @@ third-party control, chrome not declared: ui:StackPanelEx	3	1
 third-party control, chrome not declared: ui:TextBlock	324	2
 third-party control, chrome not declared: ui:TitleBarButton	1	1
 third-party control, chrome not declared: ui:ToggleSwitch	15	1
-third-party control, chrome not declared: windows:SnoopBaseWindow	2	1
+third-party control, chrome not declared: windows:SnoopBaseWindow	4	1
 third-party control, chrome not declared: windows:SnoopMainBaseWindow	1	1
 where ComboBoxHelper.Watermark is drawn has not been measured	1	1
 where HintAssist.Hint is drawn has not been measured	8	1

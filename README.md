@@ -925,7 +925,7 @@ own tables (see [UWP](#uwp)). Uno (`Uno.Sdk`: other platforms are not drawn by W
 with no project file above them stay *found, named, not analysed*, and the console says why.
 
 What it uses, all measured with `prototype/WinUiOracle` (Windows App SDK 1.7, a real WinUI 3
-window; 76 layout cases, 73 identical, 3 conservative, none over-estimated): the default theme's
+window; 78 layout cases, 75 identical, 3 conservative, none over-estimated): the default theme's
 chrome table, **Segoe UI 14** (the theme's `ContentControlThemeFontFamily` and
 `ControlContentThemeFontSize`), and text widths **rounded up to whole pixels** at 100 % the way
 WinUI's layout rounding does. Segoe UI has to be in your metrics file, like for WPF.
@@ -985,7 +985,7 @@ and a project that references `Microsoft.UI.Xaml` but whose `App.xaml` merges no
 would under-count a `Button` by 4 px, on the *it fits* side.
 
 What it uses, measured with `prototype/UwpOracle` (real `Windows.UI.Xaml` hosted in a XAML Island
-on Windows 11; the same 76 layout cases as WinUI 3, per table 73 identical, 3 conservative, none
+on Windows 11; the same 78 layout cases as WinUI 3, per table 75 identical, 3 conservative, none
 over-estimated): **Segoe UI 14** regular for all three, and widths rounded up to whole pixels at
 100 %. The tables differ where it matters — WinUI 2's `DropDownButton` and `SplitButton` are not
 WinUI 3's, and `ListViewItem` is 24 DIP in 2.7 but 28 in 2.8 — so none of them stands in for

@@ -81,6 +81,17 @@ This project follows [Semantic Versioning](https://semver.org/).
   FluentAvaloniaTheme 在 App 啟動時才問 Windows 的系統字型（Windows 11 是 Segoe UI Variable、Windows 10 是 Segoe UI），
   而且 21 種控制項有 11 種內距跟 FluentTheme 不同（Button 18 → 24）；SukiTheme 用內嵌的 Quicksand 畫字、按鈕 15 號 SemiBold，
   CheckBox 與 Label 卻留在 App 的字型 —— 內距表一種控制項只放得下一組字型。兩套照舊量不到，只是理由對了。
+  理由排在最前面：SukiUI 的示範 App 在 SukiTheme 前面先引用 AvaloniaEdit 的樣式，第一版報的是那一句，看起來像修掉引用就量得到。
+
+### Fixed
+- **文字元素自己寫了 `Width`、上面又有讀不懂的東西時，以前一律照那個 Width 算 —— 錯在「看起來裝得下」那一邊。**
+  太寬的元素保持原寬、被外層裁掉：WinUI 實量水平 StackPanel 裡 `Width="360"` 的 TextBlock（前面有兄弟、Spacing 由樣式設）
+  只看得見 343，工具說 360。現在那種位置只知道「最多這麼寬」：`check` 連那個寬度都放不下照樣報，放得下不判、不再算成量到。
+  讀不懂的東西上面一路到根都沒有寬度上界時（沒有東西裁它）照舊照 Width 算。
+  `prototype/WinUiOracle` 加了兩案（拿掉修正時兩案都是 360 對 343），WinUI 3 與三張 UWP 表都是 78 案 75 一致、3 偏保守、0 高估；
+  WPF 的 `prototype/LayoutOracle` 285 案 0 高估。
+- **只知道寬度上界的位置，字型讀不出來時也會被拿去判。** 同一排有寬度讀不出來的兄弟時，`check` 拿上界判「連這麼多都放不下」，
+  但那條路沒檢查字型：綁定的 `FontFamily`／`FontSize` 照預設值量。現在字型讀不出來、度量檔沒有的，就照字型的原因列成量不到。
 
 ### Upgrading
 - **專案裡有 UWP 的檔，結果會變**：以前那些檔是「不是 WPF、沒分析」，現在用系統樣式或 WinUI 2.7／2.8 的表量、會報 finding，
@@ -95,6 +106,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   度量檔裡要有 Segoe UI（跟 WPF 一樣）；沒有的話那些位置報成量不到。
 - 語料 55 個專案裡：powertoys 量到的位置 6 → 29、卡住的 28 → 609（多數是還沒對照的 WinUI 控制項與專案外的樣式，照實列出），
   autodarkmode 從 exit 3 變成 exit 0。
+- **量到的位置可能變少**（上面 Fixed 的兩條）。語料 55 個專案裡 12 個變了，合計約 60 個位置從「量到」變成「卡住」
+  （mahapps 26 → 15、nugetpe 6 → 0、bettergi 49 → 40、textgrab 74 → 65⋯）：都是元素自己寫了 Width、外面是讀不懂的視窗類別、
+  第三方控制項或 Auto 欄。這些位置以前算成「放得下」並不是量出來的。`--min-coverage` 設得很緊的專案，可解析率可能掉到門檻下。
+  另外約 160 個只知道上界的位置，理由從「同一排有讀不懂寬度的兄弟」換成真正卡住的字型原因（FontFamily／FontSize 讀不出來）。
 
 ## [0.15.0] - 2026-12-17
 

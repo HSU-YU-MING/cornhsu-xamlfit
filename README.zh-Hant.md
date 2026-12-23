@@ -709,8 +709,8 @@ WinUI 3 的檔不用任何設定就會量。WinUI 與 UWP 寫的是同一種 XAM
 UWP 專案用自己的表量（見 [UWP](#uwp)）。Uno（`Uno.Sdk`：別的平台不是 WinUI 畫的）與往上找不到
 專案檔的照舊「找到、點名、不分析」，主控台會說為什麼。
 
-用到的東西都拿 `prototype/WinUiOracle` 量過（Windows App SDK 1.7，真的 WinUI 3 視窗；76 個版面案例，
-73 個一樣、3 個偏保守、沒有高估）：預設主題的內距表、**Segoe UI 14**（主題的
+用到的東西都拿 `prototype/WinUiOracle` 量過（Windows App SDK 1.7，真的 WinUI 3 視窗；78 個版面案例，
+75 個一樣、3 個偏保守、沒有高估）：預設主題的內距表、**Segoe UI 14**（主題的
 `ContentControlThemeFontFamily` 與 `ControlContentThemeFontSize`），以及照 WinUI 的版面捨入，在 100%
 **把字寬進位到整數像素**。Segoe UI 要在你的度量檔裡，跟 WPF 一樣。
 
@@ -759,7 +759,7 @@ UWP 畫控制項的方式跟 WinUI 3 不同，而且還看 App 載入哪一套�
 錯在「放得下」那一邊。
 
 用到的東西都拿 `prototype/UwpOracle` 量過（Windows 11 上用 XAML Island 裝真的 `Windows.UI.Xaml`；
-跟 WinUI 3 同一組 76 個版面案例，每張表都是 73 個一樣、3 個偏保守、沒有高估）：三套都是 **Segoe UI 14**
+跟 WinUI 3 同一組 78 個版面案例，每張表都是 75 個一樣、3 個偏保守、沒有高估）：三套都是 **Segoe UI 14**
 一般字重，在 100% 把字寬進位到整數像素。三張表在要緊的地方不一樣 —— WinUI 2 的 `DropDownButton`、
 `SplitButton` 跟 WinUI 3 的不同，`ListViewItem` 在 2.7 是 24 DIP、2.8 是 28 —— 所以不能拿一張頂另一張。
 

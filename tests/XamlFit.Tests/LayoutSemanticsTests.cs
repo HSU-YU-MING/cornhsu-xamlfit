@@ -130,12 +130,23 @@ public class BoundsAreCapsTests
         "<Grid.ColumnDefinitions><ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>";
 
     [Fact]
-    public void An_explicit_Width_survives_an_unresolvable_container()
+    public void An_explicit_Width_under_an_unresolvable_container_is_only_an_upper_bound()
     {
-        // 作者明確決定了那個框的大小；外層算不出來時仍然採用它
+        // 坑 211：以前「作者明確決定了那個框的大小，外層算不出來時仍然採用它」→ Known 96。
+        //   但 Auto 欄可以把星號欄擠到比 100 窄，太寬的按鈕被裁掉（WinUI 實量 343 對工具的 360）。
+        //   現在只知道最多 96：check 連 96 都放不下照報，放得下不判
         var w = In($"<Grid Width=\"400\">{Unsolvable}<Button x:Name=\"probe\" Width=\"100\" Content=\"x\"/></Grid>", measurer: false);
+        Assert.Equal(WidthStatus.NeedsGrid, w.Status);
+        Assert.Equal(96, w.UpperBoundPx);
+    }
+
+    [Fact]
+    public void An_explicit_Width_with_no_bound_above_the_blocker_is_still_known()
+    {
+        // 擋路者上面一路到根都沒有上界：沒有東西裁它，Width 就是答案
+        var w = In("<StackPanel Orientation=\"Horizontal\"><TextBlock Text=\"{Binding A}\"/><TextBlock x:Name=\"probe\" Width=\"100\"/></StackPanel>", measurer: false);
         Assert.Equal(WidthStatus.Known, w.Status);
-        Assert.Equal(96, w.Px);
+        Assert.Equal(100, w.Px);
     }
 
     [Fact]

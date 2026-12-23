@@ -186,7 +186,7 @@ public sealed partial class AvaloniaProject
                 else if (UnmeasurableTheme(s.Name) is { } why)
                 {
                     named = true;
-                    project.Global(rel, $"{rel} applies {s.Name.LocalName}: {why}");
+                    project.Global(rel, $"{rel} applies {s.Name.LocalName}: {why}", decisive: true);
                 }
                 else if (s.Name != ava + "Style" && s.Name != ava + "Styles")
                 {
@@ -277,11 +277,22 @@ public sealed partial class AvaloniaProject
             || s.Equals("avares://Semi.Avalonia.ColorPicker/Index.axaml", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>記一個「整個範圍量不到」的原因：檔案在某個 App 底下就記給那個 App，否則每個 App 都算。</summary>
-    private void Global(string rel, string reason)
+    /// <remarks>
+    /// 一般是第一個記下的原因說了算（照 Application.Styles 的順序）。<paramref name="decisive"/> 的原因蓋過它：
+    /// 套了查過、確定量不了的主題（FluentAvalonia、SukiUI）時，其他原因都修好也量不了 —— 報第一個擋路者
+    /// （例如寫在前面的 AvaloniaEdit 樣式）會讓人以為修掉它就量得到（SukiUI 的示範 App 就是這樣）。
+    /// </remarks>
+    private void Global(string rel, string reason, bool decisive = false)
     {
-        if (AppOf(rel) is { } app) _apps[app] ??= reason;
+        if (AppOf(rel) is { } app)
+        {
+            if (decisive && _decided.Add(app)) _apps[app] = reason;
+            else _apps[app] ??= reason;
+        }
         else _everywhere ??= reason;
     }
+
+    private readonly HashSet<string> _decided = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 樣式引用的路徑對得上掃描範圍裡的某個檔嗎。<c>avares://Assembly/Styles/A.axaml</c> 與 <c>/Styles/A.axaml</c>
