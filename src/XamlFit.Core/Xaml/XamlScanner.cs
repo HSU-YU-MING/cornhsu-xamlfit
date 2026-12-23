@@ -938,7 +938,7 @@ public sealed partial class XamlScanner
                     .Order(StringComparer.Ordinal).FirstOrDefault();
             if (project is null) return null;
 
-            if (!SafeToRead(fullRoot, project)) return null;
+            if (Probe(fullRoot, project) != Reach.Safe) return null;
             var text = File.ReadAllText(project);
             if (text.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return null;
             if (HasWinUi3Marker(text)) return WinUi3Dialect;
@@ -948,8 +948,9 @@ public sealed partial class XamlScanner
             for (var d = Path.GetDirectoryName(project); d is not null && Inside(d); d = Path.GetDirectoryName(d))
             {
                 var props = Path.Combine(d, "Directory.Build.props");
-                if (!File.Exists(props)) continue;
-                if (!SafeToRead(fullRoot, props)) return null;
+                var reach = Probe(fullRoot, props);
+                if (reach == Reach.Missing) continue;
+                if (reach == Reach.Link) return null;
                 var p = File.ReadAllText(props);
                 if (p.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return null;
                 if (HasWinUi3Marker(p)) return WinUi3Dialect;
@@ -993,9 +994,10 @@ public sealed partial class XamlScanner
             ?.Attribute("Include")?.Value ?? "App.xaml";
         var appPath = InsideRoot(fullRoot, projectDir, appRel);
         if (appPath is null) return "UWP (App.xaml is outside the scanned folder: styles unknown)";
-        if (File.Exists(appPath) && !SafeToRead(fullRoot, appPath)) return "UWP (App.xaml is reached through a link: styles unknown)";
+        var appReach = Probe(fullRoot, appPath);
+        if (appReach == Reach.Link) return "UWP (App.xaml is reached through a link: styles unknown)";
         var version = proj is null ? "?" : WinUi2Version(fullRoot, projectDir, proj);
-        if (!File.Exists(appPath)) return "UWP (no App.xaml next to the project: styles unknown)";
+        if (appReach == Reach.Missing) return "UWP (no App.xaml next to the project: styles unknown)";
 
         XDocument app;
         try { app = SafeXml.Load(appPath); }
@@ -1036,28 +1038,39 @@ public sealed partial class XamlScanner
     }
 
     /// <summary>
-    /// 從被掃的 repo 讀專案相關的檔之前先問這個：路徑在掃描根底下，而且**從根往下每一層**（含檔案本身）都不是
-    /// 符號連結或 reparse point。字面上的路徑在根底下不代表實體在根底下：repo 裡一個指向外面的連結
-    /// （或指向 FIFO 這種讀不完的東西，CI 會卡到逾時）就繞過了 <see cref="InsideRoot"/>。由上往下查，
-    /// 所以連結底下的東西一個都不會被碰到。跟列舉 XAML 時的 <see cref="IsLink"/> 同一個取捨：連結底下的真檔案會讀不到。
+    /// 從被掃的 repo 讀專案相關的檔之前先問這個（**取代 File.Exists**）：路徑在掃描根底下，而且**從根往下每一層**
+    /// （含檔案本身）都不是符號連結或 reparse point。字面上的路徑在根底下不代表實體在根底下：repo 裡一個指向外面的連結
+    /// （指向 UNC 會讓 Windows 送出 NTLM 認證、指向 FIFO 會讓 CI 卡到逾時）就繞過了 <see cref="InsideRoot"/>。
+    /// ⚠ 每一層都先看 LinkTarget 與屬性（都不跟著連結走），確定不是連結才往下一層；File.Exists 會跟著連結走，
+    ///   所以不能先呼叫它 —— 這裡自己回報「不存在」。跟列舉 XAML 時的 <see cref="IsLink"/> 同一個取捨：連結底下的真檔案會讀不到。
     /// </summary>
-    private static bool SafeToRead(string fullRoot, string path)
+    private static Reach Probe(string fullRoot, string path)
     {
         var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!path.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp)) return false;
+        if (!path.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp)) return Reach.Link;
         var current = fullRoot;
-        foreach (var part in path[(fullRoot.Length + 1)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        var parts = path[(fullRoot.Length + 1)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < parts.Length; i++)
         {
-            current = Path.Combine(current, part);
+            current = Path.Combine(current, parts[i]);
             try
             {
                 var info = new FileInfo(current);
-                if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
+                if (info.LinkTarget is not null) return Reach.Link;
+                var attrs = info.Attributes;   // 不存在時是 -1（取值不丟例外）
+                if ((int)attrs == -1) return Reach.Missing;
+                if (attrs.HasFlag(FileAttributes.ReparsePoint)) return Reach.Link;
+                var isDir = attrs.HasFlag(FileAttributes.Directory);
+                if (i < parts.Length - 1 ? !isDir : isDir) return Reach.Missing;   // 中間要是資料夾、最後要是檔案
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+            catch (FileNotFoundException) { return Reach.Missing; }
+            catch (DirectoryNotFoundException) { return Reach.Missing; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Reach.Link; }
         }
-        return true;
+        return Reach.Safe;
     }
+
+    private enum Reach { Safe, Missing, Link }
 
     /// <summary>
     /// 專案參考的 Microsoft.UI.Xaml（WinUI 2）的前兩段版本號：PackageReference 的 Version（屬性或子元素）、
@@ -1087,7 +1100,7 @@ public sealed partial class XamlScanner
             if (v is not null) return Two(v);
         }
         var config = Path.Combine(projectDir, "packages.config");
-        if (File.Exists(config) && SafeToRead(fullRoot, config))
+        if (Probe(fullRoot, config) == Reach.Safe)
         {
             try
             {
@@ -1104,8 +1117,9 @@ public sealed partial class XamlScanner
              d = Path.GetDirectoryName(d))
         {
             var cpm = Path.Combine(d, "Directory.Packages.props");
-            if (!File.Exists(cpm)) continue;
-            if (!SafeToRead(fullRoot, cpm)) return "?";
+            var reach = Probe(fullRoot, cpm);
+            if (reach == Reach.Missing) continue;
+            if (reach == Reach.Link) return "?";
             try
             {
                 var pv = SafeXml.Load(cpm).Descendants()
