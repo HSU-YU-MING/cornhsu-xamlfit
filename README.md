@@ -857,7 +857,7 @@ xamlfit --rules      # the frameworks section is in here, next to what it report
 |---|---|
 | **reads** | WPF |
 | **reads** | WinUI 3 (default theme; the project file references `Microsoft.WindowsAppSDK`) |
-| **reads when declared** | Avalonia (FluentTheme; set `avalonia.defaultFontFamily`) |
+| **reads when declared** | Avalonia (FluentTheme, SimpleTheme, SemiTheme; set `avalonia.defaultFontFamily`) |
 | **found, named, not analysed** | UWP and other WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms |
 
 Both `.xaml` and `.axaml` are scanned. `.axaml` is Avalonia's own extension, and this tool reads
@@ -882,16 +882,23 @@ There is no default on purpose: without an embedded font Avalonia falls back to 
 files stay *found, named, not analysed* and the console says which key to set.
 
 What it uses, all measured with `prototype/AvaloniaOracle` (Avalonia 12.2.2, headless + Skia —
-it runs on Linux and macOS too): Avalonia's own FluentTheme chrome table, 14 pt as the default
-size, and text widths **rounded up to whole pixels** at 100 % the way Avalonia's layout rounding
-does. The Inter metrics ship with XamlFit; any other font comes from your metrics file.
+it runs on Linux and macOS too): a chrome table per theme, the theme's default size, and text widths
+**rounded up to whole pixels** at 100 % the way Avalonia's layout rounding does. The Inter metrics
+ship with XamlFit; any other font comes from your metrics file. Each App is measured with the theme
+its `App.axaml` applies:
+
+| Theme | Default size | Notes |
+|---|---|---|
+| `FluentTheme` | 14 | also measures files under no App, which are then blocked |
+| `SimpleTheme` | 12 | its scroll bars take room (18 px), Fluent's overlay the content |
+| `SemiTheme` (Semi.Avalonia 12.0.1–12.2.0) | 14 | measured only when `defaultFontFamily` is Inter (Semi names its own font list); buttons draw in SemiBold, and that weight is used unless the button sets its own; `SemiPopupAnimations`, `ColorPickerSemiTheme`, `DataGridSemiTheme`, `UrsaSemiTheme` and `AvaloniaEditSemiTheme` may sit beside it |
 
 **What makes a text site blocked instead of guessed at**, because each would otherwise be counted
 as *fits*:
 
-- the App's theme is not plain `FluentTheme` (Semi, SukiUI, Simple, a non-normal `DensityStyle`),
-  styles or resources are included from outside the scanned files, or the project redefines a
-  resource key FluentTheme's templates read (`ButtonPadding`…). This is decided **per App**:
+- the App applies none of the three themes, or more than one (SukiUI, FluentAvalonia, a non-normal
+  `DensityStyle`…), styles or resources are included from outside the scanned files, or the project
+  redefines a resource key the theme's templates read (`ButtonPadding`…). This is decided **per App**:
   files under an `App.axaml` follow that App, and files under none (a control library) are blocked;
 - a `<Style Selector>` that sets anything that can change a width (padding, font, size,
   template…) blocks the controls it targets — and, for font properties, their content;

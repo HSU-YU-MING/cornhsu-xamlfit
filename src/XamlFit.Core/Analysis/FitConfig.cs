@@ -116,8 +116,8 @@ public sealed class FitConfig
 
     /// <summary>
     /// 分析 Avalonia 的檔：<c>{ "avalonia": { "defaultFontFamily": "Inter" } }</c>。沒宣告時 Avalonia 的檔照舊點名、不分析。
-    /// 要宣告的是 App 實際拿來畫字的字型 —— FluentTheme 加 <c>WithInterFont()</c> 是 Inter；沒加的話是平台的預設字型，
-    /// 每個平台不一樣，工具猜不到（這正是不預設的理由）。
+    /// 要宣告的是 App 實際拿來畫字的字型 —— FluentTheme、SimpleTheme 加 <c>WithInterFont()</c> 是 Inter；沒加的話是平台的預設字型，
+    /// 每個平台不一樣，工具猜不到（這正是不預設的理由）。SemiTheme 自己指定一串字型（Inter 排第一），只在這裡宣告 Inter 時量。
     /// </summary>
     [JsonPropertyName("avalonia")] public AvaloniaConfig? Avalonia { get; set; }
 
@@ -179,7 +179,7 @@ public sealed class FitConfig
 
         if (config.Avalonia is { } avalonia && string.IsNullOrWhiteSpace(avalonia.DefaultFontFamily))
             problems.Add(new Problem("avalonia.defaultFontFamily",
-                "name the font the App draws text with (FluentTheme with WithInterFont(): \"Inter\")"));
+                "name the font the App draws text with (FluentTheme or SimpleTheme with WithInterFont(): \"Inter\")"));
 
         if (config.DefaultFontFamily is { Length: 0 })
             problems.Add(new Problem("defaultFontFamily", "must not be empty"));

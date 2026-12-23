@@ -106,14 +106,55 @@ public sealed partial class AvaloniaProject
         "TextBlock.FontStyle", "TextBlock.FontStretch", "TextBlock.LetterSpacing",
     };
 
+    /// <summary>量過的三套主題（<see cref="ThemeOf"/> 回的就是這三個名字之一）。</summary>
+    public const string FluentTheme = "FluentTheme";
+    public const string SimpleTheme = "SimpleTheme";
+    public const string SemiTheme = "SemiTheme";
+
+    /// <summary>Semi.Avalonia 與 Ursa 的命名空間（<c>xmlns:semi="https://irihi.tech/semi"</c>）。</summary>
+    internal const string SemiNamespace = "https://irihi.tech/semi";
+    internal const string UrsaNamespace = "https://irihi.tech/ursa";
+
+    /// <summary>
+    /// 跟 SemiTheme 擺在一起也不改內距表的 Semi 家族附屬主題。<c>AVALONIA_ORACLE_THEME=semi+ursa</c>、<c>semi+aedit+dialoghost</c>
+    /// 疊上去重量，表跟只有 SemiTheme 逐格相同（只多了它們自己的資源鍵）；另外三個只給 Popup 的轉場、ColorPicker、DataGrid
+    /// （這兩種本來就沒建模）。⚠ Ursa 量起來一樣，是因為探針裡沒有 Ursa 的容器：它會改自己 ToolBar／ButtonGroup 裡的
+    /// 一般控制項（<see cref="UrsaRestyled"/>），那幾種另外擋著。XamlA11y 的 <c>AvaloniaNames.SemiCompanions</c> 同一份。
+    /// </summary>
+    private static readonly HashSet<string> SemiCompanions = new(StringComparer.Ordinal)
+    {
+        "SemiPopupAnimations", "ColorPickerSemiTheme", "DataGridSemiTheme", "UrsaSemiTheme", "AvaloniaEditSemiTheme",
+    };
+
+    /// <summary>UrsaSemiTheme 的樣式會改的一般控制項（只在 Ursa 的 ToolBar、ButtonGroup 裡；XamlA11y 用 <c>--styles</c> 傾印讀到的）。</summary>
+    private static readonly HashSet<string> UrsaRestyled = new(StringComparer.Ordinal) { "Button", "CheckBox", "ComboBox", "ToggleButton" };
+
+    private static readonly HashSet<string> UrsaContainers = new(StringComparer.Ordinal) { "ToolBar", "ButtonGroup" };
+
+    /// <summary>App 資料夾 → 它套的那一套量過的主題（null = 沒有、不只一套、或認不得）。</summary>
+    private readonly Dictionary<string, string?> _themes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>App.axaml 套了 UrsaSemiTheme 的 App 資料夾。</summary>
+    private readonly HashSet<string> _ursaApps = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 這個檔的 App 套的是哪一套量過的主題；沒有 App、沒套、套了兩套、或套的不是那三套 → null。
+    /// 掃描器靠它決定哪一趟負責哪個檔（每一套主題一趟，各自的內距表與預設字級）。
+    /// </summary>
+    public string? ThemeOf(string rel) => AppOf(rel) is { } app ? _themes.GetValueOrDefault(app) : null;
+
     /// <param name="docs">專案裡全部的 Avalonia 檔（改寫前的原樣）與相對路徑。</param>
-    /// <param name="themeResourceKeys">FluentTheme 的範本會讀的資源鍵（內距表的 themeResourceKeys）。</param>
-    public static AvaloniaProject Collect(IReadOnlyList<(XDocument Doc, string Rel)> docs, IReadOnlySet<string> themeResourceKeys)
+    /// <param name="themeResourceKeys">這一趟的主題的範本會讀的資源鍵（內距表的 themeResourceKeys）。</param>
+    /// <param name="theme">這一趟量的是哪一套主題（<see cref="FluentTheme"/>、<see cref="SimpleTheme"/>、<see cref="SemiTheme"/>）。</param>
+    /// <param name="themeFontReason">這套主題在這次宣告的字型下量不到的原因（SemiTheme 只在 Inter 下量）；null = 量得到。</param>
+    public static AvaloniaProject Collect(IReadOnlyList<(XDocument Doc, string Rel)> docs, IReadOnlySet<string> themeResourceKeys,
+        string theme = FluentTheme, string? themeFontReason = null)
     {
         var project = new AvaloniaProject();
         var rels = docs.Select(d => d.Rel.Replace('\\', '/')).ToList();
         XNamespace ava = AvaloniaNs;
         XNamespace x = XamlNs;
+        XNamespace semi = SemiNamespace;
 
         var apps = docs.Where(d => d.Doc.Root?.Name == ava + "Application").ToList();
         foreach (var (_, rel) in apps) project._apps[Dir(rel)] = null;
@@ -121,15 +162,21 @@ public sealed partial class AvaloniaProject
         foreach (var (doc, rel) in apps)
         {
             var styles = doc.Root!.Element(ava + "Application.Styles");
-            var fluent = 0;
+            var found = new List<string>();
+            var companions = new List<string>();
+            string? density = null;
             foreach (var s in styles?.Elements() ?? [])
             {
-                if (s.Name == ava + "FluentTheme")
+                if (s.Name == ava + FluentTheme)
                 {
-                    fluent++;
-                    if ((string?)s.Attribute("DensityStyle") is { } density && !density.Trim().Equals("Normal", StringComparison.Ordinal))
-                        project.Global(rel, $"{rel} sets FluentTheme DensityStyle=\"{density}\"; the chrome table was measured with the normal density");
+                    found.Add(FluentTheme);
+                    if ((string?)s.Attribute("DensityStyle") is { } d && !d.Trim().Equals("Normal", StringComparison.Ordinal)) density = d;
                 }
+                else if (s.Name == ava + SimpleTheme) found.Add(SimpleTheme);
+                else if (s.Name == semi + SemiTheme) found.Add(SemiTheme);
+                else if (s.Name.Namespace == semi && SemiCompanions.Contains(s.Name.LocalName)) companions.Add(s.Name.LocalName);
+                else if (DialogHostStyles(s.Name)) { }
+                else if (s.Name == ava + "StyleInclude" && SemiInclude((string?)s.Attribute("Source"))) companions.Add(((string)s.Attribute("Source")!).Trim());
                 else if (s.Name == ava + "StyleInclude")
                 {
                     if (!Inside((string?)s.Attribute("Source"), rels))
@@ -137,13 +184,28 @@ public sealed partial class AvaloniaProject
                 }
                 else if (s.Name != ava + "Style" && s.Name != ava + "Styles")
                 {
-                    project.Global(rel, $"{rel} applies '{s.Name.LocalName}' in Application.Styles; XamlFit only knows FluentTheme's chrome");
+                    project.Global(rel, $"{rel} applies '{s.Name.LocalName}' in Application.Styles; {KnownThemes}");
                 }
             }
-            if (fluent == 0 && styles is not null && project._apps[Dir(rel)] is null)
-                project.Global(rel, $"{rel} does not apply FluentTheme; XamlFit only knows FluentTheme's chrome");
+
+            var recognised = found.Count == 1 ? found[0] : null;
+            project._themes[Dir(rel)] = recognised;
+            if (companions.Contains("UrsaSemiTheme")) project._ursaApps.Add(Dir(rel));
+
             if (styles is null)
                 project.Global(rel, $"{rel} declares no Application.Styles, so the theme is unknown");
+            else if (found.Count == 0)
+                project.Global(rel, $"{rel} applies none of FluentTheme, SimpleTheme or SemiTheme; {KnownThemes}");
+            else if (found.Count > 1)
+                project.Global(rel, $"{rel} applies {string.Join(" and ", found)} together; each chrome table was measured with one theme");
+            if (companions.Count > 0 && recognised != SemiTheme)
+                project.Global(rel, $"{rel} applies '{companions[0]}', which was measured only together with SemiTheme");
+            if (recognised is { } other && other != theme)
+                project.Global(rel, $"{rel} applies {other}; this pass has the chrome of {theme} only");
+            if (recognised == FluentTheme && density is not null)
+                project.Global(rel, $"{rel} sets FluentTheme DensityStyle=\"{density}\"; the chrome table was measured with the normal density");
+            if (recognised == theme && themeFontReason is not null)
+                project.Global(rel, $"{rel} applies {theme}: {themeFontReason}");
         }
 
         foreach (var (doc, rel) in docs)
@@ -153,7 +215,7 @@ public sealed partial class AvaloniaProject
             {
                 // 主題資源：專案自己定義了 Fluent 範本讀的鍵
                 if ((string?)el.Attribute(x + "Key") is { } key && themeResourceKeys.Contains(key.Trim()))
-                    project.Global(rel, $"{rel} defines '{key.Trim()}', a FluentTheme resource the chrome table was measured with");
+                    project.Global(rel, $"{rel} defines '{key.Trim()}', a {theme} resource the chrome table was measured with");
 
                 if (el.Name == ava + "ResourceInclude" || el.Name == ava + "MergeResourceInclude")
                     if (!Inside((string?)el.Attribute("Source"), rels))
@@ -161,7 +223,7 @@ public sealed partial class AvaloniaProject
 
                 if (el.Name == ava + "ControlTheme" && (string?)el.Attribute(x + "Key") is { } themeKey
                     && TypeOfMarkup(themeKey) is { } themed)
-                    project.AddRule(rel, new Rule(themed, [], null, true, $"a ControlTheme in {rel} replaces the Fluent theme of {themed}", project.AppOf(rel)));
+                    project.AddRule(rel, new Rule(themed, [], null, true, $"a ControlTheme in {rel} replaces the {theme} look of {themed}", project.AppOf(rel)));
 
                 if (el.Name == ava + "Style" && el.Attribute("Selector") is not null)
                     project.AddStyle(el, rel, project.AppOf(rel));
@@ -169,6 +231,20 @@ public sealed partial class AvaloniaProject
         }
         return project;
     }
+
+    private const string KnownThemes = "XamlFit knows the chrome of FluentTheme, SimpleTheme and SemiTheme";
+
+    /// <summary>DialogHost.Avalonia 的 <c>DialogHostStyles</c>：只給 DialogHost 自己的 ControlTheme，疊在三套主題上重量，表都不變。</summary>
+    private static bool DialogHostStyles(XName name) =>
+        name.LocalName == "DialogHostStyles"
+        && (name.NamespaceName.StartsWith("clr-namespace:DialogHostAvalonia", StringComparison.Ordinal)
+            || name.NamespaceName.StartsWith("using:DialogHostAvalonia", StringComparison.Ordinal));
+
+    /// <summary>Semi 給 DataGrid、ColorPicker 的那兩份 Index.axaml（只給那兩種的 ControlTheme，本來就沒建模）。</summary>
+    private static bool SemiInclude(string? source) =>
+        source?.Trim() is { } s
+        && (s.Equals("avares://Semi.Avalonia.DataGrid/Index.axaml", StringComparison.OrdinalIgnoreCase)
+            || s.Equals("avares://Semi.Avalonia.ColorPicker/Index.axaml", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>記一個「整個範圍量不到」的原因：檔案在某個 App 底下就記給那個 App，否則每個 App 都算。</summary>
     private void Global(string rel, string reason)
@@ -186,7 +262,7 @@ public sealed partial class AvaloniaProject
         if (string.IsNullOrWhiteSpace(source)) return false;
         var s = source.Trim();
         if (OfficialControlThemes.Any(p => s.StartsWith(p, StringComparison.OrdinalIgnoreCase))
-            && s.Contains("Fluent", StringComparison.OrdinalIgnoreCase))
+            && (s.Contains("Fluent", StringComparison.OrdinalIgnoreCase) || s.Contains("Simple", StringComparison.OrdinalIgnoreCase)))
             return true;
         if (s.StartsWith("avares://", StringComparison.OrdinalIgnoreCase))
         {
@@ -311,6 +387,9 @@ public sealed partial class AvaloniaProject
     {
         var local = el.Name.LocalName;
         var app = AppOf(rel);
+        if (!inheritedOnly && app is not null && _ursaApps.Contains(app) && UrsaRestyled.Contains(local)
+            && el.Ancestors().FirstOrDefault(a => a.Name.NamespaceName == UrsaNamespace && UrsaContainers.Contains(a.Name.LocalName)) is { } container)
+            return $"UrsaSemiTheme restyles the {local} inside Ursa's {container.Name.LocalName}";
         var classes = ClassesOf(el, out var boundClasses);
         var elName = (string?)el.Attribute("Name") ?? (string?)el.Attribute(XName.Get("Name", XamlNs));
         var best = int.MaxValue;
