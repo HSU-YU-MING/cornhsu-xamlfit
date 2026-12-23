@@ -20,7 +20,7 @@ LayoutTransform changes the layout size	20	3
 Margin is not statically readable	63	4
 MaxWidth is not statically readable	509	4
 Orientation is not statically readable	17	1
-Padding is not statically readable	790	11
+Padding is not statically readable	791	12
 TabStripPlacement of <TabControl> is not statically readable	49	2
 TextFormattingMode="Display" (pixel-snapped glyph widths)	78	2
 Width is not statically readable	311	6

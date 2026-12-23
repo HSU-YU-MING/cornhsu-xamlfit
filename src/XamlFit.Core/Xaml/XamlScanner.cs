@@ -232,11 +232,18 @@ public sealed partial class XamlScanner
     /// </summary>
     public IReadOnlyList<XamlScanner> AvaloniaThemes { get; init; } = [];
 
+    /// <summary>
+    /// UWP 各一趟（系統樣式、WinUI 2.7、WinUI 2.8：各自的內距表，<c>prototype/UwpOracle</c> 量的）。
+    /// 哪一趟負責哪個檔由專案檔與 App.xaml 決定（<see cref="UwpDialectOf"/>），所以一個檔只會被一趟量。跟 <see cref="WinUi"/> 同一個形狀。
+    /// </summary>
+    public IReadOnlyList<XamlScanner> Uwp { get; init; } = [];
+
     private IEnumerable<XamlScanner> NativePasses()
     {
         if (Avalonia is not null) yield return Avalonia;
         foreach (var theme in AvaloniaThemes) yield return theme;
         if (WinUi is not null) yield return WinUi;
+        foreach (var uwp in Uwp) yield return uwp;
     }
 
     /// <summary>NativeDialect 模式下，別的方言的檔：安靜跳過，不列成 ForeignFiles（另一個掃描器會列）。⚠ 判方言的第一趟一定要讀原樣（SafeXml.Load），不能走 LoadXaml。</summary>
@@ -248,7 +255,7 @@ public sealed partial class XamlScanner
     private XDocument LoadXaml(string path, string rel, bool lineInfo = false)
     {
         var doc = SafeXml.Load(path, lineInfo);
-        if (_options.NativeDialect == WinUi3Dialect) WinUiRewrite.Rewrite(doc);
+        if (IsWinUiFamily(_options.NativeDialect)) WinUiRewrite.Rewrite(doc);
         else if (_options.NativeDialect is not null) AvaloniaRewrite.Rewrite(doc, _avaloniaProject, rel, _chrome.FontWeights);
         return doc;
     }
@@ -334,7 +341,7 @@ public sealed partial class XamlScanner
         }
 
         ResolveAmbiguousDialects(rels, dialects, marked);
-        SeparateWinUi3(root, rels, dialects);
+        SeparateWinUi(root, rels, dialects);
 
         if (native is not null)
         {
@@ -347,7 +354,7 @@ public sealed partial class XamlScanner
                 if (dialects[i] == native) { dialects[i] = null; if (originals![i] is { } d) nativeDocs.Add((d, rels[i])); }
                 else dialects[i] = SkipDialect;
             }
-            if (native != WinUi3Dialect)
+            if (!IsWinUiFamily(native))
             {
                 _avaloniaProject = AvaloniaProject.Collect(nativeDocs, _chrome.ThemeResourceKeys, _options.AvaloniaTheme, _options.AvaloniaThemeBlocked);
                 // 一套主題一趟：App 套了別的量過的主題 → 那一趟負責；沒有 App、主題認不得 → FluentTheme 那一趟負責（擋住的原因只講一次）
@@ -876,32 +883,47 @@ public sealed partial class XamlScanner
     public const string WinUiDialect = "WinUI/UWP";
 
     /// <summary>
-    /// <see cref="WinUiDialect"/> 裡專案檔宣告了 WinUI 3 的那些（<see cref="SeparateWinUi3"/>）。只有這一種有內距表
-    /// （<c>prototype/WinUiOracle</c> 量的是 Windows App SDK 1.7 的預設主題）。
+    /// <see cref="WinUiDialect"/> 裡專案檔宣告了 WinUI 3 的那些（<see cref="SeparateWinUi"/>）。
+    /// <c>prototype/WinUiOracle</c> 量的是 Windows App SDK 1.7 的預設主題。
     /// </summary>
     public const string WinUi3Dialect = "WinUI 3";
+
+    /// <summary>UWP、App.xaml 沒有 XamlControlsResources：作業系統的 Windows.UI.Xaml 樣式（<see cref="ChromeTable.UwpSystem"/>）。</summary>
+    public const string UwpSystemDialect = "UWP";
+
+    /// <summary>UWP、App.xaml 合併了 WinUI 2.7 的 XamlControlsResources（<see cref="ChromeTable.UwpWinUi27"/>）。</summary>
+    public const string UwpWinUi27Dialect = "UWP + WinUI 2.7";
+
+    /// <summary>UWP、App.xaml 合併了 WinUI 2.8 的 XamlControlsResources（<see cref="ChromeTable.UwpWinUi28"/>）。</summary>
+    public const string UwpWinUi28Dialect = "UWP + WinUI 2.8";
+
+    /// <summary>量的是 WinUI 那一套 XAML（<see cref="WinUiRewrite"/>、WinUI 的版面規則）的方言：WinUI 3 與量過的三種 UWP。</summary>
+    public static bool IsWinUiFamily(string? dialect) =>
+        dialect is WinUi3Dialect or UwpSystemDialect or UwpWinUi27Dialect or UwpWinUi28Dialect;
 
     /// <summary>
     /// WinUI 3 與 UWP 的 XAML 長得一樣（同一個預設命名空間、同樣用 <c>using:</c>），內距卻不一樣
     /// （UWP 的 Button 內距 8,4,8,5，WinUI 3 是 11,5,11,6）。分得開的只有專案檔：最近的 .csproj／.vbproj／.vcxproj
     /// （或它吃到的最近一份 Directory.Build.props）寫了 <c>Microsoft.WindowsAppSDK</c> 或 <c>&lt;UseWinUI&gt;true</c>。
-    /// ⚠ 往上找不到專案檔、UWP、Uno（<c>Uno.Sdk</c>：別的平台不是 WinUI 畫的）→ 維持 <see cref="WinUiDialect"/>、點名不分析。
+    /// ⚠ 往上找不到專案檔、Uno（<c>Uno.Sdk</c>：別的平台不是 WinUI 畫的）→ 維持 <see cref="WinUiDialect"/>、點名不分析。
     ///   猜成 WinUI 3 的話是拿別的框架的內距去量，錯在哪一邊都說不準；XamlKeys 的 ProjectIndex 判同一件事，記號照它的。
+    /// 專案檔說是 UWP 的，再照 App.xaml 分成量過的三種（<see cref="UwpDialectOf"/>）；量不了的寫成帶原因的方言名，照樣點名不分析。
     /// </summary>
-    private static void SeparateWinUi3(string root, List<string> rels, string?[] dialects)
+    private static void SeparateWinUi(string root, List<string> rels, string?[] dialects)
     {
-        var byDir = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var byDir = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         for (var i = 0; i < rels.Count; i++)
         {
             if (dialects[i] != WinUiDialect) continue;
             var dir = Path.GetDirectoryName(Path.Combine(fullRoot, rels[i])) ?? fullRoot;
-            if (!byDir.TryGetValue(dir, out var winUi3)) byDir[dir] = winUi3 = IsWinUi3(fullRoot, dir);
-            if (winUi3) dialects[i] = WinUi3Dialect;
+            if (!byDir.TryGetValue(dir, out var kind)) byDir[dir] = kind = WinUiKind(fullRoot, dir);
+            if (kind is not null) dialects[i] = kind;
         }
     }
 
-    private static bool IsWinUi3(string fullRoot, string dir)
+    /// <summary>WinUI 3、UWP 的哪一種（含量不了的、帶原因的那幾種），或 null（分不出來：維持 <see cref="WinUiDialect"/>）。</summary>
+    private static string? WinUiKind(string fullRoot, string dir)
     {
         bool Inside(string d) => string.Equals(d, fullRoot, StringComparison.OrdinalIgnoreCase)
             || d.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
@@ -914,23 +936,199 @@ public sealed partial class XamlScanner
                         || f.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
                         || f.EndsWith(".vcxproj", StringComparison.OrdinalIgnoreCase))
                     .Order(StringComparer.Ordinal).FirstOrDefault();
-            if (project is null) return false;
+            if (project is null) return null;
 
+            if (Probe(fullRoot, project) != Reach.Safe) return null;
             var text = File.ReadAllText(project);
-            if (text.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return false;
-            if (HasWinUi3Marker(text)) return true;
-            if (text.Contains("<UseWPF>true</UseWPF>", StringComparison.OrdinalIgnoreCase)) return false;
+            if (text.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return null;
+            if (HasWinUi3Marker(text)) return WinUi3Dialect;
+            if (HasUwpMarker(text)) return UwpDialectOf(fullRoot, project, text);
+            if (text.Contains("<UseWPF>true</UseWPF>", StringComparison.OrdinalIgnoreCase)) return null;
             // MSBuild 自動匯入**最近的**一份 Directory.Build.props（XamlKeys 規則 84）；只在掃描根底下找
             for (var d = Path.GetDirectoryName(project); d is not null && Inside(d); d = Path.GetDirectoryName(d))
             {
                 var props = Path.Combine(d, "Directory.Build.props");
-                if (!File.Exists(props)) continue;
+                var reach = Probe(fullRoot, props);
+                if (reach == Reach.Missing) continue;
+                if (reach == Reach.Link) return null;
                 var p = File.ReadAllText(props);
-                return !p.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase) && HasWinUi3Marker(p);
+                if (p.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return null;
+                if (HasWinUi3Marker(p)) return WinUi3Dialect;
+                return HasUwpMarker(p) ? UwpDialectOf(fullRoot, project, text) : null;
             }
-            return false;
+            return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// 傳統 UWP 專案（<c>&lt;TargetPlatformIdentifier&gt;UAP</c>）或 .NET 的 UWP（<c>&lt;UseUwp&gt;true</c>）：畫字的是 Windows.UI.Xaml。
+    /// </summary>
+    private static bool HasUwpMarker(string text) =>
+        text.Contains("<TargetPlatformIdentifier>UAP</TargetPlatformIdentifier>", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("<UseUwp>true</UseUwp>", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// UWP 專案用哪一套樣式。看專案的 App.xaml（ApplicationDefinition，預設是專案資料夾裡的 App.xaml）：
+    /// <list type="bullet">
+    /// <item>合併了 WinUI 2 的 <c>XamlControlsResources</c> → 照專案參考的 Microsoft.UI.Xaml 版本：2.7、2.8 量過，其他的量不了。
+    ///   執行期用的是機器上那一版（2.7、2.8）的框架套件，所以只看前兩段版本號。</item>
+    /// <item>沒有 XamlControlsResources、也沒參考 Microsoft.UI.Xaml → 系統樣式。</item>
+    /// <item>參考了 Microsoft.UI.Xaml 但 App.xaml 沒寫 XamlControlsResources → 量不了：可能在程式碼裡合併
+    ///   （照系統樣式量的話 Button 少算 4 px，錯在「裝得下」那一邊）。</item>
+    /// <item>找不到 App.xaml（類別庫：不知道被哪個 App 用）、<c>ControlsResourcesVersion</c> 不是 Version2 → 量不了。</item>
+    /// </list>
+    /// 量不了的回傳帶原因的方言名，它不是任何一趟的方言，所以照樣點名、不分析。
+    /// </summary>
+    internal static string UwpDialectOf(string fullRoot, string project, string projectText)
+    {
+        // ⚠ 專案檔、App.xaml、packages.config 都是被掃的 repo 的檔案（可能是陌生人的 PR）：
+        //   一律用 SafeXml 讀（不用正規式掃文字），App.xaml 的路徑只接受掃描根底下的相對路徑
+        //   —— 絕對路徑、UNC（\\server\share 會讓 Windows 送出 NTLM 認證）、往上跳出去的、連結，都不碰檔案系統。
+        var projectDir = Path.GetDirectoryName(project)!;
+        XDocument? proj;
+        try { proj = SafeXml.Load(project); }
+        catch (Exception) { proj = null; }
+
+        var appRel = proj?.Descendants().FirstOrDefault(e => e.Name.LocalName == "ApplicationDefinition")
+            ?.Attribute("Include")?.Value ?? "App.xaml";
+        var appPath = InsideRoot(fullRoot, projectDir, appRel);
+        if (appPath is null) return "UWP (App.xaml is outside the scanned folder: styles unknown)";
+        var appReach = Probe(fullRoot, appPath);
+        if (appReach == Reach.Link) return "UWP (App.xaml is reached through a link: styles unknown)";
+        var version = proj is null ? "?" : WinUi2Version(fullRoot, projectDir, proj);
+        if (appReach == Reach.Missing) return "UWP (no App.xaml next to the project: styles unknown)";
+
+        XDocument app;
+        try { app = SafeXml.Load(appPath); }
+        catch (Exception) { return "UWP (App.xaml does not parse: styles unknown)"; }
+        var xcr = app.Descendants().FirstOrDefault(e => e.Name.LocalName == "XamlControlsResources"
+            && e.Name.NamespaceName == "using:Microsoft.UI.Xaml.Controls");
+        if (xcr is null)
+            return version is null
+                ? UwpSystemDialect
+                : "UWP (references Microsoft.UI.Xaml but App.xaml merges no XamlControlsResources: styles unknown)";
+        // 屬性值不原樣放進方言名：方言名會印到主控台與 CI 的紀錄裡
+        if ((string?)xcr.Attribute("ControlsResourcesVersion") is { } crv && crv != "Version2")
+            return crv == "Version1"
+                ? "UWP + WinUI 2 (ControlsResourcesVersion=Version1: not measured)"
+                : "UWP + WinUI 2 (ControlsResourcesVersion is not Version2: not measured)";
+        return version switch
+        {
+            null or "?" => "UWP + WinUI 2 (version not readable from the project: not measured)",
+            "2.7" => UwpWinUi27Dialect,
+            "2.8" => UwpWinUi28Dialect,
+            _ => $"UWP + WinUI {version} (not measured)",   // version 只會是「數字.數字」（Two）
+        };
+    }
+
+    /// <summary>
+    /// <paramref name="rel"/> 接在 <paramref name="dir"/> 後面、正規化之後還在掃描根底下 → 完整路徑；否則 null。
+    /// 絕對路徑、UNC、裝置路徑（<c>\\?\</c>）、磁碟代號開頭的一律 null，連 Path.GetFullPath 都不讓它碰。
+    /// </summary>
+    private static string? InsideRoot(string fullRoot, string dir, string rel)
+    {
+        rel = rel.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        if (rel.Length == 0 || Path.IsPathRooted(rel) || rel.Contains(':') || rel.Contains('$')) return null;
+        string full;
+        try { full = Path.GetFullPath(Path.Combine(dir, rel)); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return full.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp) ? full : null;
+    }
+
+    /// <summary>
+    /// 從被掃的 repo 讀專案相關的檔之前先問這個（**取代 File.Exists**）：路徑在掃描根底下，而且**從根往下每一層**
+    /// （含檔案本身）都不是符號連結或 reparse point。字面上的路徑在根底下不代表實體在根底下：repo 裡一個指向外面的連結
+    /// （指向 UNC 會讓 Windows 送出 NTLM 認證、指向 FIFO 會讓 CI 卡到逾時）就繞過了 <see cref="InsideRoot"/>。
+    /// ⚠ 每一層都先看 LinkTarget 與屬性（都不跟著連結走），確定不是連結才往下一層；File.Exists 會跟著連結走，
+    ///   所以不能先呼叫它 —— 這裡自己回報「不存在」。跟列舉 XAML 時的 <see cref="IsLink"/> 同一個取捨：連結底下的真檔案會讀不到。
+    /// </summary>
+    private static Reach Probe(string fullRoot, string path)
+    {
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!path.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp)) return Reach.Link;
+        var current = fullRoot;
+        var parts = path[(fullRoot.Length + 1)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            current = Path.Combine(current, parts[i]);
+            try
+            {
+                var info = new FileInfo(current);
+                if (info.LinkTarget is not null) return Reach.Link;
+                var attrs = info.Attributes;   // 不存在時是 -1（取值不丟例外）
+                if ((int)attrs == -1) return Reach.Missing;
+                if (attrs.HasFlag(FileAttributes.ReparsePoint)) return Reach.Link;
+                var isDir = attrs.HasFlag(FileAttributes.Directory);
+                if (i < parts.Length - 1 ? !isDir : isDir) return Reach.Missing;   // 中間要是資料夾、最後要是檔案
+            }
+            catch (FileNotFoundException) { return Reach.Missing; }
+            catch (DirectoryNotFoundException) { return Reach.Missing; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Reach.Link; }
+        }
+        return Reach.Safe;
+    }
+
+    private enum Reach { Safe, Missing, Link }
+
+    /// <summary>
+    /// 專案參考的 Microsoft.UI.Xaml（WinUI 2）的前兩段版本號：PackageReference 的 Version（屬性或子元素）、
+    /// 中央套件管理的 Directory.Packages.props、舊式的 packages.config。沒參考 → null；參考了但讀不出版本（寫成 MSBuild 屬性 <c>$(…)</c>）→ "?"。
+    /// 回傳值只會是 null、"?" 或「數字.數字」。
+    /// </summary>
+    private static string? WinUi2Version(string fullRoot, string projectDir, XDocument project)
+    {
+        const string Id = "Microsoft.UI.Xaml";
+        static bool IsId(XElement e, string attr) =>
+            string.Equals(((string?)e.Attribute(attr))?.Trim(), Id, StringComparison.OrdinalIgnoreCase);
+        static string? Two(string? v)
+        {
+            if (v is null) return null;
+            var parts = v.Trim().TrimStart('[').Split('.');
+            return parts.Length >= 2 && parts[0].Length is > 0 and <= 4 && parts[1].Length is > 0 and <= 4
+                && parts[0].All(char.IsAsciiDigit) && parts[1].All(char.IsAsciiDigit)
+                ? $"{parts[0]}.{parts[1]}" : "?";
+        }
+
+        var references = false;
+        foreach (var pr in project.Descendants().Where(e => e.Name.LocalName == "PackageReference" && IsId(e, "Include")))
+        {
+            references = true;
+            var v = (string?)pr.Attribute("Version")
+                    ?? pr.Elements().FirstOrDefault(e => e.Name.LocalName == "Version")?.Value;
+            if (v is not null) return Two(v);
+        }
+        var config = Path.Combine(projectDir, "packages.config");
+        if (Probe(fullRoot, config) == Reach.Safe)
+        {
+            try
+            {
+                var pc = SafeXml.Load(config).Descendants()
+                    .FirstOrDefault(e => e.Name.LocalName == "package" && IsId(e, "id"));
+                if (pc is not null) return Two((string?)pc.Attribute("version"));
+            }
+            catch (Exception) { if (references) return "?"; }
+        }
+        if (!references) return null;
+        // 中央套件管理：最近的一份 Directory.Packages.props（只在掃描根底下找）
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var d = projectDir; d is not null && (string.Equals(d, fullRoot, cmp) || d.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp));
+             d = Path.GetDirectoryName(d))
+        {
+            var cpm = Path.Combine(d, "Directory.Packages.props");
+            var reach = Probe(fullRoot, cpm);
+            if (reach == Reach.Missing) continue;
+            if (reach == Reach.Link) return "?";
+            try
+            {
+                var pv = SafeXml.Load(cpm).Descendants()
+                    .FirstOrDefault(e => e.Name.LocalName == "PackageVersion" && IsId(e, "Include"));
+                return pv is null ? "?" : Two((string?)pv.Attribute("Version"));
+            }
+            catch (Exception) { return "?"; }
+        }
+        return "?";
     }
 
     private static bool HasWinUi3Marker(string text) =>

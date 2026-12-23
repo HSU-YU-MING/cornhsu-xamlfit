@@ -11,15 +11,26 @@
 using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
+#if UWP_ORACLE
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Media;
+#else
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+#endif
 using XamlFit.Core.Fonts;
 using XamlFit.Core.Layout;
 using XamlFit.Core.Xaml;
 
+#if UWP_ORACLE
+namespace UwpOracle;
+#else
 namespace WinUiOracle;
+#endif
 
 internal static partial class Oracle
 {
@@ -98,7 +109,7 @@ internal static partial class Oracle
     private static string LayoutCases()
     {
         var fonts = Fonts() ?? throw new InvalidOperationException("set XF_METRICS to a fonts export that has Segoe UI");
-        var chrome = ChromeTable.WinUi();
+        var chrome = LayoutTable();
         var resolver = fonts.ForWinUi([1.0]);
         var sb = new StringBuilder();
         sb.AppendLine(I($"scale|{Scale}"));

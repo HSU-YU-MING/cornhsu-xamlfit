@@ -192,6 +192,8 @@ internal static class CheckCommand
             Console.WriteLine(L.Note($"  avalonia font    {CheckDiagnostics.ConsoleSafe(avaloniaFont)} 14, SimpleTheme 12  (declared in the config; widths rounded up to whole pixels)"));
         if (scan.Sites.Any(x => x.Platform == XamlFit.Core.Xaml.XamlScanner.WinUi3Dialect))
             Console.WriteLine(L.Note($"  winui font       {Pipeline.WinUiFont} {Pipeline.WinUiFontSize:G}  (WinUI 3's default theme; widths rounded up to whole pixels)"));
+        if (scan.Sites.Any(x => x.Platform is { } p && p != XamlFit.Core.Xaml.XamlScanner.WinUi3Dialect && XamlFit.Core.Xaml.XamlScanner.IsWinUiFamily(p)))
+            Console.WriteLine(L.Note($"  uwp font         {Pipeline.WinUiFont} {Pipeline.WinUiFontSize:G}  (UWP's system styles and WinUI 2; widths rounded up to whole pixels)"));
         Console.WriteLine(L.Note($"  measurements     {s.Measurements}" +
                           (opts.Pseudo ? "" : $"  ({s.TranslatedMeasurements} translated, {s.Measurements - s.TranslatedMeasurements} source-language)")));
 

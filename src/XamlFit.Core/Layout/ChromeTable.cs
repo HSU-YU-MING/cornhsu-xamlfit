@@ -283,6 +283,22 @@ public sealed class ChromeTable
     /// </summary>
     public static ChromeTable AvaloniaSemi() => Embedded("avalonia-semi-chrome.json");
 
+    /// <summary>
+    /// UWP（Windows.UI.Xaml），App.xaml 沒有 XamlControlsResources：作業系統自己的樣式。
+    /// 由 <c>prototype/UwpOracle --chrome-json</c> 在真的 Windows.UI.Xaml 裡量出來（XAML Islands，不封裝）。
+    /// ⚠ 這套樣式跟著執行 App 的 Windows 走，表頭的 theme 寫著是在哪一版量的。
+    /// </summary>
+    public static ChromeTable UwpSystem() => Embedded("uwp-chrome.json");
+
+    /// <summary>
+    /// UWP 加 WinUI 2.7（App.xaml 合併了 XamlControlsResources）。UWP App 參考 Microsoft.UI.Xaml 2.7.x 時，
+    /// 執行期用的是裝在機器上最新的 Microsoft.UI.Xaml.2.7 框架套件 —— 量的就是那一份。
+    /// </summary>
+    public static ChromeTable UwpWinUi27() => Embedded("uwp-winui27-chrome.json");
+
+    /// <summary>UWP 加 WinUI 2.8，同 <see cref="UwpWinUi27"/>。跟 2.7 只差 ListViewItem（24 → 28）；跟 WinUI 3 也不一樣（DropDownButton、SplitButton）。</summary>
+    public static ChromeTable UwpWinUi28() => Embedded("uwp-winui28-chrome.json");
+
     private static ChromeTable Embedded(string name)
     {
         var asm = typeof(ChromeTable).Assembly;
