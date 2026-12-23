@@ -115,6 +115,25 @@ public class AvaloniaThemesTests
         finally { Cleanup(dir); }
     }
 
+    /// <summary>
+    /// SukiUI 的示範 App 先引用 AvaloniaEdit 的樣式、後面才套 SukiTheme：第一版報的是前者，
+    /// 看起來像修掉那個引用就量得到。量不了的主題要排在最前面。
+    /// </summary>
+    [Fact]
+    public void An_unmeasurable_theme_is_reported_before_an_earlier_blocker()
+    {
+        var dir = TempProject(
+            ("Suki/App.axaml", App("<StyleInclude Source=\"avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml\"/><FluentTheme/><suki:SukiTheme ThemeColor=\"Blue\"/>", "xmlns:suki=\"https://github.com/kikipoulet/SukiUI\"")),
+            ("Suki/Main.axaml", Window("Suki label")));
+        try
+        {
+            var suki = Scanner().Scan(dir).Sites.Single(s => s.Text == "Suki label");
+            Assert.NotEqual(WidthStatus.Known, suki.Width.Status);
+            Assert.Contains("bundled Quicksand font", suki.Width.Reason);
+        }
+        finally { Cleanup(dir); }
+    }
+
     /// <summary>同名的類別在別的命名空間不是那套主題：照舊是「認不得」。</summary>
     [Fact]
     public void A_theme_class_of_the_same_name_elsewhere_is_not_recognised()
