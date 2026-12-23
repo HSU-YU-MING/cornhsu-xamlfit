@@ -86,7 +86,9 @@ public static class AvaloniaRewrite
     /// </summary>
     /// <param name="project">專案層級的主題與樣式（<see cref="AvaloniaProject"/>）。null = 只看這份檔案（測試與對照程式用）。</param>
     /// <param name="rel">這份檔案在掃描範圍裡的相對路徑：主題與樣式照它屬於哪個 App 套。</param>
-    public static bool Rewrite(XDocument doc, AvaloniaProject? project = null, string rel = "")
+    /// <param name="themeWeights">主題畫字用的字重（<see cref="Layout.ChromeTable.FontWeights"/>）：沒寫字重的元素補上。</param>
+    public static bool Rewrite(XDocument doc, AvaloniaProject? project = null, string rel = "",
+        IReadOnlyDictionary<string, int>? themeWeights = null)
     {
         if (doc.Root is not { } root) return false;
         XNamespace ava = AvaloniaNamespace;
@@ -146,6 +148,7 @@ public static class AvaloniaRewrite
             }
 
             el.Name = XName.Get(target, WpfNamespace);
+            ThemeWeight(el, local, themeWeights);
             Visibility(el);
             FontFamily(el);
             if (local == "Grid") ExpandDefinitions(el);
@@ -164,6 +167,18 @@ public static class AvaloniaRewrite
         for (var cur = (XElement?)el; cur is not null; cur = cur.Parent)
             if (!cur.Name.LocalName.Contains('.', StringComparison.Ordinal)) return cur;
         return null;
+    }
+
+    /// <summary>
+    /// 主題用自己的字重畫這種控制項的字（SemiTheme 的 Button 600）：那是樣式的 Setter，本地值蓋得過、容器繼承的蓋不過，
+    /// 所以元素自己沒寫的就補上主題的（裡面的字照常從它繼承）。不補的話照 400 量 → 字量窄、旁邊的元素多給空間（漏報那一邊）。
+    /// </summary>
+    private static void ThemeWeight(XElement el, string local, IReadOnlyDictionary<string, int>? themeWeights)
+    {
+        if (themeWeights is null || !themeWeights.TryGetValue(local, out var weight)) return;
+        if (el.Attributes().Any(a => a.Name.LocalName is "FontWeight" or "TextElement.FontWeight")) return;
+        if (el.Elements().Any(c => c.Name.LocalName.EndsWith(".FontWeight", StringComparison.Ordinal))) return;
+        el.SetAttributeValue("FontWeight", Layout.ThemeProfiles.WeightName(weight));
     }
 
     private static XName Unmodelled(string local, string why) =>

@@ -9,6 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <AssemblyName>avaloniaoracle</AssemblyName>
+    <!-- Semi 照語料釘的版本各量一次（-p:SemiVersion=12.0.1），沒給就是 12.2.0（跟 XamlA11y 的 AvaloniaOracle 同一個寫法）。 -->
+    <SemiVersion Condition="'$(SemiVersion)' == ''">12.2.0</SemiVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/XamlFit.Core/XamlFit.Core.csproj" />
@@ -17,6 +19,17 @@
     <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <!-- 換主題重量（AVALONIA_ORACLE_THEME=simple|semi|fluentavalonia|suki，跟 XamlA11y 的 AvaloniaOracle 同一組版本）。都是 MIT。
+         ColorPicker 與 DataGrid 直接引用，是為了讓 NuGet 選本機有的那一版（不然照最低版本解析會去抓 12.0.x）。 -->
+    <PackageReference Include="Avalonia.Themes.Simple" Version="12.2.2" />
+    <PackageReference Include="Semi.Avalonia" Version="$(SemiVersion)" />
+    <PackageReference Include="FluentAvaloniaUI" Version="3.1.0" />
+    <PackageReference Include="SukiUI" Version="7.0.1" />
+    <PackageReference Include="Irihi.Ursa.Themes.Semi" Version="2.3.2" />
+    <PackageReference Include="Semi.Avalonia.AvaloniaEdit" Version="12.0.0" />
+    <PackageReference Include="DialogHost.Avalonia" Version="0.12.3" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
     <!-- layout 模式在執行期載入 XAML 字串 -->
     <PackageReference Include="Avalonia.Markup.Xaml.Loader" Version="12.2.2" />
   </ItemGroup>

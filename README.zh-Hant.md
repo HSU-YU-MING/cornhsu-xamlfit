@@ -651,7 +651,7 @@ xamlfit --rules      # 框架那一節就在裡面，跟「它報什麼」放在
 | | |
 |---|---|
 | **讀** | WPF |
-| **宣告之後讀** | Avalonia（FluentTheme；設定 `avalonia.defaultFontFamily`） |
+| **宣告之後讀** | Avalonia（FluentTheme、SimpleTheme、SemiTheme；設定 `avalonia.defaultFontFamily`） |
 | **找到、點名、不分析** | WinUI／UWP、Avalonia（沒宣告時）、.NET MAUI、Xamarin.Forms |
 
 `.xaml` 與 `.axaml` 都會掃。`.axaml` 是 Avalonia 的慣用副檔名，而這支工具讀的是 WPF ——
@@ -673,13 +673,19 @@ xamlfit --rules      # 框架那一節就在裡面，跟「它報什麼」放在
 同一個視窗有三種答案。沒寫這一格，那些檔照舊是「找到、點名、不分析」，主控台會說要寫哪一格。
 
 用到的東西都拿 `prototype/AvaloniaOracle` 量過（Avalonia 12.2.2，headless＋Skia —— Linux 與 macOS 也跑得起來）：
-Avalonia 自己的 FluentTheme 內距表、預設 14 號字，以及照 Avalonia 的版面捨入，在 100% **把字寬進位到整數像素**。
-Inter 的度量隨 XamlFit 附上；其他字型從你的度量檔來。
+每套主題一張內距表、那套主題的預設字級，以及照 Avalonia 的版面捨入，在 100% **把字寬進位到整數像素**。
+Inter 的度量隨 XamlFit 附上；其他字型從你的度量檔來。每個 App 照它的 `App.axaml` 套的那一套量：
+
+| 主題 | 預設字級 | 說明 |
+|---|---|---|
+| `FluentTheme` | 14 | 不在任何 App 底下的檔也歸這一趟（量不到） |
+| `SimpleTheme` | 12 | 捲軸佔位（18 px），Fluent 的疊在內容上 |
+| `SemiTheme`（Semi.Avalonia 12.0.1～12.2.0） | 14 | 只在 `defaultFontFamily` 是 Inter 時量（Semi 自己指定一串字型）；按鈕用 SemiBold 畫字，按鈕自己沒寫字重就照 SemiBold 量；旁邊可以擺 `SemiPopupAnimations`、`ColorPickerSemiTheme`、`DataGridSemiTheme`、`UrsaSemiTheme`、`AvaloniaEditSemiTheme` |
 
 **哪些情況會說量不到，而不是用猜的**（每一種照預設值算都會被算成「放得下」）：
 
-- App 的主題不是單純的 `FluentTheme`（Semi、SukiUI、Simple、不是 Normal 的 `DensityStyle`）、
-  樣式或資源從掃描範圍外引進、或專案重新定義了 FluentTheme 範本讀的資源鍵（`ButtonPadding`⋯）。
+- App 三套主題都沒套、或疊了不只一套（SukiUI、FluentAvalonia、不是 Normal 的 `DensityStyle`⋯）、
+  樣式或資源從掃描範圍外引進、或專案重新定義了那套主題範本讀的資源鍵（`ButtonPadding`⋯）。
   **以 App 為單位**判：在某個 `App.axaml` 底下的檔跟著那個 App，不在任何 App 底下的（控制項函式庫）量不到；
 - `<Style Selector>` 設了任何會改寬度的東西（內距、字型、大小、範本⋯）→ 它選到的控制項量不到；
   字型類的屬性連裡面的內容一起；

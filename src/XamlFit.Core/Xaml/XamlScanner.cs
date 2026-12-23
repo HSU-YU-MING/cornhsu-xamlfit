@@ -63,6 +63,16 @@ public sealed record ScanOptions
     /// <see cref="AvaloniaRewrite"/>，其他方言的檔安靜跳過（由 WPF 那一趟負責點名）。見 <see cref="XamlScanner.Avalonia"/>。
     /// </summary>
     public string? NativeDialect { get; init; }
+
+    /// <summary>
+    /// Avalonia 那一趟量的是哪一套主題（<see cref="AvaloniaProject.FluentTheme"/>、<c>SimpleTheme</c>、<c>SemiTheme</c>），
+    /// 內距表要是那一套量的。這一趟只分析 App.axaml 套了這一套的檔；FluentTheme 那一趟另外負責沒有 App、
+    /// 主題認不得的檔（把擋住的原因講一次，不是每一趟各講一次）。
+    /// </summary>
+    public string AvaloniaTheme { get; init; } = AvaloniaProject.FluentTheme;
+
+    /// <summary>這套主題在這次宣告的預設字型下量不到的原因（SemiTheme 只在 Inter 下量）；null = 量得到。</summary>
+    public string? AvaloniaThemeBlocked { get; init; }
 }
 
 /// <summary>一個不是 WPF 的 XAML 檔（WinUI／UWP、Avalonia、MAUI）。不分析，但要講出來。</summary>
@@ -216,6 +226,19 @@ public sealed partial class XamlScanner
     /// </summary>
     public XamlScanner? WinUi { get; init; }
 
+    /// <summary>
+    /// 其他 Avalonia 主題各一趟（SimpleTheme、SemiTheme：各自的內距表與預設字級），跟 <see cref="Avalonia"/> 同一個形狀。
+    /// 每一趟只分析 App.axaml 套了它那一套的檔（<see cref="ScanOptions.AvaloniaTheme"/>），所以一個檔只會被一趟量。
+    /// </summary>
+    public IReadOnlyList<XamlScanner> AvaloniaThemes { get; init; } = [];
+
+    private IEnumerable<XamlScanner> NativePasses()
+    {
+        if (Avalonia is not null) yield return Avalonia;
+        foreach (var theme in AvaloniaThemes) yield return theme;
+        if (WinUi is not null) yield return WinUi;
+    }
+
     /// <summary>NativeDialect 模式下，別的方言的檔：安靜跳過，不列成 ForeignFiles（另一個掃描器會列）。⚠ 判方言的第一趟一定要讀原樣（SafeXml.Load），不能走 LoadXaml。</summary>
     private const string SkipDialect = "\u0000skip";
 
@@ -226,7 +249,7 @@ public sealed partial class XamlScanner
     {
         var doc = SafeXml.Load(path, lineInfo);
         if (_options.NativeDialect == WinUi3Dialect) WinUiRewrite.Rewrite(doc);
-        else if (_options.NativeDialect is not null) AvaloniaRewrite.Rewrite(doc, _avaloniaProject, rel);
+        else if (_options.NativeDialect is not null) AvaloniaRewrite.Rewrite(doc, _avaloniaProject, rel, _chrome.FontWeights);
         return doc;
     }
 
@@ -279,8 +302,7 @@ public sealed partial class XamlScanner
     /// </summary>
     private void Prepare(string root)
     {
-        Avalonia?.Prepare(root);
-        WinUi?.Prepare(root);
+        foreach (var pass in NativePasses()) pass.Prepare(root);
 
         var files = EnumerateXaml(root).ToList();
         var rels = files.Select(f => Rel(root, f)).ToList();
@@ -325,7 +347,13 @@ public sealed partial class XamlScanner
                 if (dialects[i] == native) { dialects[i] = null; if (originals![i] is { } d) nativeDocs.Add((d, rels[i])); }
                 else dialects[i] = SkipDialect;
             }
-            if (native != WinUi3Dialect) _avaloniaProject = AvaloniaProject.Collect(nativeDocs, _chrome.ThemeResourceKeys);
+            if (native != WinUi3Dialect)
+            {
+                _avaloniaProject = AvaloniaProject.Collect(nativeDocs, _chrome.ThemeResourceKeys, _options.AvaloniaTheme, _options.AvaloniaThemeBlocked);
+                // 一套主題一趟：App 套了別的量過的主題 → 那一趟負責；沒有 App、主題認不得 → FluentTheme 那一趟負責（擋住的原因只講一次）
+                for (var i = 0; i < files.Count; i++)
+                    if (dialects[i] is null && !OwnsTheme(_avaloniaProject.ThemeOf(rels[i]))) dialects[i] = SkipDialect;
+            }
         }
 
         for (var i = 0; i < files.Count; i++)
@@ -427,8 +455,7 @@ public sealed partial class XamlScanner
         {
             // 另一個掃描器的檔：解析失敗與方言都由負責它的那一趟算（不然解析失敗會算兩次）
             if (dialects[i] == SkipDialect) continue;
-            if (Avalonia is not null && dialects[i] == Avalonia._options.NativeDialect) continue;
-            if (WinUi is not null && dialects[i] == WinUi._options.NativeDialect) continue;
+            if (NativePasses().Any(p => dialects[i] == p._options.NativeDialect)) continue;
 
             XDocument doc;
             try { doc = LoadXaml(files[i], rels[i], lineInfo: true); }
@@ -479,10 +506,13 @@ public sealed partial class XamlScanner
             NeighbourTextUses = (measurer?.ResourceLookups ?? 0) + (measurer?.ResourceMisses ?? 0),
             LayoutRoundingFiles = rounding,
         };
-        foreach (var native in (ReadOnlySpan<XamlScanner?>)[Avalonia, WinUi])
-            if (native is not null) result = Merge(result, native.Rescan(native._options.DefaultFontFamily, strings, language));
+        foreach (var native in NativePasses())
+            result = Merge(result, native.Rescan(native._options.DefaultFontFamily, strings, language));
         return result;
     }
+
+    private bool OwnsTheme(string? theme) =>
+        theme == _options.AvaloniaTheme || (theme is null && _options.AvaloniaTheme == AvaloniaProject.FluentTheme);
 
     /// <summary>
     /// 第二趟（Avalonia、WinUI）的結果併進來。預設字型是那一趟自己的（不跟著 Windows 的語言走），字串與元素語言照這一次的。

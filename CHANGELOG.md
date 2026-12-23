@@ -40,8 +40,21 @@ This project follows [Semantic Versioning](https://semver.org/).
     Inter 是 SIL Open Font License 1.1，可以隨套件走 —— 這是套件唯一帶的度量檔，商用字型照舊不帶。
     用它算的寬度**無條件進位到整數**之後，跟 Avalonia 實際排出來的 28/28 相同（12～20pt × 7 個字串；
     Avalonia 在 Windows、Ubuntu arm64／x64、macOS 上排出來逐字一樣）。套件大約多 270 KB。
+- **Avalonia 的 SimpleTheme 與 SemiTheme 也量了。** 每個 App 照它的 `App.axaml` 套的那一套量，一個檔只被一趟量：
+  SimpleTheme 用自己的內距表（捲軸佔位 18 px）與 12 號字；SemiTheme（Semi.Avalonia 12.0.1、12.1.0.1、12.2.0 三版量出來的內距與字重逐格相同）
+  用自己的表與 14 號字，**只在 `avalonia.defaultFontFamily` 是 Inter 時量** —— Semi 自己指定一串字型，App 沒註冊 Inter 就落到後面的系統字型。
+  Semi 的按鈕家族（Button、ToggleButton、RepeatButton）用 SemiBold 畫字：按鈕自己沒寫字重就照 600 量（不補會量窄 1～2 px，`--layout` 有 5 案高估）。
+  Semi 的附屬主題（`SemiPopupAnimations`、`ColorPickerSemiTheme`、`DataGridSemiTheme`、`UrsaSemiTheme`、`AvaloniaEditSemiTheme`）可以擺在旁邊；
+  `UrsaSemiTheme` 會改 Ursa 的 ToolBar／ButtonGroup 裡的 Button、CheckBox、ComboBox、ToggleButton，那幾個量不到。
+  `prototype/AvaloniaOracle --layout` 三套各對一次（`AVALONIA_ORACLE_THEME=fluent|simple|semi`）：0 案高估。
+  - 內距表 `avalonia-simple-chrome.json`、`avalonia-semi-chrome.json`；表多一個 `fontWeight` 欄（`--fonts` 量的：只記跟 TextBlock 不同、而且本地值蓋得過的）。
+    Semi 表的資源鍵是三個版本的聯集（產生器的 `AVALONIA_ORACLE_UNION_KEYS`）：12.0.1 有 5 個鍵後來拿掉了，專案定義了照樣改得到內距。
+  - `--rules` 的框架一節、`check` 的「avalonia font」那一行講出三套主題。
 
 ### Upgrading
+- **Avalonia 專案套 SimpleTheme 或 SemiTheme 的，結果會變**：以前那些檔一律「主題不是 FluentTheme、量不到」，現在照那套主題量、會報 finding。
+  語料（借 XamlA11y 的 13 個 Avalonia 專案）：netsparkle 量到的位置 16 → 25、沒有新的 Avalonia finding；semi-avalonia、ursa、v2rayN 照舊量不到，
+  理由從「只認 FluentTheme」換成實際卡住的那一件（專案改了主題的資源鍵、引了掃描範圍外的樣式）。
 - **專案裡有 WinUI 3 的檔，結果會變**：以前那些檔是「不是 WPF、沒分析」，現在會量、會報 finding，
   `check` 的退出碼可能從 0 變成 1。整個專案幾乎都是 WinUI 3 的話，以前是 exit 3（結果不可信），現在照分析結果走。
   度量檔裡要有 Segoe UI（跟 WPF 一樣）；沒有的話那些位置報成量不到。

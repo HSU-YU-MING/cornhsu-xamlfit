@@ -97,7 +97,15 @@ internal static class Layout
 
     public static int Run(string? only)
     {
-        var chrome = ChromeTable.AvaloniaFluent().ForRewrittenAvalonia();
+        // 照 AVALONIA_ORACLE_THEME 挑表與預設字級，跟 Pipeline 給那一趟的一樣（Simple 的預設字級是 12）
+        var chrome = (OracleApp.ThemeName switch
+        {
+            "SimpleTheme" => ChromeTable.AvaloniaSimple(),
+            "SemiTheme" => ChromeTable.AvaloniaSemi(),
+            "FluentTheme" => ChromeTable.AvaloniaFluent(),
+            var other => throw new ArgumentException($"--layout has no chrome table for {other}"),
+        }).ForRewrittenAvalonia();
+        Console.WriteLine($"theme: {OracleApp.ThemeName}, default font size {DefaultSize}");
         var fonts = new FontResolver(MetricsFile.AvaloniaInter().ToMetrics()) { AutoFallback = false, RoundUpScales = [1.0] };
 
         Console.WriteLine($"{"case",-36} {"Avalonia",9} {"XamlFit",9}  verdict");
@@ -152,14 +160,16 @@ internal static class Layout
         return over > 0 || wrong > 0 ? 1 : 0;
     }
 
+    private static double DefaultSize => OracleApp.ThemeName == "SimpleTheme" ? 12 : 14;
+
     private static AvailableWidth Resolve(string xaml, ChromeTable chrome, FontResolver fonts)
     {
         var doc = XDocument.Parse(xaml, LoadOptions.PreserveWhitespace);
-        AvaloniaRewrite.Rewrite(doc);
+        AvaloniaRewrite.Rewrite(doc, themeWeights: chrome.FontWeights);
         doc.AddAnnotation(new SourceFile("oracle.axaml"));
         var styles = new StyleIndex();
         styles.Add(doc, "oracle.axaml");
-        var measurer = new ElementMeasurer(fonts, styles, chrome, "Inter", 14);
+        var measurer = new ElementMeasurer(fonts, styles, chrome, "Inter", DefaultSize);
         var resolver = new WidthResolver(chrome, styles, measurer);
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var probe = doc.Descendants().First(e => (string?)e.Attribute(x + "Name") == "probe");

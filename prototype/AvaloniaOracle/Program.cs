@@ -33,7 +33,50 @@ using FontMetrics = XamlFit.Core.Fonts.FontMetrics;
 
 internal sealed class OracleApp : Application
 {
-    public override void Initialize() => Styles.Add(new FluentTheme());
+    /// <summary>
+    /// AVALONIA_ORACLE_THEME=simple|semi|fluentavalonia|suki 換主題（不給 = FluentTheme，0.15 以前的真值）。
+    /// 名字寫進 --chrome-json 的 theme 欄，所以一份表自己說得出它是哪一套主題量的。
+    /// </summary>
+    /// 「base+companion+…」：companion 是附屬主題（ursa／aedit／dialoghost／suki），加在 base 後面 —— 跟 XamlA11y 的 AvaloniaOracle 同一個寫法。
+    /// 疊了附屬主題的表拿去跟只有 base 的那一份比，一樣就是「疊上去，內距一格都沒變」。
+    private static readonly string[] Spec = (Environment.GetEnvironmentVariable("AVALONIA_ORACLE_THEME") ?? "fluent").Trim().ToLowerInvariant().Split('+');
+
+    public static string ThemeName { get; } = Spec[0] switch
+    {
+        "simple" => "SimpleTheme",
+        "semi" => "SemiTheme",
+        "fluentavalonia" => "FluentAvaloniaTheme",
+        "suki" => "SukiTheme",
+        "fluent" or "" => "FluentTheme",
+        var other => throw new ArgumentException("AVALONIA_ORACLE_THEME: " + other),
+    };
+
+    public static IReadOnlyList<string> Companions { get; } = Spec.Skip(1).Select(c => c switch
+    {
+        "ursa" => "UrsaSemiTheme",
+        "aedit" => "AvaloniaEditSemiTheme",
+        "dialoghost" => "DialogHostStyles",
+        "suki" => "SukiTheme",
+        var other => throw new ArgumentException("AVALONIA_ORACLE_THEME companion: " + other),
+    }).ToArray();
+
+    public override void Initialize()
+    {
+        Styles.Add(Create(ThemeName));
+        foreach (var c in Companions) Styles.Add(Create(c));
+    }
+
+    private static Avalonia.Styling.IStyle Create(string name) => name switch
+    {
+        "SimpleTheme" => new Avalonia.Themes.Simple.SimpleTheme(),
+        "SemiTheme" => new Semi.Avalonia.SemiTheme(),
+        "FluentAvaloniaTheme" => new FluentAvalonia.Styling.FluentAvaloniaTheme(),
+        "SukiTheme" => new SukiUI.SukiTheme(),
+        "UrsaSemiTheme" => new Ursa.Themes.Semi.UrsaSemiTheme(),
+        "AvaloniaEditSemiTheme" => new Semi.Avalonia.AvaloniaEdit.AvaloniaEditSemiTheme(),
+        "DialogHostStyles" => new DialogHostAvalonia.DialogHostStyles(),
+        _ => new FluentTheme(),
+    };
 }
 
 internal static class WithInter
@@ -63,11 +106,12 @@ internal static class Program
     {
         var gen = Array.IndexOf(args, "--chrome-json") is var ci and >= 0 ? ("chrome", args[ci + 1])
             : Array.IndexOf(args, "--dump-inter") is var di and >= 0 ? ("inter", args[di + 1])
+            : args.Contains("--fonts") ? ("fonts", null)
             : args.Contains("--tree") ? ("tree", args[Array.IndexOf(args, "--tree") + 1]) : args.Contains("--layout") ? ("layout", Array.IndexOf(args, "--only") is var oi and >= 0 ? args[oi + 1] : null) : (null, null);
         if (gen.Item1 is not null)
         {
             using var g = HeadlessUnitTestSession.StartNew(typeof(WithInter));
-            return g.Dispatch(() => gen.Item1 switch { "chrome" => Generate.ChromeJson(gen.Item2!), "inter" => Generate.DumpInter(gen.Item2!), "tree" => DebugTree.Run(gen.Item2!), _ => Layout.Run(gen.Item2) }, CancellationToken.None).GetAwaiter().GetResult();
+            return g.Dispatch(() => gen.Item1 switch { "chrome" => Generate.ChromeJson(gen.Item2!), "inter" => Generate.DumpInter(gen.Item2!), "tree" => DebugTree.Run(gen.Item2!), "fonts" => FontsProbe.Run(), _ => Layout.Run(gen.Item2) }, CancellationToken.None).GetAwaiter().GetResult();
         }
         var inter = !args.Contains("--no-inter");
         using var session = HeadlessUnitTestSession.StartNew(inter ? typeof(WithInter) : typeof(WithoutInter));

@@ -54,20 +54,36 @@ internal static class Pipeline
 
         opts.ResolveSourceFont();
 
-        // Avalonia：宣告了字型才分析。自己的內距表、字型解析器（內嵌 Inter、進位到像素）、FluentTheme 的預設字級 14
+        // Avalonia：宣告了字型才分析。一套主題一趟（各自的內距表與預設字級：FluentTheme 14、SimpleTheme 12、SemiTheme 14），
+        // 字型解析器共用（內嵌 Inter、進位到像素）。每個檔照它的 App.axaml 套的主題給其中一趟量
         XamlScanner? avalonia = null;
+        List<XamlScanner> avaloniaThemes = [];
         if (opts.AvaloniaFont is { } avaloniaFont)
-            avalonia = new XamlScanner(ChromeTable.AvaloniaFluent().ForRewrittenAvalonia(), new ScanOptions
-            {
-                NativeDialect = "Avalonia",
-                DefaultFontFamily = avaloniaFont,
-                DefaultFontSize = 14,
-                ExcludeGlobs = opts.Exclude,
-                DefaultFontPinned = true,
-                ElementLanguage = opts.SourceElementLanguage,
-                Sharing = sharing,
-                AssumeWindowMinWidth = opts.AssumeWindowMinWidth,
-            }, fonts.ForAvalonia(MetricsFile.AvaloniaInter().ToMetrics(), AvaloniaRoundingScales));
+        {
+            var avaloniaFonts = fonts.ForAvalonia(MetricsFile.AvaloniaInter().ToMetrics(), AvaloniaRoundingScales);
+            XamlScanner Pass(ChromeTable table, string theme, double size, string? blocked) =>
+                new(table.ForRewrittenAvalonia(), new ScanOptions
+                {
+                    NativeDialect = "Avalonia",
+                    AvaloniaTheme = theme,
+                    AvaloniaThemeBlocked = blocked,
+                    DefaultFontFamily = avaloniaFont,
+                    DefaultFontSize = size,
+                    ExcludeGlobs = opts.Exclude,
+                    DefaultFontPinned = true,
+                    ElementLanguage = opts.SourceElementLanguage,
+                    Sharing = sharing,
+                    AssumeWindowMinWidth = opts.AssumeWindowMinWidth,
+                }, avaloniaFonts);
+
+            avalonia = Pass(ChromeTable.AvaloniaFluent(), AvaloniaProject.FluentTheme, 14, null);
+            avaloniaThemes.Add(Pass(ChromeTable.AvaloniaSimple(), AvaloniaProject.SimpleTheme, 12, null));
+            // ⚠ SemiTheme 自己指定一串字型（Inter 排第一，App 沒註冊 Inter 就落到後面的系統字型）：只在宣告的是 Inter 時量
+            avaloniaThemes.Add(Pass(ChromeTable.AvaloniaSemi(), AvaloniaProject.SemiTheme, 14,
+                avaloniaFont.Equals("Inter", StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : $"SemiTheme draws with its own font list, measured only when avalonia.defaultFontFamily is Inter (declared: {avaloniaFont})"));
+        }
 
         // WinUI 3：預設就分析（預設字型是系統主題給的，不必宣告）。自己的內距表（WinUiOracle 量的）、Segoe UI 14、進位到像素
         var winUi = new XamlScanner(ChromeTable.WinUi(), new ScanOptions
@@ -102,6 +118,7 @@ internal static class Pipeline
         }, fonts)
         {
             Avalonia = avalonia,
+            AvaloniaThemes = avaloniaThemes,
             WinUi = winUi,
         };
 

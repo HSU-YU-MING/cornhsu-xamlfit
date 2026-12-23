@@ -138,6 +138,7 @@ public sealed class ChromeTable
 
         var controls = new Dictionary<string, Entry>(StringComparer.Ordinal);
         var headers = new Dictionary<string, double>(StringComparer.Ordinal);
+        var weights = new Dictionary<string, int>(StringComparer.Ordinal);
 
         if (root.TryGetProperty("controls", out var list))
         {
@@ -154,6 +155,7 @@ public sealed class ChromeTable
                 controls[p.Name] = new Entry(
                     Num("chromeWidth"), Num("minWidth") ?? 0, Num("padding"), Num("border"), Num("stylePadding"),
                     Mode("paddingMode"), Mode("borderMode"));
+                if (Num("fontWeight") is { } fw) weights[p.Name] = (int)fw;
             }
         }
 
@@ -180,12 +182,20 @@ public sealed class ChromeTable
             Names("namespaces") ?? WpfNamespaces, Names("noTemplate") ?? NoTemplate)
         {
             ThemeResourceKeys = Names("themeResourceKeys") ?? [],
+            FontWeights = weights,
         };
     }
 
     /// <summary>
+    /// 主題畫這種控制項的字用的字重，跟一般的 TextBlock 不一樣的才有（SemiTheme 的按鈕是 600）。
+    /// 是樣式的 Setter：控制項本地寫的 FontWeight 蓋得過它、容器繼承下來的蓋不過（AvaloniaOracle <c>--fonts</c> 量的）。
+    /// 只有 Avalonia 的表有；<see cref="Xaml.AvaloniaRewrite"/> 改寫時補在沒寫字重的元素上。
+    /// </summary>
+    public IReadOnlyDictionary<string, int> FontWeights { get; private init; } = new Dictionary<string, int>();
+
+    /// <summary>
     /// 主題的範本用 {DynamicResource} 讀的鍵（值會改變寬度的那些）。專案自己定義同一個鍵，表裡的數字就不再成立。
-    /// 只有 Avalonia 的表有（AvaloniaOracle 走 FluentTheme 的資源字典列出來的）；WPF 的表是空的。
+    /// 只有 Avalonia 的表有（AvaloniaOracle 走那套主題的資源字典列出來的；Semi 是量過的三個版本的聯集）；WPF 的表是空的。
     /// </summary>
     public IReadOnlySet<string> ThemeResourceKeys { get; private init; } = new HashSet<string>();
 
@@ -213,6 +223,7 @@ public sealed class ChromeTable
             ScrollBarWidth, WindowFrame, WindowFrameThreeD, Platform, _namespaces, _noTemplate)
         {
             ThemeResourceKeys = ThemeResourceKeys,
+            FontWeights = FontWeights,
         };
     }
 
@@ -258,11 +269,25 @@ public sealed class ChromeTable
     /// Avalonia 12 的 Fluent 主題（隨套件走）。由 <c>prototype/AvaloniaOracle --chrome-json</c> 在 headless 平台上量出來，不是抄主題 XAML。
     /// ⚠ 設定檔宣告 `avalonia.defaultFontFamily` 時，Avalonia 那一趟用它（經過 `ForRewrittenAvalonia`）；沒宣告時 Avalonia 的檔照舊「找到、點名、不分析」。
     /// </summary>
-    public static ChromeTable AvaloniaFluent()
+    public static ChromeTable AvaloniaFluent() => Embedded("avalonia-fluent-chrome.json");
+
+    /// <summary>
+    /// Avalonia 12 的 SimpleTheme（Avalonia.Themes.Simple 12.2.2）。同一支 <c>--chrome-json</c>、<c>AVALONIA_ORACLE_THEME=simple</c> 量的。
+    /// ⚠ 跟 Fluent 不一樣的兩件：捲軸**佔位**（scrollBarWidth 18，Fluent 疊在內容上是 0）、預設字級 12（掃描器那邊給）。
+    /// </summary>
+    public static ChromeTable AvaloniaSimple() => Embedded("avalonia-simple-chrome.json");
+
+    /// <summary>
+    /// Semi.Avalonia 的 SemiTheme（12.2.0；12.0.1、12.1.0.1 量出來的內距逐格相同，只差主題資源鍵的清單）。
+    /// ⚠ Semi 自己指定一串字型（Inter 排第一），所以只在宣告的預設字型是 Inter 時才量（見 <see cref="Xaml.AvaloniaProject"/>）。
+    /// </summary>
+    public static ChromeTable AvaloniaSemi() => Embedded("avalonia-semi-chrome.json");
+
+    private static ChromeTable Embedded(string name)
     {
         var asm = typeof(ChromeTable).Assembly;
-        using var s = asm.GetManifestResourceStream("XamlFit.Core.avalonia-fluent-chrome.json")
-                      ?? throw new InvalidOperationException("embedded avalonia-fluent-chrome.json is missing");
+        using var s = asm.GetManifestResourceStream("XamlFit.Core." + name)
+                      ?? throw new InvalidOperationException($"embedded {name} is missing");
         using var r = new StreamReader(s);
         return Parse(r.ReadToEnd());
     }
@@ -289,6 +314,7 @@ public sealed class ChromeTable
             Platform, WpfNamespaces, _noTemplate)
         {
             ThemeResourceKeys = ThemeResourceKeys,
+            FontWeights = FontWeights,
         };
 
     /// <summary>
