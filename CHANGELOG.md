@@ -75,6 +75,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   同一個鍵在不同專案是不同的字，不會互相蓋掉。專案的 `<DefaultLanguage>`（沒寫是 en-US）那一份是來源語言，其他的拿去 `check`。
   巢狀的專案各讀各的；別的資源對應（`x:Uid="/Errors/Key"`）、帶其他限定詞的檔（`Resources.contrast-high.resw`）照舊不讀。
   `--exclude` 排除的資料夾裡的 .resw 也不讀。
+  - 語料（`scripts/corpus-fetch.sh`）多抓 .resw（7 個專案 57 個檔）。powertoys 1,303 個 x:Uid 位置的字照專案從 .resw 讀到
+    （「Cancel」「Bands」⋯）；凍結表只變了一個位置（.resw 的字是「1」，改列成符號）—— `budget` 算的是可用寬度，跟字本身無關，
+    所以這段在語料上主要守的是「讀得到、歸對專案」，譯文的判定靠單元測試。
 - **UWP 系統樣式的表在 Windows 10 那一代也對過了。** 在 Windows Server 2022（20348）與 Server 2025（26100）上用
   `prototype/UwpOracle --chrome-json` 重量：19 種控制項跟 Windows 11 量的逐格相同。
 - **Avalonia 的 FluentAvalonia 與 SukiUI 量過了，結論是靜態量不了，報告講出原因**（以前只說「認不得這套主題」）。

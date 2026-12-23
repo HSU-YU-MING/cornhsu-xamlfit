@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 抓公開專案（docs/corpus.tsv，commit 釘死）：只要 XAML、.resx 與專案檔，sparse + partial clone。
+# 抓公開專案（docs/corpus.tsv，commit 釘死）：只要 XAML、.resx、.resw 與專案檔，sparse + partial clone。
 #
 #   scripts/corpus-fetch.sh [名稱…]
 #
@@ -27,7 +27,9 @@ mkdir -p "$CORPUS"
 #   長得一樣，分得開的只有專案檔（XamlScanner.SeparateWinUi3）。沒抓的時候語料裡的 WinUI 3 專案（powertoys…）
 #   全部被當成「認不出是哪一種」、點名不分析 —— 對 WinUI 的改動回報「沒有漂移」，而那是看不到，不是沒變。
 #   專案檔也餵 XamlScanner.PackageVersions（WPF 佈景套件的版本），所以加進來之後 WPF 那邊也可能跟著變。
-PATTERNS=('/**/*.xaml' '/**/*.axaml' '/**/*.resx' '/**/*.csproj' '/**/*.vbproj' '/**/*.vcxproj' '/**/Directory.Build.props')
+# ⚠ `.resw` 是 WinUI／UWP 的 x:Uid 那一段要的（坑 210）：沒抓的時候 x:Uid 的鍵全部找不到字，
+#   語料對 .resw 的改動回報「沒有漂移」—— 那是看不到，不是沒變（2026-12-23 加，7 個專案 57 個檔）。
+PATTERNS=('/**/*.xaml' '/**/*.axaml' '/**/*.resx' '/**/*.resw' '/**/*.csproj' '/**/*.vbproj' '/**/*.vcxproj' '/**/Directory.Build.props')
 tail -n +2 "$HERE/docs/corpus.tsv" | tr -d '\r' | while IFS=$'\t' read -r name repo commit _; do
   if [ $# -gt 0 ] && ! printf '%s\n' "$@" | grep -qx "$name"; then continue; fi
   dir="$CORPUS/$name"
