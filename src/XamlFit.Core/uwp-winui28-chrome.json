@@ -29,6 +29,7 @@
     "DropDownButton": { "chromeWidth": 42, "padding": 22, "border": 2, "paddingMode": "replace", "borderMode": "replace", "note": "includes the chevron" },
     "SplitButton": { "chromeWidth": 52, "padding": 16, "border": 4, "paddingMode": "replace", "borderMode": "replace", "note": "includes the secondary (chevron) button" },
     "ToggleSplitButton": { "chromeWidth": 52, "padding": 16, "border": 4, "paddingMode": "replace", "borderMode": "replace", "note": "includes the secondary (chevron) button" },
+    "ComboBox": { "chromeWidth": 50, "padding": 12, "border": 2, "paddingMode": "replace", "borderMode": "ignore", "note": "measured via the ContentPresenter that shows the selected item (content width does not propagate); includes the drop-down glyph column" },
     "TextBox": { "chromeWidth": 18, "padding": 16, "border": 2, "minWidth": 64, "note": "measured via the ScrollViewer the text is laid out in (content width does not propagate)" },
     "PasswordBox": { "chromeWidth": 18, "padding": 16, "border": 2, "note": "measured via the ScrollViewer the text is laid out in" },
     "ScrollViewer": { "chromeWidth": 0, "padding": 0, "border": 0, "note": "see scrollBarWidth" }

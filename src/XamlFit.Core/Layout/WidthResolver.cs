@@ -614,6 +614,7 @@ public sealed class WidthResolver
                             Block(WidthStatus.Unmeasurable, $"Orientation of <{pLocal}> is not statically readable");
                         else if (o.IsValue && IsOneOf(o.Value, "Horizontal"))
                         {
+                            if (owner.StyledSpacing(parent, "Spacing") is { } spacingWhy) Block(WidthStatus.Unmeasurable, spacingWhy);
                             // WPF 實測：水平 StackPanel 用無限寬量子元素 —— 沒有自己的寬度時 Wrap 不會換行，
                             // 排在前面的兄弟把它往右推，整排超出面板的部分被裁掉。
                             // 預算 = 面板寬 − 其他**所有**兄弟（讓後面的兄弟也留在畫面裡）。
@@ -685,6 +686,13 @@ public sealed class WidthResolver
             }
 
             if (!IsGrid(pLocal)) return null;
+
+            if (pLocal == "Grid" && owner.StyledSpacing(parent, "ColumnSpacing") is { } columnSpacingWhy
+                && parent.Element(parent.Name.Namespace + "Grid.ColumnDefinitions")?.Elements().Count() >= 2)
+            {
+                Block(WidthStatus.Unmeasurable, columnSpacingWhy);
+                return null;
+            }
 
             var (state, why, fixedWidth) = owner.GridColumn(parent, child);
 
@@ -2361,6 +2369,23 @@ public sealed class WidthResolver
     ///   **不要回「不知道所以略過」**，略過等於當這個 Grid 不存在、直接用外層更寬的上界。
     ///   只有「完全沒有欄定義」才真的可以略過（那是單一欄，寬度就是 Grid 自己的寬）。
     /// </summary>
+    /// <summary>
+    /// WinUI／UWP 的 StackPanel.Spacing、Grid.ColumnSpacing 也可以由樣式設（autodarkmode 的 CustomStyles.xaml 就有）。
+    /// 元素自己寫的改寫時已經換成邊距／固定欄（<see cref="WinUiRewrite"/> 留了記號），樣式設的沒換 —— 當成 0 是多給字空間，所以量不到。
+    /// 沒有記號 → 不是 WinUI 的面板（WPF 沒有這兩個屬性；Avalonia 的樣式另一套），不管。
+    /// </summary>
+    internal string? StyledSpacing(XElement panel, string property)
+    {
+        var mark = (string?)panel.Attribute(XName.Get(property, WinUiRewrite.ConsumedNamespace));
+        if (mark is null or WinUiRewrite.Applied) return null;
+        if (mark == WinUiRewrite.Dropped)
+            return $"<{panel.Name.LocalName}>'s {property} was written for a vertical panel, but a style makes it horizontal";
+        var styled = _styles.ResolveEx(panel, property, inheritable: false);
+        if (styled.Kind == ResolveKind.NotSet) return null;
+        if (styled.IsValue && double.TryParse(styled.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v == 0) return null;
+        return $"WinUI: <{panel.Name.LocalName}>'s {property} comes from a style, which is not modelled";
+    }
+
     private (GridState State, string Why, double Width) GridColumn(XElement grid, XElement child)
     {
         var defs = ColumnWidths(grid);

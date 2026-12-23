@@ -92,14 +92,134 @@ public class WinUiMeasureTests
     }
 
     [Fact]
-    public void Column_and_character_spacing_are_not_modelled_unless_zero()
+    public void Character_spacing_is_not_modelled_and_row_spacing_is_dropped()
     {
-        var doc = Rewritten("<StackPanel><Grid ColumnSpacing=\"12\"/><Grid ColumnSpacing=\"0\" RowSpacing=\"4\"/><TextBlock CharacterSpacing=\"200\"/></StackPanel>");
+        var doc = Rewritten("<StackPanel><Grid RowSpacing=\"4\"/><TextBlock CharacterSpacing=\"200\"/><TextBlock CharacterSpacing=\"0\"/></StackPanel>");
+        var grid = doc.Descendants().Single(e => e.Name.LocalName == "Grid");
+        Assert.Equal(Wpf + "Grid", grid.Name);
+        Assert.Null(grid.Attribute("RowSpacing"));
+        var texts = doc.Descendants().Where(e => e.Name.LocalName == "TextBlock").ToList();
+        Assert.Contains("CharacterSpacing", ReasonOf(texts[0]));
+        Assert.Equal(Wpf + "TextBlock", texts[1].Name);
+    }
+
+    /// <summary>
+    /// ColumnSpacing → 欄與欄之間插一欄固定寬；欄號 c → 2c、跨 k 欄 → 2k−1（WinUiOracle「columnspacing …」各案逐一對過）。
+    /// ⚠ 這兩個式子錯一個，子元素就落進間距那一欄（寬度剛好是間距）—— 那是一個看起來很精確的錯數字。
+    /// </summary>
+    [Fact]
+    public void Column_spacing_becomes_spacer_columns_and_children_move()
+    {
+        var doc = Rewritten("<Grid ColumnSpacing=\"12\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"80\"/><ColumnDefinition/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>"
+            + "<TextBlock x:Name=\"a\"/><TextBlock x:Name=\"b\" Grid.Column=\"1\"/><TextBlock x:Name=\"c\" Grid.Column=\"2\" Grid.ColumnSpan=\"1\"/><TextBlock x:Name=\"d\" Grid.ColumnSpan=\"2\"/></Grid>");
+        var grid = doc.Descendants(Wpf + "Grid").Single();
+        Assert.Null(grid.Attribute("ColumnSpacing"));
+        Assert.Equal(["80", "12", null, "12", "Auto"],
+            grid.Element(Wpf + "Grid.ColumnDefinitions")!.Elements().Select(c => (string?)c.Attribute("Width")).ToList());
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        string? Col(string name, string attr) => (string?)grid.Elements().Single(e => (string?)e.Attribute(x + "Name") == name).Attribute(attr);
+        Assert.Null(Col("a", "Grid.Column"));
+        Assert.Equal("2", Col("b", "Grid.Column"));
+        Assert.Equal("4", Col("c", "Grid.Column"));
+        Assert.Equal("1", Col("c", "Grid.ColumnSpan"));
+        Assert.Equal("3", Col("d", "Grid.ColumnSpan"));
+    }
+
+    [Fact]
+    public void Column_spacing_with_fewer_than_two_columns_is_dropped()
+    {
+        var doc = Rewritten("<StackPanel><Grid ColumnSpacing=\"12\"><TextBlock/></Grid><Grid ColumnSpacing=\"{StaticResource Gap}\"><TextBlock/></Grid></StackPanel>");
         var grids = doc.Descendants().Where(e => e.Name.LocalName == "Grid").ToList();
-        Assert.Contains("ColumnSpacing", ReasonOf(grids[0]));
-        Assert.Equal(Wpf + "Grid", grids[1].Name);
-        Assert.Null(grids[1].Attribute("RowSpacing"));
-        Assert.Contains("CharacterSpacing", ReasonOf(doc.Descendants().Single(e => e.Name.LocalName == "TextBlock")));
+        Assert.All(grids, g => Assert.Equal(Wpf + "Grid", g.Name));
+        Assert.All(grids, g => Assert.Single(g.Elements()));
+    }
+
+    /// <summary>子元素在哪一欄讀不出來的時候換不了：整個 Grid 量不到，不是照第 0 欄猜。</summary>
+    [Theory]
+    [InlineData("<Grid ColumnSpacing=\"{StaticResource Gap}\">{0}<TextBlock Grid.Column=\"1\"/></Grid>", "ColumnSpacing is not a literal")]
+    [InlineData("<Grid ColumnSpacing=\"8\">{0}<TextBlock Grid.Column=\"{Binding C}\"/></Grid>", "Grid.Column or Grid.ColumnSpan is not a literal")]
+    [InlineData("<Grid ColumnSpacing=\"8\">{0}<TextBlock Grid.ColumnSpan=\"0\"/></Grid>", "Grid.Column or Grid.ColumnSpan is not a literal")]
+    [InlineData("<Grid ColumnSpacing=\"8\"><Grid.Resources><Style TargetType=\"TextBlock\"><Setter Property=\"Grid.Column\" Value=\"1\"/></Style></Grid.Resources>{0}<TextBlock/></Grid>", "a Setter in this file sets Grid.Column")]
+    public void Column_spacing_blocks_when_a_child_column_is_unknown(string grid, string why)
+    {
+        var doc = Rewritten(grid.Replace("{0}", "<Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>", StringComparison.Ordinal));
+        Assert.Contains(why, ReasonOf(doc.Descendants().First(e => e.Name.LocalName == "Grid")));
+    }
+
+    /// <summary>ComboBox 量過了（關起來的框：選中項目畫在 ContentPresenter 上），ComboBoxItem 跟著它。</summary>
+    [Fact]
+    public void ComboBox_is_measured()
+    {
+        var doc = Rewritten("<ComboBox SelectedIndex=\"0\"><ComboBoxItem Content=\"One\"/></ComboBox>");
+        Assert.Single(doc.Descendants(Wpf + "ComboBox"));
+        Assert.Single(doc.Descendants(Wpf + "ComboBoxItem"));
+    }
+
+    // ── 樣式設的 Spacing／ColumnSpacing：改寫看不到樣式，WidthResolver 看得到 ──
+
+    private static AvailableWidth ResolveWinUi(string body, (string File, string Xaml)[]? dictionaries = null)
+    {
+        var doc = XDocument.Parse($"<Page {WinNs}>{body}</Page>", LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace);
+        WinUiRewrite.Rewrite(doc);
+        doc.AddAnnotation(new SourceFile("Page.xaml"));
+        var table = ChromeTable.WinUi();
+        var styles = new StyleIndex();
+        styles.Add(doc, "Page.xaml");
+        foreach (var (name, content) in dictionaries ?? [])
+        {
+            var d = XDocument.Parse(content);
+            WinUiRewrite.Rewrite(d);
+            styles.Add(d, name);
+        }
+        var measurer = new ElementMeasurer(Fonts(), styles, table, MonoFamily, 14);
+        return new WidthResolver(table, styles, measurer).Resolve(Probe(doc));
+    }
+
+    private const string Dictionary = "<ResourceDictionary " + WinNs + ">{0}</ResourceDictionary>";
+
+    /// <summary>
+    /// autodarkmode 的 CustomStyles.xaml 用樣式設 StackPanel 的 Spacing。當成 0 就是多給字空間（WinUiOracle「hstack spacing from style」：
+    /// WinUI 343、照 0 算 363）。樣式在別的檔也一樣擋。
+    /// </summary>
+    [Fact]
+    public void Spacing_from_a_style_blocks_a_horizontal_panel()
+    {
+        var body = "<Border Width=\"400\"><StackPanel Orientation=\"Horizontal\" Style=\"{StaticResource Row}\"><TextBlock Text=\"Name\"/><TextBlock x:Name=\"probe\" Text=\"x\"/></StackPanel></Border>";
+        var dict = Dictionary.Replace("{0}", "<Style x:Key=\"Row\" TargetType=\"StackPanel\"><Setter Property=\"Spacing\" Value=\"20\"/></Style>", StringComparison.Ordinal);
+        var blocked = ResolveWinUi(body, [("Styles.xaml", dict)]);
+        Assert.Equal(WidthStatus.Unmeasurable, blocked.Status);
+        Assert.Contains("Spacing comes from a style", blocked.Reason);
+
+        // 對照組：同一段沒有那個樣式 → 量得到
+        var plain = ResolveWinUi(body.Replace(" Style=\"{StaticResource Row}\"", "", StringComparison.Ordinal));
+        Assert.Equal(WidthStatus.Known, plain.Status);
+
+        // 樣式設 0 等於沒設
+        var zero = ResolveWinUi(body, [("Styles.xaml", dict.Replace("\"20\"", "\"0\"", StringComparison.Ordinal))]);
+        Assert.Equal(WidthStatus.Known, zero.Status);
+    }
+
+    /// <summary>元素自己寫的 Spacing 改寫時照 Orientation 屬性丟掉了（垂直）；樣式把它變成水平的時候要說量不到。</summary>
+    [Fact]
+    public void Own_spacing_on_a_panel_made_horizontal_by_a_style_blocks()
+    {
+        var r = ResolveWinUi("<Border Width=\"400\"><Border.Resources><Style TargetType=\"StackPanel\"><Setter Property=\"Orientation\" Value=\"Horizontal\"/></Style></Border.Resources>"
+            + "<StackPanel Spacing=\"20\"><TextBlock Text=\"Name\"/><TextBlock x:Name=\"probe\" Text=\"x\"/></StackPanel></Border>");
+        Assert.Equal(WidthStatus.Unmeasurable, r.Status);
+        Assert.Contains("written for a vertical panel", r.Reason);
+    }
+
+    [Fact]
+    public void Column_spacing_from_a_style_blocks_a_grid_with_columns()
+    {
+        var style = "<Border.Resources><Style TargetType=\"Grid\"><Setter Property=\"ColumnSpacing\" Value=\"24\"/></Style></Border.Resources>";
+        var two = ResolveWinUi($"<Border Width=\"400\">{style}<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock x:Name=\"probe\" Grid.Column=\"1\" Text=\"x\"/></Grid></Border>");
+        Assert.Equal(WidthStatus.Unmeasurable, two.Status);
+        Assert.Contains("ColumnSpacing comes from a style", two.Reason);
+
+        // 一欄的 Grid 沒有欄間距可言
+        var one = ResolveWinUi($"<Border Width=\"400\">{style}<Grid><TextBlock x:Name=\"probe\" Text=\"x\"/></Grid></Border>");
+        Assert.Equal(WidthStatus.Known, one.Status);
     }
 
     /// <summary>WPF 的面板沒有 Padding／BorderThickness：包一層 Border，版面屬性搬上去。</summary>
@@ -125,6 +245,7 @@ public class WinUiMeasureTests
     [InlineData("CheckBox", 28)]
     [InlineData("TextBox", 18)]
     [InlineData("ScrollViewer", 0)]
+    [InlineData("ComboBox", 50)]
     public void Chrome_comes_from_the_winui_oracle(string control, double width)
     {
         var info = ChromeTable.WinUi().Lookup(Wpf + control);

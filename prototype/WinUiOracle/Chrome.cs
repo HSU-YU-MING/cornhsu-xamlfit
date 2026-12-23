@@ -80,6 +80,24 @@ internal static partial class Oracle
         return width;
     }
 
+    /// <summary>
+    /// ComboBox 300 寬、選中一個項目：關起來的框裡放選中內容的那個 ContentPresenter（範本零件名 ContentPresenter）剩多寬。
+    /// ⚠ 那個 ContentPresenter 預設不拉伸（XamlFit 坑 21 的 WinUI 版），HorizontalContentAlignment 設成 Stretch 量到的才是可用區域。
+    /// </summary>
+    private static double ComboHosted(Action<Control>? tweak = null)
+    {
+        var c = new ComboBox { Width = 300, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        c.Items.Add(new ComboBoxItem { Content = Box() });
+        c.SelectedIndex = 0;
+        tweak?.Invoke(c);
+        Show(c);
+        if (!Rounded) Unrounded(c);
+        var host = Visuals(c).OfType<ContentPresenter>().FirstOrDefault(e => e.Name == "ContentPresenter");
+        var width = host is null ? double.NaN : 300 - host.ActualWidth;
+        Remove(c);
+        return width;
+    }
+
     /// <summary>ScrollViewer 300 寬、內容 5000 高（捲軸一定在）：內容拿到的寬度少了多少。</summary>
     private static double ScrollBarTakes()
     {
@@ -148,6 +166,20 @@ internal static partial class Oracle
         Content("DropDownButton", () => new DropDownButton { Content = Box() }, "includes the chevron");
         Content("SplitButton", () => new SplitButton { Content = Box() }, "includes the secondary (chevron) button");
         Content("ToggleSplitButton", () => new ToggleSplitButton { Content = Box() }, "includes the secondary (chevron) button");
+        {
+            var probe = Show(new ComboBox());
+            var pad = Sum(probe.Padding);
+            var border = Sum(probe.BorderThickness);
+            var min = probe.MinWidth;
+            Remove(probe);
+            var chrome = ComboHosted();
+            var noPad = ComboHosted(c => c.Padding = new Thickness(0));
+            var noBorder = ComboHosted(c => c.BorderThickness = new Thickness(0));
+            string? Mode(double without, double dflt) =>
+                Math.Abs(chrome - without - dflt) < 0.01 ? "replace" : Math.Abs(chrome - without) < 0.01 ? "ignore" : null;
+            rows.Add(("ComboBox", chrome, pad, border, pad == 0 ? null : Mode(noPad, pad), border == 0 ? null : Mode(noBorder, border), min,
+                "measured via the ContentPresenter that shows the selected item (content width does not propagate); includes the drop-down glyph column"));
+        }
         Host("TextBox", () => new TextBox(), "ContentElement", "measured via the ScrollViewer the text is laid out in (content width does not propagate)");
         Host("PasswordBox", () => new PasswordBox(), "ContentElement", "measured via the ScrollViewer the text is laid out in");
 

@@ -63,7 +63,21 @@ internal static partial class Oracle
         new("grid padding width left", $"<Grid Width=\"250\" Padding=\"10\" HorizontalAlignment=\"Left\">{P()}</Grid>"),
         new("grid padding in column", $"<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"150\"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid Grid.Column=\"1\" Padding=\"8\">{P()}</Grid></Grid>"),
         new("stackpanel padding", $"<StackPanel Padding=\"16,0\">{P()}</StackPanel>"),
-        new("grid columnspacing", $"<Grid ColumnSpacing=\"10\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"1\"")}</Grid>", Want.Blocked),
+        new("grid columnspacing", $"<Grid ColumnSpacing=\"10\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"1\"")}</Grid>"),
+        // ColumnSpacing 換成欄與欄之間的固定欄：欄號 c → 2c、跨 k 欄 → 2k−1（超出範圍兩邊都夾到最後一欄）
+        new("columnspacing 3 cols middle", $"<Grid ColumnSpacing=\"12\"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text=\"a\"/>{P("Grid.Column=\"1\"")}</Grid>"),
+        new("columnspacing span 2", $"<Grid ColumnSpacing=\"12\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"80\"/><ColumnDefinition Width=\"90\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.ColumnSpan=\"2\"")}</Grid>"),
+        new("columnspacing column past end", $"<Grid ColumnSpacing=\"20\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"5\"")}</Grid>"),
+        new("columnspacing span past end", $"<Grid ColumnSpacing=\"20\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition Width=\"50\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"1\" Grid.ColumnSpan=\"9\"")}</Grid>"),
+        new("columnspacing auto sibling", $"<Grid ColumnSpacing=\"16\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"Auto\"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text=\"Display name:\"/>{P("Grid.Column=\"1\"")}</Grid>"),
+        // 樣式設的 Spacing／ColumnSpacing：改寫看不到樣式，WidthResolver 看得到 → 量不到（當成 0 就是多給字空間）
+        new("hstack spacing from style", $"<Grid><Grid.Resources><Style TargetType=\"StackPanel\"><Setter Property=\"Spacing\" Value=\"20\"/></Style></Grid.Resources><StackPanel Orientation=\"Horizontal\"><TextBlock Text=\"Name\"/>{P()}</StackPanel></Grid>", Want.Blocked),
+        new("stack horizontal by style", $"<Grid><Grid.Resources><Style TargetType=\"StackPanel\"><Setter Property=\"Orientation\" Value=\"Horizontal\"/></Style></Grid.Resources><StackPanel Spacing=\"20\"><TextBlock Text=\"Name\"/>{P()}</StackPanel></Grid>", Want.Blocked),
+        new("columnspacing from style", $"<Grid><Grid.Resources><Style TargetType=\"Grid\"><Setter Property=\"ColumnSpacing\" Value=\"24\"/></Style></Grid.Resources><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"1\"")}</Grid></Grid>", Want.Blocked),
+        new("columnspacing from style, one column", $"<Grid><Grid.Resources><Style TargetType=\"Grid\"><Setter Property=\"ColumnSpacing\" Value=\"24\"/></Style></Grid.Resources><Grid>{P()}</Grid></Grid>"),
+        new("columnspacing one column", $"<Grid ColumnSpacing=\"30\">{P()}</Grid>"),
+        new("columnspacing bound", $"<Grid ColumnSpacing=\"{{Binding Gap}}\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P("Grid.Column=\"1\"")}</Grid>", Want.Blocked),
+        new("columnspacing style moves child", $"<Grid ColumnSpacing=\"10\"><Grid.Resources><Style TargetType=\"TextBlock\"><Setter Property=\"Grid.Column\" Value=\"1\"/></Style></Grid.Resources><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions>{P()}</Grid>", Want.Blocked),
         new("grid rowspacing", $"<Grid RowSpacing=\"10\">{P()}</Grid>"),
         new("hstack sibling button", $"<StackPanel Orientation=\"Horizontal\"><Button Content=\"Cancel\"/>{P()}</StackPanel>"),
         new("hstack spacing 8 width", $"<StackPanel Orientation=\"Horizontal\" Spacing=\"8\"><TextBlock Text=\"Name\"/><TextBlock Text=\"Value\"/>{P("Width=\"300\"")}</StackPanel>"),
@@ -103,6 +117,17 @@ internal static partial class Oracle
         new("auto sibling system style", AutoStar("<TextBlock Text=\"Heading\" Style=\"{StaticResource SubtitleTextBlockStyle}\"/>"), Want.Blocked),
         new("auto sibling fonticon", AutoStar("<FontIcon Glyph=\"&#xE713;\"/>"), Want.Blocked),
         new("collapsed sibling", AutoStar("<Button Content=\"Gone\" Visibility=\"Collapsed\"/>")),
+        // 關起來的 ComboBox：選中項目的內容畫在框裡的 ContentPresenter 上，ComboBoxItem 自己的內距不在場（坑 22 的 WinUI 版）
+        new("combobox 200", $"<ComboBox Width=\"200\" SelectedIndex=\"0\"><ComboBoxItem>{P()}</ComboBoxItem></ComboBox>"),
+        new("combobox no width", $"<ComboBox SelectedIndex=\"0\"><ComboBoxItem>{P()}</ComboBoxItem></ComboBox>"),
+        new("combobox padding 0", $"<ComboBox Width=\"200\" Padding=\"0\" SelectedIndex=\"0\"><ComboBoxItem>{P()}</ComboBoxItem></ComboBox>"),
+        new("combobox padding 30", $"<ComboBox Width=\"200\" Padding=\"30,0,0,0\" SelectedIndex=\"0\"><ComboBoxItem>{P()}</ComboBoxItem></ComboBox>"),
+        new("combobox stretch content", $"<ComboBox Width=\"200\" HorizontalContentAlignment=\"Stretch\" SelectedIndex=\"0\"><ComboBoxItem>{P()}</ComboBoxItem></ComboBox>"),
+        new("combobox item padding", $"<ComboBox Width=\"200\" SelectedIndex=\"0\"><ComboBoxItem Padding=\"40,0,0,0\">{P()}</ComboBoxItem></ComboBox>"),
+        new("combobox in column", $"<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"150\"/><ColumnDefinition/></Grid.ColumnDefinitions><ComboBox Grid.Column=\"1\" SelectedIndex=\"0\"><ComboBoxItem>{P()}</ComboBoxItem></ComboBox></Grid>"),
+        new("combobox stretch in column", $"<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"150\"/><ColumnDefinition/></Grid.ColumnDefinitions><ComboBox Grid.Column=\"1\" HorizontalAlignment=\"Stretch\" SelectedIndex=\"0\"><ComboBoxItem>{P()}</ComboBoxItem></ComboBox></Grid>"),
+        // Auto 欄裡的 ComboBox 自己多寬：選中的那一個、最寬的那一個、還是 MinWidth —— 先看兩邊怎麼答
+        new("auto sibling combobox", AutoStar("<ComboBox SelectedIndex=\"0\"><ComboBoxItem Content=\"Small\"/><ComboBoxItem Content=\"A much longer second choice\"/></ComboBox>"), Want.Blocked),
         new("textbox probe", "<TextBox x:Name=\"probe\" Width=\"250\" Text=\"Hello\"/>"),
     ];
 
