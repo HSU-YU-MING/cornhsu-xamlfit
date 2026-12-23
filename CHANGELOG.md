@@ -74,6 +74,13 @@ This project follows [Semantic Versioning](https://semver.org/).
   `Resources.lang-<語言>.resw`，資料夾名稱大小寫不拘），鍵前面帶專案檔的相對路徑 —— PowerToys 這種一個 repo 幾十個專案的，
   同一個鍵在不同專案是不同的字，不會互相蓋掉。專案的 `<DefaultLanguage>`（沒寫是 en-US）那一份是來源語言，其他的拿去 `check`。
   巢狀的專案各讀各的；別的資源對應（`x:Uid="/Errors/Key"`）、帶其他限定詞的檔（`Resources.contrast-high.resw`）照舊不讀。
+  `--exclude` 排除的資料夾裡的 .resw 也不讀。
+- **UWP 系統樣式的表在 Windows 10 那一代也對過了。** 在 Windows Server 2022（20348）與 Server 2025（26100）上用
+  `prototype/UwpOracle --chrome-json` 重量：19 種控制項跟 Windows 11 量的逐格相同。
+- **Avalonia 的 FluentAvalonia 與 SukiUI 量過了，結論是靜態量不了，報告講出原因**（以前只說「認不得這套主題」）。
+  FluentAvaloniaTheme 在 App 啟動時才問 Windows 的系統字型（Windows 11 是 Segoe UI Variable、Windows 10 是 Segoe UI），
+  而且 21 種控制項有 11 種內距跟 FluentTheme 不同（Button 18 → 24）；SukiTheme 用內嵌的 Quicksand 畫字、按鈕 15 號 SemiBold，
+  CheckBox 與 Label 卻留在 App 的字型 —— 內距表一種控制項只放得下一組字型。兩套照舊量不到，只是理由對了。
 
 ### Upgrading
 - **專案裡有 UWP 的檔，結果會變**：以前那些檔是「不是 WPF、沒分析」，現在用系統樣式或 WinUI 2.7／2.8 的表量、會報 finding，

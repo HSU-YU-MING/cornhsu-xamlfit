@@ -897,10 +897,15 @@ its `App.axaml` applies:
 **What makes a text site blocked instead of guessed at**, because each would otherwise be counted
 as *fits*:
 
-- the App applies none of the three themes, or more than one (SukiUI, FluentAvalonia, a non-normal
-  `DensityStyle`…), styles or resources are included from outside the scanned files, or the project
+- the App applies none of the three themes, or more than one (a non-normal `DensityStyle`…), styles
+  or resources are included from outside the scanned files, or the project
   redefines a resource key the theme's templates read (`ButtonPadding`…). This is decided **per App**:
-  files under an `App.axaml` follow that App, and files under none (a control library) are blocked;
+  files under an `App.axaml` follow that App, and files under none (a control library) are blocked.
+  Two themes were measured and found to be unmeasurable statically, and the report says why:
+  **FluentAvalonia** asks Windows for the system font when the app starts (Segoe UI Variable on
+  Windows 11, Segoe UI on Windows 10, another font elsewhere) and pads 11 of 21 controls differently
+  from FluentTheme; **SukiUI** draws in its bundled Quicksand font (buttons at 15 pt SemiBold) but
+  leaves CheckBox and Label in the app's font;
 - a `<Style Selector>` that sets anything that can change a width (padding, font, size,
   template…) blocks the controls it targets — and, for font properties, their content;
 - an implicit `ControlTheme`, a `Theme="…"` on the control, or a control this version does not

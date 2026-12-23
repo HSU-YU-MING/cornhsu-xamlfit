@@ -687,9 +687,12 @@ Inter 的度量隨 XamlFit 附上；其他字型從你的度量檔來。每個 A
 
 **哪些情況會說量不到，而不是用猜的**（每一種照預設值算都會被算成「放得下」）：
 
-- App 三套主題都沒套、或疊了不只一套（SukiUI、FluentAvalonia、不是 Normal 的 `DensityStyle`⋯）、
+- App 三套主題都沒套、或疊了不只一套（不是 Normal 的 `DensityStyle`⋯）、
   樣式或資源從掃描範圍外引進、或專案重新定義了那套主題範本讀的資源鍵（`ButtonPadding`⋯）。
-  **以 App 為單位**判：在某個 `App.axaml` 底下的檔跟著那個 App，不在任何 App 底下的（控制項函式庫）量不到；
+  **以 App 為單位**判：在某個 `App.axaml` 底下的檔跟著那個 App，不在任何 App 底下的（控制項函式庫）量不到。
+  有兩套主題實量過、確定靜態量不了，報告會講原因：**FluentAvalonia** 在 App 啟動時才問 Windows 的系統字型
+  （Windows 11 是 Segoe UI Variable、Windows 10 是 Segoe UI、別的平台是別的字），而且 21 種控制項有 11 種內距跟 FluentTheme 不同；
+  **SukiUI** 用它內嵌的 Quicksand 畫字（按鈕 15 號 SemiBold），CheckBox 與 Label 卻留在 App 的字型；
 - `<Style Selector>` 設了任何會改寬度的東西（內距、字型、大小、範本⋯）→ 它選到的控制項量不到；
   字型類的屬性連裡面的內容一起；
 - 隱含的 `ControlTheme`、控制項上的 `Theme="…"`、或這一版還沒建模的控制項（會說是哪一個）。

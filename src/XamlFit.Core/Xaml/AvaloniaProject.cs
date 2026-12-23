@@ -164,6 +164,7 @@ public sealed partial class AvaloniaProject
             var styles = doc.Root!.Element(ava + "Application.Styles");
             var found = new List<string>();
             var companions = new List<string>();
+            var named = false;   // 套了查過、確定量不了的主題：原因已經講了，不再加「三套都沒套」那一句
             string? density = null;
             foreach (var s in styles?.Elements() ?? [])
             {
@@ -182,6 +183,11 @@ public sealed partial class AvaloniaProject
                     if (!Inside((string?)s.Attribute("Source"), rels))
                         project.Global(rel, $"{rel} includes styles from '{(string?)s.Attribute("Source")}', which is not among the scanned files");
                 }
+                else if (UnmeasurableTheme(s.Name) is { } why)
+                {
+                    named = true;
+                    project.Global(rel, $"{rel} applies {s.Name.LocalName}: {why}");
+                }
                 else if (s.Name != ava + "Style" && s.Name != ava + "Styles")
                 {
                     project.Global(rel, $"{rel} applies '{s.Name.LocalName}' in Application.Styles; {KnownThemes}");
@@ -194,7 +200,7 @@ public sealed partial class AvaloniaProject
 
             if (styles is null)
                 project.Global(rel, $"{rel} declares no Application.Styles, so the theme is unknown");
-            else if (found.Count == 0)
+            else if (found.Count == 0 && !named)
                 project.Global(rel, $"{rel} applies none of FluentTheme, SimpleTheme or SemiTheme; {KnownThemes}");
             else if (found.Count > 1)
                 project.Global(rel, $"{rel} applies {string.Join(" and ", found)} together; each chrome table was measured with one theme");
@@ -233,6 +239,30 @@ public sealed partial class AvaloniaProject
     }
 
     private const string KnownThemes = "XamlFit knows the chrome of FluentTheme, SimpleTheme and SemiTheme";
+
+    /// <summary>
+    /// 拿 AvaloniaOracle 量過、確定靜態量不了的主題：說出真正的原因，不要只說「認不得」（那句話讓人以為等一版就會支援）。
+    /// <list type="bullet">
+    /// <item>FluentAvaloniaTheme（FluentAvaloniaUI 3.1.0）：App 啟動時問 Windows 的系統字型（DLL 裡有 IUISettings 與
+    ///   「Segoe UI Variable」「Segoe UI」兩個字串；這台 Windows 11 上 --fonts 量到每種控制項都是 Segoe UI Variable）——
+    ///   字型跟著 App 跑在哪一版 Windows 走，XAML 看不出來。內距也不是 FluentTheme 的：21 種量過的控制項有 11 種不同
+    ///   （Button 18 → 24、CheckBox 28 → 36），所以也不能借 Fluent 的表。</item>
+    /// <item>SukiTheme（SukiUI 7.0.1，疊在 FluentTheme 上）：字用它自己內嵌的 Quicksand，按鈕家族 15 號 SemiBold，
+    ///   CheckBox 與 Label 卻留在 App 的字型（--fonts 量的）。表一種控制項只放得下一組字型，產生器直接拒絕產表。</item>
+    /// </list>
+    /// </summary>
+    internal static string? UnmeasurableTheme(XName name) => name.LocalName switch
+    {
+        "FluentAvaloniaTheme" when name.NamespaceName is "using:FluentAvalonia.Styling"
+            || name.NamespaceName.StartsWith("clr-namespace:FluentAvalonia.Styling", StringComparison.Ordinal) =>
+            "it asks Windows for the system font when the app starts (Segoe UI Variable on Windows 11, Segoe UI on Windows 10, "
+            + "another font elsewhere), so the font is not in the XAML; its control chrome also differs from FluentTheme's "
+            + "(11 of 21 controls), so the text cannot be measured without running the app",
+        "SukiTheme" when name.NamespaceName == "https://github.com/kikipoulet/SukiUI" =>
+            "it draws text in its bundled Quicksand font (buttons at 15 pt SemiBold) but leaves CheckBox and Label in the app's font, "
+            + "and restyles the controls FluentTheme drew; XamlFit has no chrome table for it",
+        _ => null,
+    };
 
     /// <summary>DialogHost.Avalonia 的 <c>DialogHostStyles</c>：只給 DialogHost 自己的 ControlTheme，疊在三套主題上重量，表都不變。</summary>
     private static bool DialogHostStyles(XName name) =>

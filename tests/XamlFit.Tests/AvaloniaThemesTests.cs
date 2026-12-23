@@ -89,6 +89,41 @@ public class AvaloniaThemesTests
         finally { Cleanup(dir); }
     }
 
+    /// <summary>
+    /// 量過、確定靜態量不了的兩套主題：說出真正的原因（字型跟著 Windows 走、字型混用），不是「認不得這套主題」。
+    /// ⚠ Suki 疊在 FluentTheme 上：只看 FluentTheme 的話這個 App 會照 Fluent 的表量 —— 那是另一套外觀。
+    /// </summary>
+    [Fact]
+    public void FluentAvalonia_and_Suki_are_named_with_the_reason_they_cannot_be_measured()
+    {
+        var dir = TempProject(
+            ("Fa/App.axaml", App("<sty:FluentAvaloniaTheme PreferSystemTheme=\"True\"/>", "xmlns:sty=\"using:FluentAvalonia.Styling\"")),
+            ("Fa/Main.axaml", Window("Fa label")),
+            ("Suki/App.axaml", App("<FluentTheme/><suki:SukiTheme ThemeColor=\"Blue\"/>", "xmlns:suki=\"https://github.com/kikipoulet/SukiUI\"")),
+            ("Suki/Main.axaml", Window("Suki label")));
+        try
+        {
+            var scan = Scanner().Scan(dir);
+            var fa = scan.Sites.Single(s => s.Text == "Fa label");
+            var suki = scan.Sites.Single(s => s.Text == "Suki label");
+            Assert.NotEqual(WidthStatus.Known, fa.Width.Status);
+            Assert.NotEqual(WidthStatus.Known, suki.Width.Status);
+            Assert.Contains("asks Windows for the system font", fa.Width.Reason);
+            Assert.Contains("bundled Quicksand font", suki.Width.Reason);
+            Assert.DoesNotContain("applies none of", fa.Width.Reason);
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>同名的類別在別的命名空間不是那套主題：照舊是「認不得」。</summary>
+    [Fact]
+    public void A_theme_class_of_the_same_name_elsewhere_is_not_recognised()
+    {
+        Assert.Null(AvaloniaProject.UnmeasurableTheme(XName.Get("SukiTheme", "clr-namespace:MyApp.Themes")));
+        Assert.Null(AvaloniaProject.UnmeasurableTheme(XName.Get("FluentAvaloniaTheme", "using:MyApp")));
+        Assert.NotNull(AvaloniaProject.UnmeasurableTheme(XName.Get("FluentAvaloniaTheme", "clr-namespace:FluentAvalonia.Styling;assembly=FluentAvalonia")));
+    }
+
     /// <summary>SemiTheme 的按鈕家族用 SemiBold 畫字（AvaloniaOracle <c>--fonts</c>）；照 400 量會量窄、漏報。</summary>
     [Fact]
     public void Semi_buttons_are_measured_in_semibold()
