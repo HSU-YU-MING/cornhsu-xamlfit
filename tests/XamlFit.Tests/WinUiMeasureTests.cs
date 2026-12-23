@@ -92,14 +92,134 @@ public class WinUiMeasureTests
     }
 
     [Fact]
-    public void Column_and_character_spacing_are_not_modelled_unless_zero()
+    public void Character_spacing_is_not_modelled_and_row_spacing_is_dropped()
     {
-        var doc = Rewritten("<StackPanel><Grid ColumnSpacing=\"12\"/><Grid ColumnSpacing=\"0\" RowSpacing=\"4\"/><TextBlock CharacterSpacing=\"200\"/></StackPanel>");
+        var doc = Rewritten("<StackPanel><Grid RowSpacing=\"4\"/><TextBlock CharacterSpacing=\"200\"/><TextBlock CharacterSpacing=\"0\"/></StackPanel>");
+        var grid = doc.Descendants().Single(e => e.Name.LocalName == "Grid");
+        Assert.Equal(Wpf + "Grid", grid.Name);
+        Assert.Null(grid.Attribute("RowSpacing"));
+        var texts = doc.Descendants().Where(e => e.Name.LocalName == "TextBlock").ToList();
+        Assert.Contains("CharacterSpacing", ReasonOf(texts[0]));
+        Assert.Equal(Wpf + "TextBlock", texts[1].Name);
+    }
+
+    /// <summary>
+    /// ColumnSpacing → 欄與欄之間插一欄固定寬；欄號 c → 2c、跨 k 欄 → 2k−1（WinUiOracle「columnspacing …」各案逐一對過）。
+    /// ⚠ 這兩個式子錯一個，子元素就落進間距那一欄（寬度剛好是間距）—— 那是一個看起來很精確的錯數字。
+    /// </summary>
+    [Fact]
+    public void Column_spacing_becomes_spacer_columns_and_children_move()
+    {
+        var doc = Rewritten("<Grid ColumnSpacing=\"12\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"80\"/><ColumnDefinition/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>"
+            + "<TextBlock x:Name=\"a\"/><TextBlock x:Name=\"b\" Grid.Column=\"1\"/><TextBlock x:Name=\"c\" Grid.Column=\"2\" Grid.ColumnSpan=\"1\"/><TextBlock x:Name=\"d\" Grid.ColumnSpan=\"2\"/></Grid>");
+        var grid = doc.Descendants(Wpf + "Grid").Single();
+        Assert.Null(grid.Attribute("ColumnSpacing"));
+        Assert.Equal(["80", "12", null, "12", "Auto"],
+            grid.Element(Wpf + "Grid.ColumnDefinitions")!.Elements().Select(c => (string?)c.Attribute("Width")).ToList());
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        string? Col(string name, string attr) => (string?)grid.Elements().Single(e => (string?)e.Attribute(x + "Name") == name).Attribute(attr);
+        Assert.Null(Col("a", "Grid.Column"));
+        Assert.Equal("2", Col("b", "Grid.Column"));
+        Assert.Equal("4", Col("c", "Grid.Column"));
+        Assert.Equal("1", Col("c", "Grid.ColumnSpan"));
+        Assert.Equal("3", Col("d", "Grid.ColumnSpan"));
+    }
+
+    [Fact]
+    public void Column_spacing_with_fewer_than_two_columns_is_dropped()
+    {
+        var doc = Rewritten("<StackPanel><Grid ColumnSpacing=\"12\"><TextBlock/></Grid><Grid ColumnSpacing=\"{StaticResource Gap}\"><TextBlock/></Grid></StackPanel>");
         var grids = doc.Descendants().Where(e => e.Name.LocalName == "Grid").ToList();
-        Assert.Contains("ColumnSpacing", ReasonOf(grids[0]));
-        Assert.Equal(Wpf + "Grid", grids[1].Name);
-        Assert.Null(grids[1].Attribute("RowSpacing"));
-        Assert.Contains("CharacterSpacing", ReasonOf(doc.Descendants().Single(e => e.Name.LocalName == "TextBlock")));
+        Assert.All(grids, g => Assert.Equal(Wpf + "Grid", g.Name));
+        Assert.All(grids, g => Assert.Single(g.Elements()));
+    }
+
+    /// <summary>子元素在哪一欄讀不出來的時候換不了：整個 Grid 量不到，不是照第 0 欄猜。</summary>
+    [Theory]
+    [InlineData("<Grid ColumnSpacing=\"{StaticResource Gap}\">{0}<TextBlock Grid.Column=\"1\"/></Grid>", "ColumnSpacing is not a literal")]
+    [InlineData("<Grid ColumnSpacing=\"8\">{0}<TextBlock Grid.Column=\"{Binding C}\"/></Grid>", "Grid.Column or Grid.ColumnSpan is not a literal")]
+    [InlineData("<Grid ColumnSpacing=\"8\">{0}<TextBlock Grid.ColumnSpan=\"0\"/></Grid>", "Grid.Column or Grid.ColumnSpan is not a literal")]
+    [InlineData("<Grid ColumnSpacing=\"8\"><Grid.Resources><Style TargetType=\"TextBlock\"><Setter Property=\"Grid.Column\" Value=\"1\"/></Style></Grid.Resources>{0}<TextBlock/></Grid>", "a Setter in this file sets Grid.Column")]
+    public void Column_spacing_blocks_when_a_child_column_is_unknown(string grid, string why)
+    {
+        var doc = Rewritten(grid.Replace("{0}", "<Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>", StringComparison.Ordinal));
+        Assert.Contains(why, ReasonOf(doc.Descendants().First(e => e.Name.LocalName == "Grid")));
+    }
+
+    /// <summary>ComboBox 量過了（關起來的框：選中項目畫在 ContentPresenter 上），ComboBoxItem 跟著它。</summary>
+    [Fact]
+    public void ComboBox_is_measured()
+    {
+        var doc = Rewritten("<ComboBox SelectedIndex=\"0\"><ComboBoxItem Content=\"One\"/></ComboBox>");
+        Assert.Single(doc.Descendants(Wpf + "ComboBox"));
+        Assert.Single(doc.Descendants(Wpf + "ComboBoxItem"));
+    }
+
+    // ── 樣式設的 Spacing／ColumnSpacing：改寫看不到樣式，WidthResolver 看得到 ──
+
+    private static AvailableWidth ResolveWinUi(string body, (string File, string Xaml)[]? dictionaries = null)
+    {
+        var doc = XDocument.Parse($"<Page {WinNs}>{body}</Page>", LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace);
+        WinUiRewrite.Rewrite(doc);
+        doc.AddAnnotation(new SourceFile("Page.xaml"));
+        var table = ChromeTable.WinUi();
+        var styles = new StyleIndex();
+        styles.Add(doc, "Page.xaml");
+        foreach (var (name, content) in dictionaries ?? [])
+        {
+            var d = XDocument.Parse(content);
+            WinUiRewrite.Rewrite(d);
+            styles.Add(d, name);
+        }
+        var measurer = new ElementMeasurer(Fonts(), styles, table, MonoFamily, 14);
+        return new WidthResolver(table, styles, measurer).Resolve(Probe(doc));
+    }
+
+    private const string Dictionary = "<ResourceDictionary " + WinNs + ">{0}</ResourceDictionary>";
+
+    /// <summary>
+    /// autodarkmode 的 CustomStyles.xaml 用樣式設 StackPanel 的 Spacing。當成 0 就是多給字空間（WinUiOracle「hstack spacing from style」：
+    /// WinUI 343、照 0 算 363）。樣式在別的檔也一樣擋。
+    /// </summary>
+    [Fact]
+    public void Spacing_from_a_style_blocks_a_horizontal_panel()
+    {
+        var body = "<Border Width=\"400\"><StackPanel Orientation=\"Horizontal\" Style=\"{StaticResource Row}\"><TextBlock Text=\"Name\"/><TextBlock x:Name=\"probe\" Text=\"x\"/></StackPanel></Border>";
+        var dict = Dictionary.Replace("{0}", "<Style x:Key=\"Row\" TargetType=\"StackPanel\"><Setter Property=\"Spacing\" Value=\"20\"/></Style>", StringComparison.Ordinal);
+        var blocked = ResolveWinUi(body, [("Styles.xaml", dict)]);
+        Assert.Equal(WidthStatus.Unmeasurable, blocked.Status);
+        Assert.Contains("Spacing comes from a style", blocked.Reason);
+
+        // 對照組：同一段沒有那個樣式 → 量得到
+        var plain = ResolveWinUi(body.Replace(" Style=\"{StaticResource Row}\"", "", StringComparison.Ordinal));
+        Assert.Equal(WidthStatus.Known, plain.Status);
+
+        // 樣式設 0 等於沒設
+        var zero = ResolveWinUi(body, [("Styles.xaml", dict.Replace("\"20\"", "\"0\"", StringComparison.Ordinal))]);
+        Assert.Equal(WidthStatus.Known, zero.Status);
+    }
+
+    /// <summary>元素自己寫的 Spacing 改寫時照 Orientation 屬性丟掉了（垂直）；樣式把它變成水平的時候要說量不到。</summary>
+    [Fact]
+    public void Own_spacing_on_a_panel_made_horizontal_by_a_style_blocks()
+    {
+        var r = ResolveWinUi("<Border Width=\"400\"><Border.Resources><Style TargetType=\"StackPanel\"><Setter Property=\"Orientation\" Value=\"Horizontal\"/></Style></Border.Resources>"
+            + "<StackPanel Spacing=\"20\"><TextBlock Text=\"Name\"/><TextBlock x:Name=\"probe\" Text=\"x\"/></StackPanel></Border>");
+        Assert.Equal(WidthStatus.Unmeasurable, r.Status);
+        Assert.Contains("written for a vertical panel", r.Reason);
+    }
+
+    [Fact]
+    public void Column_spacing_from_a_style_blocks_a_grid_with_columns()
+    {
+        var style = "<Border.Resources><Style TargetType=\"Grid\"><Setter Property=\"ColumnSpacing\" Value=\"24\"/></Style></Border.Resources>";
+        var two = ResolveWinUi($"<Border Width=\"400\">{style}<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"100\"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock x:Name=\"probe\" Grid.Column=\"1\" Text=\"x\"/></Grid></Border>");
+        Assert.Equal(WidthStatus.Unmeasurable, two.Status);
+        Assert.Contains("ColumnSpacing comes from a style", two.Reason);
+
+        // 一欄的 Grid 沒有欄間距可言
+        var one = ResolveWinUi($"<Border Width=\"400\">{style}<Grid><TextBlock x:Name=\"probe\" Text=\"x\"/></Grid></Border>");
+        Assert.Equal(WidthStatus.Known, one.Status);
     }
 
     /// <summary>WPF 的面板沒有 Padding／BorderThickness：包一層 Border，版面屬性搬上去。</summary>
@@ -125,6 +245,7 @@ public class WinUiMeasureTests
     [InlineData("CheckBox", 28)]
     [InlineData("TextBox", 18)]
     [InlineData("ScrollViewer", 0)]
+    [InlineData("ComboBox", 50)]
     public void Chrome_comes_from_the_winui_oracle(string control, double width)
     {
         var info = ChromeTable.WinUi().Lookup(Wpf + control);
@@ -144,15 +265,15 @@ public class WinUiMeasureTests
 
     // ── 掃描：專案檔分出 WinUI 3，兩趟併在一起 ──
 
-    private static XamlScanner Scanner(bool winUi)
+    private static XamlScanner Scanner(bool winUi, string[]? exclude = null)
     {
         var fonts = Fonts();
         var pass = winUi
             ? new XamlScanner(ChromeTable.WinUi(),
-                new ScanOptions { NativeDialect = XamlScanner.WinUi3Dialect, DefaultFontFamily = MonoFamily, DefaultFontSize = 14, DefaultFontPinned = true },
+                new ScanOptions { NativeDialect = XamlScanner.WinUi3Dialect, DefaultFontFamily = MonoFamily, DefaultFontSize = 14, DefaultFontPinned = true, ExcludeGlobs = exclude ?? [] },
                 fonts.ForWinUi([1.0]))
             : null;
-        return new XamlScanner(Chrome, new ScanOptions { DefaultFontFamily = MonoFamily, DefaultFontSize = MonoSize }, fonts) { WinUi = pass };
+        return new XamlScanner(Chrome, new ScanOptions { DefaultFontFamily = MonoFamily, DefaultFontSize = MonoSize, ExcludeGlobs = exclude ?? [] }, fonts) { WinUi = pass };
     }
 
     private const string WinUi3Project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><UseWinUI>true</UseWinUI></PropertyGroup></Project>";
@@ -243,9 +364,130 @@ public class WinUiMeasureTests
             var hello = scan.Sites.Single(s => s.Text == "Hello");
             Assert.Equal(160, hello.Width.Px, 3);
             Assert.DoesNotContain(scan.Sites, s => s.Text == "Hi");
-            Assert.Contains(scan.Sites, s => s.ResourceKey == "Greeting.Text");
+            Assert.Contains(scan.Sites, s => s.ResourceKey == "App/App.csproj|Greeting.Text");
         }
         finally { Cleanup(dir); }
+    }
+
+    // ── .resw：x:Uid 的字從所屬專案的 Resources.resw 來（XamlScanner.Resw.cs）──
+
+    private static string Resw(params (string Key, string Value)[] entries) =>
+        "<root>" + string.Concat(entries.Select(e => $"<data name=\"{e.Key}\" xml:space=\"preserve\"><value>{e.Value}</value></data>")) + "</root>";
+
+    private static string UidPage(string element) => $"<Page {WinNs}>{element}</Page>";
+
+    /// <summary>來源語言的 .resw 給「目前多寬」，其他語言的拿去 check；資料夾名稱的大小寫不拘（PowerToys 是 en-us）。</summary>
+    [Fact]
+    public void Uid_text_comes_from_the_projects_resw()
+    {
+        var dir = TempProject(
+            ("App/App.csproj", WinUi3Project),
+            ("App/MainPage.xaml", UidPage("<Button Width=\"80\" x:Uid=\"Save\" Content=\"S\"/>")),
+            ("App/Strings/en-us/Resources.resw", Resw(("Save.Content", "Save"))),
+            ("App/Strings/de-DE/Resources.resw", Resw(("Save.Content", "Speichern unter einem neuen Namen"))));
+        try
+        {
+            var scan = Scanner(winUi: true).Scan(dir);
+            var neutral = Assert.Single(scan.Strings, s => s.Culture == ResxReader.NeutralCulture);
+            Assert.Equal("Save", neutral.Values["App/App.csproj|Save.Content"]);
+            var site = Assert.Single(scan.Sites, s => s.ResourceKey == "App/App.csproj|Save.Content");
+            Assert.Equal("Save", site.SourceText);
+
+            var fonts = Fonts();
+            var budget = new BudgetAnalyzer(fonts, MonoFamily).Analyze(scan, "");
+            var result = new CheckAnalyzer(fonts, MonoFamily, 0).Analyze(scan, budget, scan.Strings, pseudo: false);
+            var finding = Assert.Single(result.Findings, f => f.Kind == FitKind.Overflow);
+            Assert.Equal("de-DE", finding.Culture);
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>
+    /// 同一個鍵在兩個專案是兩句話：各量各的。⚠ 併成一張表的話，後讀到的那一份會被另一個專案的字蓋掉（或反過來），
+    /// 錯在哪一邊都說不準。巢狀專案的 .resw 也不歸外面那個。
+    /// </summary>
+    [Fact]
+    public void Each_project_reads_its_own_resw()
+    {
+        var dir = TempProject(
+            ("A/A.csproj", WinUi3Project),
+            ("A/Page.xaml", UidPage("<TextBlock x:Uid=\"Title\"/>")),
+            ("A/Strings/en-US/Resources.resw", Resw(("Title.Text", "Short"))),
+            ("B/B.csproj", WinUi3Project),
+            ("B/Page.xaml", UidPage("<TextBlock x:Uid=\"Title\"/>")),
+            ("B/Strings/en-US/Resources.resw", Resw(("Title.Text", "A much longer title"))),
+            ("B/Inner/Inner.csproj", WinUi3Project),
+            ("B/Inner/Page.xaml", UidPage("<TextBlock x:Uid=\"Other\"/>")),
+            ("B/Inner/Strings/en-US/Resources.resw", Resw(("Other.Text", "Inner"))));
+        try
+        {
+            var scan = Scanner(winUi: true).Scan(dir);
+            Assert.Equal("Short", Assert.Single(scan.Sites, s => s.ResourceKey == "A/A.csproj|Title.Text").SourceText);
+            Assert.Equal("A much longer title", Assert.Single(scan.Sites, s => s.ResourceKey == "B/B.csproj|Title.Text").SourceText);
+            var keys = scan.Strings.SelectMany(s => s.Values.Keys).ToList();
+            Assert.Contains("B/Inner/Inner.csproj|Other.Text", keys);
+            Assert.DoesNotContain("B/B.csproj|Other.Text", keys);
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>--exclude 排除的資料夾裡的 .resw 不讀（路徑跟 XAML 一樣相對掃描根比）。</summary>
+    [Fact]
+    public void An_excluded_resw_is_not_read()
+    {
+        var dir = TempProject(
+            ("App/App.csproj", WinUi3Project),
+            ("App/Page.xaml", UidPage("<TextBlock x:Uid='Hi'/>")),
+            ("App/Strings/en-US/Resources.resw", Resw(("Hi.Text", "Hello"))),
+            ("App/Strings/de-DE/Resources.resw", Resw(("Hi.Text", "Hallo"))));
+        try
+        {
+            var scan = Scanner(winUi: true, exclude: ["/App/Strings/de-DE/"]).Scan(dir);
+            Assert.Contains(scan.Strings, s => s.Culture == ResxReader.NeutralCulture);
+            Assert.DoesNotContain(scan.Strings, s => s.Culture == "de-DE");
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>專案的 DefaultLanguage 那一份才是來源語言；en-US 在這裡是譯文。</summary>
+    [Fact]
+    public void The_default_language_resw_is_the_source()
+    {
+        var project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><UseWinUI>true</UseWinUI><DefaultLanguage>zh-tw</DefaultLanguage></PropertyGroup></Project>";
+        var dir = TempProject(
+            ("App/App.csproj", project),
+            ("App/Page.xaml", UidPage("<TextBlock x:Uid=\"Hi\"/>")),
+            ("App/Strings/zh-TW/Resources.resw", Resw(("Hi.Text", "你好"))),
+            ("App/Strings/en-US/Resources.resw", Resw(("Hi.Text", "Hello"))));
+        try
+        {
+            var scan = Scanner(winUi: true).Scan(dir);
+            Assert.Equal("你好", Assert.Single(scan.Sites, s => s.ResourceKey == "App/App.csproj|Hi.Text").SourceText);
+            Assert.Contains(scan.Strings, s => s.Culture == "en-US" && s.Values.ContainsKey("App/App.csproj|Hi.Text"));
+        }
+        finally { Cleanup(dir); }
+    }
+
+    [Theory]
+    [InlineData("App/Strings/en-us/Resources.resw", "Resources", "en-US")]
+    [InlineData("App/Strings/zh-hant-tw/Resources.resw", "Resources", "zh-Hant-TW")]
+    [InlineData("App/Strings/Resources.lang-de-de.resw", "Resources", "de-DE")]
+    [InlineData("App/Strings/Resources.scale-100_language-fr.resw", "Resources", "fr")]
+    [InlineData("App/Strings/Resources.resw", "Resources", null)]
+    [InlineData("App/Strings/lang-ja/Errors.resw", "Errors", "ja")]
+    public void Resw_language_comes_from_the_file_name_or_its_folder(string path, string map, string? culture)
+    {
+        var id = XamlScanner.ReswIdentity(path);
+        Assert.NotNull(id);
+        Assert.Equal(map, id.Value.Map);
+        Assert.Equal(culture, id.Value.Culture);
+    }
+
+    /// <summary>檔名有別的限定詞、沒有語言的（高對比那一份）不是預設的字。</summary>
+    [Fact]
+    public void A_resw_qualified_by_something_else_is_not_read()
+    {
+        Assert.Null(XamlScanner.ReswIdentity("App/Strings/Resources.contrast-high.resw"));
     }
 
     /// <summary>WinUI 的字用 WinUI 的字型與字級量（14），不是 WPF 那一趟的預設字級（這裡 10）。</summary>

@@ -7,7 +7,7 @@ reason	sites	projects
 <UserControl> is placed in Extensions/dnSpy.AsmEditor/DnlibDialogs/CANamedArgumentsControl.xaml:26, and from there: inside <DataTemplate> (no element in <UserControl> shows a bound Content without its own template, so where it is drawn is not known)	1	1
 <UserControl> is placed in PackageExplorer/PackageChooser/PackageChooserDialog.xaml:149, and from there: inside <DataTemplate> (1 elements in <ListBox> could draw this DataTemplate by DataType, so where it is drawn is not known)	2	1
 <UserControl> is placed in source/Playnite.DesktopApp/Windows/GameEditWindow.xaml:1061, and from there: inside <DataTemplate>	16	1
-Auto column: a child's width is unknown	445	11
+Auto column: a child's width is unknown	463	11
 Auto column: a spanning child contributes	9	2
 BorderThickness is not statically readable	14	4
 DockPanel layout is not statically readable	2	1
@@ -24,18 +24,17 @@ Padding is not statically readable	791	12
 TabStripPlacement of <TabControl> is not statically readable	49	2
 TextFormattingMode="Display" (pixel-snapped glyph widths)	78	2
 Width is not statically readable	311	6
-WinUI <ComboBox>: XamlFit does not model WinUI's ComboBox yet	118	1
-WinUI <Flyout>: XamlFit does not model WinUI's Flyout yet	18	1
-WinUI <Grid>: WinUI's Grid.ColumnSpacing is not modelled	23	2
+WinUI <Flyout>: XamlFit does not model WinUI's Flyout yet	26	2
+WinUI <Grid>: its ColumnSpacing needs each child's column, and a Setter in this file sets Grid.Column	1	1
 WinUI <Hyperlink>: XamlFit does not model WinUI's Hyperlink yet	3	1
 WinUI <StackPanel>: its Spacing is not a literal number	2	1
 WinUI control this tool does not model: controls:Card	2	1
-WinUI control this tool does not model: controls:Case	5	1
-WinUI control this tool does not model: controls:SettingsCard	39	2
-WinUI control this tool does not model: controls:SettingsExpander	2	1
+WinUI control this tool does not model: controls:Case	22	1
+WinUI control this tool does not model: controls:SettingsCard	94	2
+WinUI control this tool does not model: controls:SettingsExpander	19	1
 WinUI control this tool does not model: tkcontrols:OpacityMaskView	3	1
 WinUI control this tool does not model: tkcontrols:SegmentedItem	3	1
-WinUI control this tool does not model: winuiex:WindowEx	4	1
+WinUI control this tool does not model: winuiex:WindowEx	5	1
 a Run that shares its line with other inline content	5	1
 a star column outside <DataGrid.Columns>	2	1
 control chrome is unknown under the external theme: Button	143	10
@@ -70,7 +69,7 @@ control chrome is unknown: controls:SettingsCard	1	1
 control chrome is unknown: controls:SettingsExpander	11	1
 control chrome is unknown: ui:Button	34	1
 control chrome is unknown: ui:TitleBar	1	1
-control is styled from outside the project: Button	341	12
+control is styled from outside the project: Button	342	12
 control is styled from outside the project: CheckBox	322	7
 control is styled from outside the project: ComboBox	7	1
 control is styled from outside the project: Expander	7	2
@@ -155,7 +154,7 @@ layout nesting too deep	16	1
 list with a custom ItemsPanel	25	2
 placed through a property this tool does not model	68	7
 scroll bar visibility is not statically readable	333	2
-shares a panel with siblings whose width is unknown	540	24
+shares a panel with siblings whose width is unknown	545	24
 the DataGrid shows row headers, whose width is not modelled	10	1
 the DataGrid's template is replaced, so its column area is unknown	9	2
 the MahApps watermark needs the MahApps theme this tool has measured, and this file does not use it	192	2

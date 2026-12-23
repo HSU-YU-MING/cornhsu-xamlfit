@@ -26,7 +26,7 @@ networkmanager	BornToBeRoot/NETworkManager	306e14b8909ff651cce312613cfb142d3b0dd
 nugetpe	NuGetPackageExplorer/NuGetPackageExplorer	e2b0d9c8e0264d1580c1fc33a4bd866294856357	52	0	469	335	6	69	204	56	12	0	0
 panuon	Panuon/Panuon.WPF.UI	d50ffb81a7c364d9abf694ebbcba3ebab623159a	235	2	176	69	0	56	8	5	39	0	0
 playnite	JosefNemec/Playnite	e2e6efcda311fea38fcd92f61c8ca90811d97f28	275	0	1603	1180	256	196	540	187	171	1	0
-powertoys	microsoft/PowerToys	97f88693a48204b3719b399deedfd2e0ad4e8e51	314	0	1889	1421	29	609	726	52	70	5	0
+powertoys	microsoft/PowerToys	97f88693a48204b3719b399deedfd2e0ad4e8e51	314	0	1889	1421	47	591	726	52	70	5	0
 prismsamples	PrismLibrary/Prism-Samples-Wpf	b49c411f9fec13624d71b189c2882bce0f2bd8ac	102	0	131	84	26	13	32	0	0	13	0
 quicklook	QL-Win/QuickLook	e2f19a0ba9097024cc6520dd03735abd26f425f8	56	0	359	300	21	7	272	0	38	0	0
 scottplot	ScottPlot/ScottPlot	fb3f5aae90db568a51a0d2c90f3c570659b517a2	47	0	14	14	7	1	1	0	0	5	0
