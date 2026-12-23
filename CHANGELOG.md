@@ -50,8 +50,26 @@ This project follows [Semantic Versioning](https://semver.org/).
   - 內距表 `avalonia-simple-chrome.json`、`avalonia-semi-chrome.json`；表多一個 `fontWeight` 欄（`--fonts` 量的：只記跟 TextBlock 不同、而且本地值蓋得過的）。
     Semi 表的資源鍵是三個版本的聯集（產生器的 `AVALONIA_ORACLE_UNION_KEYS`）：12.0.1 有 5 個鍵後來拿掉了，專案定義了照樣改得到內距。
   - `--rules` 的框架一節、`check` 的「avalonia font」那一行講出三套主題。
+- **UWP 也量了，不用設定。** 專案檔寫 `<TargetPlatformIdentifier>UAP</TargetPlatformIdentifier>`（傳統 UWP）或
+  `<UseUwp>true</UseUwp>`（.NET 的 UWP）的檔，走跟 WinUI 3 一樣的改寫與版面規則，但用**自己的內距表**：
+  App.xaml 沒有 `XamlControlsResources` → Windows 的 UWP 系統樣式（Button 內距 20）；合併了 WinUI 2 的
+  `XamlControlsResources` → 照專案引用的 `Microsoft.UI.Xaml` 版本用 2.7 或 2.8 的表（Button 24；ListViewItem 2.7 是 24、2.8 是 28；
+  DropDownButton、SplitButton 跟 WinUI 3 也不一樣，所以不能拿 WinUI 3 的表代替）。三套都是 Segoe UI 14、在 100% 把字寬進位到整數像素。
+  三張表是新的 `prototype/UwpOracle` 在 Windows 11 上用 XAML Island 裝真的 `Windows.UI.Xaml` 量的（WinUI 2 用機器上裝的框架套件），
+  `--layout` 跟 WinUI 3 同一組 55 案，三張表各 52 一致、3 案偏保守、0 案高估。
+  **量不了的照樣點名、方言名講原因**：別的 WinUI 2 版本、`ControlsResourcesVersion="Version1"`、版本寫成 MSBuild 屬性、
+  沒有 App.xaml 的（類別庫）、以及引用了 `Microsoft.UI.Xaml` 卻沒在 App.xaml 合併 `XamlControlsResources` 的
+  （可能在程式碼裡合併；照系統樣式量 Button 會少扣 4 px，錯在「放得下」那一邊）。
+  - 內距表 `uwp-chrome.json`、`uwp-winui27-chrome.json`、`uwp-winui28-chrome.json`；`--rules` 的框架一節多一列 UWP；
+    `check` 多一行「uwp font」。
+  - `prototype/WinUiOracle` 的 Chrome.cs、Layout.cs 改成兩支對照程式共用（`#if UWP_ORACLE`），重產 `winui-chrome.json` 時說明文字會略有不同。
+  - 中文 README 補上原本漏掉的 WinUI 3 一節。
 
 ### Upgrading
+- **專案裡有 UWP 的檔，結果會變**：以前那些檔是「不是 WPF、沒分析」，現在用系統樣式或 WinUI 2.7／2.8 的表量、會報 finding，
+  `check` 的退出碼可能從 0 變成 1；整個專案都是 UWP 的話以前是 exit 3，現在照分析結果走。量不了的那幾種照舊點名，
+  但方言名從「WinUI/UWP」換成帶原因的名字（例如「UWP + WinUI 2.6 (not measured)」）。
+  語料 55 個專案裡只有 stylophone（WinUI 2.7）變了：文字位置 0 → 93、exit 3 → 0。
 - **Avalonia 專案套 SimpleTheme 或 SemiTheme 的，結果會變**：以前那些檔一律「主題不是 FluentTheme、量不到」，現在照那套主題量、會報 finding。
   語料（借 XamlA11y 的 13 個 Avalonia 專案）：netsparkle 量到的位置 16 → 25、沒有新的 Avalonia finding；semi-avalonia、ursa、v2rayN 照舊量不到，
   理由從「只認 FluentTheme」換成實際卡住的那一件（專案改了主題的資源鍵、引了掃描範圍外的樣式）。

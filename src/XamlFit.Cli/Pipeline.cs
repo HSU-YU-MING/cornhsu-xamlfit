@@ -97,6 +97,24 @@ internal static class Pipeline
             Sharing = sharing,
         }, fonts.ForWinUi(WinUiRoundingScales));
 
+        // UWP：預設就分析（跟 WinUI 3 一樣，預設字型是系統主題給的 Segoe UI 14）。樣式有三套，各一趟、各自的內距表（UwpOracle 量的）
+        XamlScanner UwpPass(ChromeTable table, string dialect) => new(table, new ScanOptions
+        {
+            NativeDialect = dialect,
+            DefaultFontFamily = WinUiFont,
+            DefaultFontSize = WinUiFontSize,
+            ExcludeGlobs = opts.Exclude,
+            DefaultFontPinned = true,
+            ElementLanguage = opts.SourceElementLanguage,
+            Sharing = sharing,
+        }, fonts.ForWinUi(WinUiRoundingScales));
+        List<XamlScanner> uwp =
+        [
+            UwpPass(ChromeTable.UwpSystem(), XamlScanner.UwpSystemDialect),
+            UwpPass(ChromeTable.UwpWinUi27(), XamlScanner.UwpWinUi27Dialect),
+            UwpPass(ChromeTable.UwpWinUi28(), XamlScanner.UwpWinUi28Dialect),
+        ];
+
         var scanner = new XamlScanner(chrome, new ScanOptions
         {
             DefaultFontFamily = opts.DefaultFont,
@@ -120,6 +138,7 @@ internal static class Pipeline
             Avalonia = avalonia,
             AvaloniaThemes = avaloniaThemes,
             WinUi = winUi,
+            Uwp = uwp,
         };
 
         var scan = scanner.Scan(opts.Root!);
@@ -196,10 +215,11 @@ internal static class Pipeline
                 Console.Error.WriteLine(
                     L.Note("     Avalonia files are analysed once you name the font the App draws text with: " +
                     "set avalonia.defaultFontFamily in xamlfit.config.json (for example Inter)."));
-            if (scan.ForeignFiles.Any(f => f.Dialect == XamlScanner.WinUiDialect))
+            if (scan.ForeignFiles.Any(f => f.Dialect == XamlScanner.WinUiDialect || f.Dialect.StartsWith("UWP", StringComparison.Ordinal)))
                 Console.Error.WriteLine(
-                    L.Note("     WinUI files are analysed when their project file references Microsoft.WindowsAppSDK or sets UseWinUI (WinUI 3). " +
-                    "UWP, Uno and files with no project file above them are not: their default styles were never measured."));
+                    L.Note("     WinUI files are analysed when their project file references Microsoft.WindowsAppSDK or sets UseWinUI (WinUI 3), " +
+                    "or makes them UWP with the system styles or WinUI 2.7 or 2.8. " +
+                    "Other WinUI 2 versions, Uno and files with no project file above them are not: their default styles were never measured."));
         }
 
         foreach (var theme in scan.ExternalThemes.Where(t => t.Profile is not null).DistinctBy(t => (t.Profile, t.Scope)))

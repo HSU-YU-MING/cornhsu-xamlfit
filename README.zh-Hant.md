@@ -18,9 +18,10 @@ xamlfit check  ./src --resx ./Resources   # 翻譯之後：真的裝不下就擋
 > CI 在 **Linux**（Ubuntu 24.04，一般模式與很多 Linux CI 映像檔用的 globalization-invariant 模式各跑一次）
 > 與 **Windows** 上跑：單元測試、示範專案的精確計數、budget 模式、每一條 CLI 路徑。
 >
-> **WPF；Avalonia 在宣告字型之後也量。** WinUI／UWP、MAUI 的檔案會被辨識出來並回報「沒有分析」——
-> 它們的控制項內距、預設字型、版面規則都不一樣，拿 WPF 的去算只會得到錯的數字。
-> Avalonia 有自己的內距表與版面檢查，是對 Avalonia 本身量出來的（見 [Avalonia](#avalonia)）。
+> **WPF、WinUI 3、UWP；Avalonia 在宣告字型之後也量。** MAUI 的檔案會被辨識出來並回報「沒有分析」——
+> 它的控制項內距、預設字型、版面規則都不一樣，拿 WPF 的去算只會得到錯的數字。
+> WinUI 3、UWP、Avalonia 有自己的內距表與版面檢查，各自對那個框架本身量出來的
+> （見 [WinUI 3](#winui-3)、[UWP](#uwp)、[Avalonia](#avalonia)）。
 
 ## 它做了什麼別人沒做的事
 
@@ -651,8 +652,10 @@ xamlfit --rules      # 框架那一節就在裡面，跟「它報什麼」放在
 | | |
 |---|---|
 | **讀** | WPF |
+| **讀** | WinUI 3（預設主題；專案檔引用 `Microsoft.WindowsAppSDK`） |
+| **讀** | UWP（系統樣式，或在 `App.xaml` 合併 `XamlControlsResources` 的 WinUI 2.7／2.8） |
 | **宣告之後讀** | Avalonia（FluentTheme、SimpleTheme、SemiTheme；設定 `avalonia.defaultFontFamily`） |
-| **找到、點名、不分析** | WinUI／UWP、Avalonia（沒宣告時）、.NET MAUI、Xamarin.Forms |
+| **找到、點名、不分析** | 別的 WinUI 2 版本或沒有 `App.xaml` 的 UWP、其他 WinUI／UWP、Avalonia（沒宣告時）、.NET MAUI、Xamarin.Forms |
 
 `.xaml` 與 `.axaml` 都會掃。`.axaml` 是 Avalonia 的慣用副檔名，而這支工具讀的是 WPF ——
 所以掃它不是為了分析，是為了**看得見**。從來不看 `.axaml` 的工具會對一個 Avalonia 專案說
@@ -693,6 +696,67 @@ Inter 的度量隨 XamlFit 附上；其他字型從你的度量檔來。每個 A
 
 已知的限制：只有 100% 縮放跟 Avalonia 對照過；設定檔的 `chrome` 宣告只用在 WPF；
 用 `using:` 命名空間放進去的 UserControl 不會順著放置關係找到視窗。
+
+### WinUI 3
+
+WinUI 3 的檔不用任何設定就會量。WinUI 與 UWP 寫的是同一種 XAML（同一個預設命名空間、同樣用
+`using:` 前綴），控制項的內距卻不一樣 —— WinUI 3 的 `Button` 佔 24 DIP，UWP 的不是 ——
+所以**由專案檔決定**：檔案往上最近的 `.csproj`、`.vbproj` 或 `.vcxproj`（或它匯入的
+`Directory.Build.props`）要引用 `Microsoft.WindowsAppSDK` 或設 `<UseWinUI>true</UseWinUI>`。
+UWP 專案用自己的表量（見 [UWP](#uwp)）。Uno（`Uno.Sdk`：別的平台不是 WinUI 畫的）與往上找不到
+專案檔的照舊「找到、點名、不分析」，主控台會說為什麼。
+
+用到的東西都拿 `prototype/WinUiOracle` 量過（Windows App SDK 1.7，真的 WinUI 3 視窗；55 個版面案例，
+52 個一樣、3 個偏保守、沒有高估）：預設主題的內距表、**Segoe UI 14**（主題的
+`ContentControlThemeFontFamily` 與 `ControlContentThemeFontSize`），以及照 WinUI 的版面捨入，在 100%
+**把字寬進位到整數像素**。Segoe UI 要在你的度量檔裡，跟 WPF 一樣。
+
+**哪些情況會說量不到，而不是用猜的**：
+
+- 這一版還沒跟 WinUI 對照過的控制項（`NavigationView`、`ComboBox`、`Expander`、`ContentPresenter`、
+  community toolkit 的控制項⋯ —— 會說是哪一個）；
+- 不是 0 的 `Grid.ColumnSpacing`、`CharacterSpacing`、`OpticalMarginAlignment`，不是字面數字的
+  `StackPanel` `Spacing` 或面板 `Padding`；
+- 不在專案裡的樣式 —— 包括 WinUI 自己的具名樣式，例如 `AccentButtonStyle`、`SubtitleTextBlockStyle`；
+- 來自 `x:Uid` 的字。`.resw` 的值會蓋掉 XAML 上寫的，所以字面值不是畫面上的字；那個位置是資源字串
+  （`Key.Property`），而 `.resw` 還不讀。
+
+量之前會改寫的：`{x:Bind}` 跟 `{Binding}` 一樣是資料、`{ThemeResource}` 當 `{DynamicResource}`、
+水平 `StackPanel` 的 `Spacing` 變成左邊距、`Grid`／`StackPanel` 的 `Padding` 或 `BorderThickness`
+（WPF 的面板沒有）變成包在外面的 `Border`。
+
+已知的限制：只有 100% 縮放對照過；Segoe UI 畫不出來的文字系統報成量不到（WinUI 的系統字型後備沒量過）；
+設定檔的 `chrome` 宣告只用在 WPF。
+
+### UWP
+
+UWP 的檔不用任何設定就會量，走跟 WinUI 3 一樣的改寫與版面規則，但用**自己的內距表** ——
+UWP 畫控制項的方式跟 WinUI 3 不同，而且還看 App 載入哪一套樣式。專案檔寫
+`<TargetPlatformIdentifier>UAP</TargetPlatformIdentifier>`（傳統 UWP）或 `<UseUwp>true</UseUwp>`
+（.NET 的 UWP）就是 UWP。接著由它的 `App.xaml` 決定用哪一張表：
+
+| App.xaml | Microsoft.UI.Xaml 套件 | 表 | Button 內距 |
+|---|---|---|---|
+| 沒有 `XamlControlsResources` | 沒引用 | Windows 自己的 UWP 樣式 | 20 DIP |
+| 合併了 `XamlControlsResources` | 2.7.x | WinUI 2.7 | 24 DIP |
+| 合併了 `XamlControlsResources` | 2.8.x | WinUI 2.8 | 24 DIP |
+
+版本只看前兩段：引用 2.8.x 的 UWP App 執行時用的是機器上裝的 `Microsoft.UI.Xaml.2.8` 框架套件，
+量的就是那一份。版本從 `PackageReference`（屬性或子元素）、`Directory.Packages.props` 或
+`packages.config` 讀。
+
+**點名、不分析，原因寫在方言名稱裡**：別的 WinUI 2 版本（`UWP + WinUI 2.6 (not measured)`）、
+`ControlsResourcesVersion="Version1"`、版本寫成 MSBuild 屬性、專案旁邊沒有 `App.xaml`
+（類別庫 —— 被哪個 App 用、用哪套樣式？），以及引用了 `Microsoft.UI.Xaml` 但 `App.xaml` 沒合併
+`XamlControlsResources` 的專案 —— 它可能在程式碼裡合併，照系統樣式的表量的話 `Button` 少扣 4 px，
+錯在「放得下」那一邊。
+
+用到的東西都拿 `prototype/UwpOracle` 量過（Windows 11 上用 XAML Island 裝真的 `Windows.UI.Xaml`；
+跟 WinUI 3 同一組 55 個版面案例，每張表都是 52 個一樣、3 個偏保守、沒有高估）：三套都是 **Segoe UI 14**
+一般字重，在 100% 把字寬進位到整數像素。三張表在要緊的地方不一樣 —— WinUI 2 的 `DropDownButton`、
+`SplitButton` 跟 WinUI 3 的不同，`ListViewItem` 在 2.7 是 24 DIP、2.8 是 28 —— 所以不能拿一張頂另一張。
+
+已知的限制：系統樣式只在 Windows 11 上量過；哪些情況量不到，跟 WinUI 3 那一份清單一樣。
 
 ### .NET MAUI 明文不做
 

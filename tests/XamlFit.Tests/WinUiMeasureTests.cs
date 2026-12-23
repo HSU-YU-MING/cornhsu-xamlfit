@@ -181,8 +181,9 @@ public class WinUiMeasureTests
             Assert.Equal(WidthStatus.Known, site.Width.Status);
             Assert.Equal(56, site.Width.Px, 3);   // 80 − WinUI Button 的 24（WPF 的表會給別的數字）
 
+            // UWP 專案沒有 App.xaml（不知道用哪一套樣式）：照樣點名、不分析，方言名講原因（UwpMeasureTests 有量得到的那幾種）
             var foreign = Assert.Single(scan.ForeignFiles);
-            Assert.Equal(XamlScanner.WinUiDialect, foreign.Dialect);
+            Assert.Equal("UWP (no App.xaml next to the project: styles unknown)", foreign.Dialect);
             Assert.Equal("Old/MainPage.xaml", foreign.File.Replace('\\', '/'));
             Assert.Equal("WPF", scan.Sites.Single(s => s.Text == "Wpf").Platform);
         }
@@ -198,7 +199,7 @@ public class WinUiMeasureTests
             var scan = Scanner(winUi: false).Scan(dir);
             Assert.Equal(["Wpf"], scan.Sites.Select(s => s.Text));
             Assert.Contains(scan.ForeignFiles, f => f.Dialect == XamlScanner.WinUi3Dialect);
-            Assert.Contains(scan.ForeignFiles, f => f.Dialect == XamlScanner.WinUiDialect);
+            Assert.Contains(scan.ForeignFiles, f => f.Dialect.StartsWith("UWP (", StringComparison.Ordinal));
         }
         finally { Cleanup(dir); }
     }

@@ -126,6 +126,9 @@ public class RulesTests
 
         // WinUI 不在那張表裡（它跟 WPF 共用命名空間），但照樣要提
         Assert.Contains(XamlFit.Core.Xaml.XamlScanner.WinUiDialect, text, StringComparison.Ordinal);
+        // UWP 讀哪幾套樣式也要講：只寫「UWP」的話，用 WinUI 2.6 的人會以為自己被量了
+        Assert.Contains("WinUI 2.7 / 2.8", text, StringComparison.Ordinal);
+        Assert.Contains("other WinUI 2 versions", text, StringComparison.Ordinal);
     }
 
     [Fact] // 這支只讀 WPF，而目錄要講清楚「讀」與「找到但不分析」是兩件事

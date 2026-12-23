@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 拋棄式：拿真的 UWP XAML（Windows.UI.Xaml，系統內建的那一套）當真值。
+       Windows only，不進 slnx、不發佈。
+       ⚠ 不是 UWP App：這台機器沒有 VS 的 UWP／MSIX 元件（XamlA11y 坑 101 那一段），開發人員模式也沒開，
+         所以用 XAML Islands 把 Windows.UI.Xaml 放進一個不封裝的 Win32 視窗。版面引擎、控制項範本、主題資源
+         跟 UWP App 是同一套（都是作業系統的 Windows.UI.Xaml.dll）；不一樣的只有視窗外框，而這裡不量那個。
+       ⚠ UseUwp 帶進 Windows.UI.Xaml 的投影（Microsoft.Windows.UI.Xaml.dll，Windows SDK .NET 投影套件裡就有）。 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <RootNamespace>UwpOracle</RootNamespace>
+    <AssemblyName>uwporacle</AssemblyName>
+    <UseUwp>true</UseUwp>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DefineConstants>$(DefineConstants);UWP_ORACLE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 量法跟 WinUiOracle 共用（Windows.UI.Xaml 跟 Microsoft.UI.Xaml 是同一套 API），不另抄一份 -->
+    <Compile Include="../WinUiOracle/Chrome.cs" Link="Shared/Chrome.cs" />
+    <Compile Include="../WinUiOracle/Layout.cs" Link="Shared/Layout.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/XamlFit.Core/XamlFit.Core.csproj" />
+  </ItemGroup>
+</Project>

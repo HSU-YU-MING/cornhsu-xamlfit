@@ -138,12 +138,14 @@ public static class Rules
         Para(lang.T(
             "reads                       WPF\n"
             + "reads                       WinUI 3 (default theme; the project file references Microsoft.WindowsAppSDK)\n"
+            + "reads                       UWP (system styles, or WinUI 2.7 / 2.8 merged as XamlControlsResources in App.xaml)\n"
             + "reads when declared         Avalonia (FluentTheme, SimpleTheme, SemiTheme; set avalonia.defaultFontFamily in the config)\n"
-            + "found, named, not analysed  UWP and other WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms",
+            + "found, named, not analysed  UWP with other WinUI 2 versions or no App.xaml, other WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms",
             "讀取                        WPF\n"
             + "讀取                        WinUI 3（預設主題；專案檔引用 Microsoft.WindowsAppSDK）\n"
+            + "讀取                        UWP（系統樣式，或在 App.xaml 合併 XamlControlsResources 的 WinUI 2.7／2.8）\n"
             + "宣告之後讀取                Avalonia（FluentTheme、SimpleTheme、SemiTheme；在設定檔寫 avalonia.defaultFontFamily）\n"
-            + "找到、點名、不分析          UWP 與其他 WinUI/UWP, Avalonia（沒宣告時）, .NET MAUI, Xamarin.Forms"));
+            + "找到、點名、不分析          別的 WinUI 2 版本或沒有 App.xaml 的 UWP、其他 WinUI/UWP, Avalonia（沒宣告時）, .NET MAUI, Xamarin.Forms"));
         Para(lang.T(
             "Both .xaml and .axaml are scanned. Avalonia's own extension is .axaml, and a tool\n"
             + "that does not even look at it reports '0 XAML files' — which reads exactly like\n"
@@ -157,12 +159,13 @@ public static class Rules
             + "against real WPF windows (Avalonia's against Avalonia's own renderer, FluentTheme,\n"
             + "SimpleTheme and SemiTheme only: other themes, and project styles that change fonts\n"
             + "or padding, are reported as blocked; WinUI 3's against a real WinUI 3 window, Windows App SDK 1.7 default\n"
-            + "theme, the same way). Claiming a framework without measuring it is worse than not\n"
+            + "theme, the same way; UWP's against real Windows.UI.Xaml on Windows 11, one table per style set).\n"
+            + "Claiming a framework without measuring it is worse than not\n"
             + "supporting it, so those files are named rather than guessed at.",
             "這裡的外框尺寸表、預設字型與每一條版面規則，都是對真的 WPF 視窗量出來的\n"
             + "（Avalonia 的是對 Avalonia 自己的排版量的，只量了 FluentTheme、SimpleTheme、SemiTheme：別的主題、\n"
             + "改了字型或內距的專案樣式，一律報成量不到；WinUI 3 的是對真的 WinUI 3 視窗量的，\n"
-            + "Windows App SDK 1.7 的預設主題，同樣的規矩）。\n"
+            + "Windows App SDK 1.7 的預設主題，同樣的規矩；UWP 的是在 Windows 11 上對真的 Windows.UI.Xaml 量的，一套樣式一張表）。\n"
             + "宣稱支援一個框架而沒有真的去量，比不支援糟 —— 所以那些檔是被點名，不是被猜。"));
         o.WriteLine();
         Para(lang.T(

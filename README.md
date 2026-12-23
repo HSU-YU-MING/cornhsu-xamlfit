@@ -22,11 +22,11 @@ xamlfit check  ./src --resx ./Resources   # after translation: fail CI on real o
 > which many Linux CI images use) and on **Windows**: the unit tests, the demo audit with exact
 > counts, budget mode and every CLI path.
 >
-> **WPF, WinUI 3, and Avalonia once you declare its font.** UWP and MAUI files are recognised and
+> **WPF, WinUI 3, UWP, and Avalonia once you declare its font.** MAUI files are recognised and
 > reported as *not analysed* — their chrome, default font and layout rules are different, and
-> numbers computed with WPF's would simply be wrong. WinUI 3 and Avalonia have their own chrome
-> tables and layout checks, each measured against the framework itself (see [WinUI 3](#winui-3)
-> and [Avalonia](#avalonia)).
+> numbers computed with WPF's would simply be wrong. WinUI 3, UWP and Avalonia have their own chrome
+> tables and layout checks, each measured against the framework itself (see [WinUI 3](#winui-3),
+> [UWP](#uwp) and [Avalonia](#avalonia)).
 
 ---
 
@@ -857,8 +857,9 @@ xamlfit --rules      # the frameworks section is in here, next to what it report
 |---|---|
 | **reads** | WPF |
 | **reads** | WinUI 3 (default theme; the project file references `Microsoft.WindowsAppSDK`) |
+| **reads** | UWP (system styles, or WinUI 2.7 / 2.8 merged as `XamlControlsResources` in `App.xaml`) |
 | **reads when declared** | Avalonia (FluentTheme, SimpleTheme, SemiTheme; set `avalonia.defaultFontFamily`) |
-| **found, named, not analysed** | UWP and other WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms |
+| **found, named, not analysed** | UWP with other WinUI 2 versions or no `App.xaml`, other WinUI/UWP, Avalonia (not declared), .NET MAUI, Xamarin.Forms |
 
 Both `.xaml` and `.axaml` are scanned. `.axaml` is Avalonia's own extension, and this tool reads
 WPF — so scanning it is not about analysing it, it is about being able to see it. A tool that never
@@ -914,9 +915,9 @@ WinUI 3 files are measured without any setting. WinUI and UWP write the same XAM
 namespace, same `using:` prefixes) but draw controls with different padding — a WinUI 3 `Button`
 takes 24 DIP, a UWP one does not — so **the project file decides**: the nearest `.csproj`,
 `.vbproj` or `.vcxproj` above the file (or the `Directory.Build.props` it imports) has to reference
-`Microsoft.WindowsAppSDK` or set `<UseWinUI>true</UseWinUI>`. UWP, Uno (`Uno.Sdk`: other platforms
-are not drawn by WinUI) and files with no project file above them stay *found, named, not
-analysed*, and the console says why.
+`Microsoft.WindowsAppSDK` or set `<UseWinUI>true</UseWinUI>`. A UWP project is measured with its
+own tables (see [UWP](#uwp)). Uno (`Uno.Sdk`: other platforms are not drawn by WinUI) and files
+with no project file above them stay *found, named, not analysed*, and the console says why.
 
 What it uses, all measured with `prototype/WinUiOracle` (Windows App SDK 1.7, a real WinUI 3
 window; 55 layout cases, 52 identical, 3 conservative, none over-estimated): the default theme's
@@ -944,6 +945,42 @@ around it.
 Known limits: only 100 % scaling was compared; text in scripts Segoe UI cannot draw is reported as
 not measurable (WinUI's system font fallback was not measured); your `chrome` declarations apply to
 WPF only.
+
+### UWP
+
+UWP files are measured without any setting, through the same rewrite and layout rules as WinUI 3
+but with **their own chrome tables** — UWP draws controls differently from WinUI 3, and differently
+again depending on which styles the App loads. A project is UWP when its project file says
+`<TargetPlatformIdentifier>UAP</TargetPlatformIdentifier>` (classic UWP) or
+`<UseUwp>true</UseUwp>` (.NET UWP). Its `App.xaml` then picks the table:
+
+| App.xaml | Microsoft.UI.Xaml package | Table | Button chrome |
+|---|---|---|---|
+| no `XamlControlsResources` | not referenced | Windows' own UWP styles | 20 DIP |
+| merges `XamlControlsResources` | 2.7.x | WinUI 2.7 | 24 DIP |
+| merges `XamlControlsResources` | 2.8.x | WinUI 2.8 | 24 DIP |
+
+Only the first two parts of the version matter: a UWP App that references 2.8.x runs on whichever
+`Microsoft.UI.Xaml.2.8` framework package is installed, which is the one that was measured. The
+version is read from the `PackageReference` (attribute or child element), `Directory.Packages.props`
+or `packages.config`.
+
+**Named, not analysed, with the reason in the dialect name**: a different WinUI 2 version
+(`UWP + WinUI 2.6 (not measured)`), `ControlsResourcesVersion="Version1"`, a version written as an
+MSBuild property, a project with no `App.xaml` next to it (a library — which App, which styles?),
+and a project that references `Microsoft.UI.Xaml` but whose `App.xaml` merges no
+`XamlControlsResources` — it may merge them in code, and measuring that with the system table
+would under-count a `Button` by 4 px, on the *it fits* side.
+
+What it uses, measured with `prototype/UwpOracle` (real `Windows.UI.Xaml` hosted in a XAML Island
+on Windows 11; the same 55 layout cases as WinUI 3, per table 52 identical, 3 conservative, none
+over-estimated): **Segoe UI 14** regular for all three, and widths rounded up to whole pixels at
+100 %. The tables differ where it matters — WinUI 2's `DropDownButton` and `SplitButton` are not
+WinUI 3's, and `ListViewItem` is 24 DIP in 2.7 but 28 in 2.8 — so none of them stands in for
+another.
+
+Known limits: the system styles were measured on Windows 11 only; what blocks a site is the same
+list as for WinUI 3.
 
 ### .NET MAUI will not be added
 

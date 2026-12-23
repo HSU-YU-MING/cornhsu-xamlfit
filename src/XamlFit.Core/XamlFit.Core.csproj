@@ -20,6 +20,9 @@
     <EmbeddedResource Include="avalonia-simple-chrome.json" LogicalName="XamlFit.Core.avalonia-simple-chrome.json" />
     <EmbeddedResource Include="avalonia-semi-chrome.json" LogicalName="XamlFit.Core.avalonia-semi-chrome.json" />
     <EmbeddedResource Include="winui-chrome.json" LogicalName="XamlFit.Core.winui-chrome.json" />
+    <EmbeddedResource Include="uwp-chrome.json" LogicalName="XamlFit.Core.uwp-chrome.json" />
+    <EmbeddedResource Include="uwp-winui27-chrome.json" LogicalName="XamlFit.Core.uwp-winui27-chrome.json" />
+    <EmbeddedResource Include="uwp-winui28-chrome.json" LogicalName="XamlFit.Core.uwp-winui28-chrome.json" />
     <EmbeddedResource Include="avalonia-inter.fonts.json.gz" LogicalName="XamlFit.Core.avalonia-inter.fonts.json.gz" />
   </ItemGroup>
 </Project>
