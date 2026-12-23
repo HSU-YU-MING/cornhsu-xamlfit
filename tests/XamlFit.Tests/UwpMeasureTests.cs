@@ -150,6 +150,38 @@ public class UwpMeasureTests
         finally { Cleanup(dir); }
     }
 
+    /// <summary>
+    /// 字面上在掃描根底下、實體卻是連結（指到 repo 外面，或 FIFO 這種讀不完的東西）：從根往下哪一層是連結都不讀。
+    /// 這裡是**上一層資料夾**是連結的那一種 —— 只看檔案本身是不是連結的話，這一案會被讀進去。
+    /// </summary>
+    [LinkFact]
+    public void An_app_reached_through_a_linked_folder_is_not_read()
+    {
+        var outside = TempProject(("Real/App.xaml", App(Xcr)));
+        var dir = TempProject(("App/App.csproj", UwpProject(WinUi2Ref("2.8.6") + "<ApplicationDefinition Include=\"Linked\\App.xaml\" />")),
+            ("App/MainPage.xaml", Page));
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(dir, "App", "Linked"), Path.Combine(outside, "Real"));
+            var scan = Scanner().Scan(dir);
+            Assert.DoesNotContain(scan.Sites, s => s.Text == "Save");
+            Assert.All(scan.ForeignFiles, f => Assert.Equal("UWP (App.xaml is reached through a link: styles unknown)", f.Dialect));
+        }
+        finally { Cleanup(dir); Cleanup(outside); }
+    }
+
+    /// <summary>這台機器建得了符號連結才跑（Windows 要開發人員模式）。GitHub 的 Linux／macOS runner 一定建得了：在那裡不略過。</summary>
+    public sealed class LinkFactAttribute : FactAttribute
+    {
+        public LinkFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && !OperatingSystem.IsWindows()) return;
+            var probe = Path.Combine(Path.GetTempPath(), "xamlfit-linkprobe-" + Guid.NewGuid().ToString("N"));
+            try { Directory.CreateSymbolicLink(probe, Path.GetTempPath()); Directory.Delete(probe); }
+            catch (Exception) { Skip = "this machine cannot create symbolic links; GitHub's Linux and macOS runners can, so CI runs this"; }
+        }
+    }
+
     /// <summary>方言名會印到主控台與 CI 紀錄：App.xaml 的屬性值不能原樣放進去（`::` 開頭的一行在 GitHub Actions 是指令）。</summary>
     [Fact]
     public void An_unknown_controls_resources_version_is_not_echoed()

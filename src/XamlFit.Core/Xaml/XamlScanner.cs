@@ -938,6 +938,7 @@ public sealed partial class XamlScanner
                     .Order(StringComparer.Ordinal).FirstOrDefault();
             if (project is null) return null;
 
+            if (!SafeToRead(fullRoot, project)) return null;
             var text = File.ReadAllText(project);
             if (text.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return null;
             if (HasWinUi3Marker(text)) return WinUi3Dialect;
@@ -948,6 +949,7 @@ public sealed partial class XamlScanner
             {
                 var props = Path.Combine(d, "Directory.Build.props");
                 if (!File.Exists(props)) continue;
+                if (!SafeToRead(fullRoot, props)) return null;
                 var p = File.ReadAllText(props);
                 if (p.Contains("Uno.Sdk", StringComparison.OrdinalIgnoreCase)) return null;
                 if (HasWinUi3Marker(p)) return WinUi3Dialect;
@@ -991,9 +993,9 @@ public sealed partial class XamlScanner
             ?.Attribute("Include")?.Value ?? "App.xaml";
         var appPath = InsideRoot(fullRoot, projectDir, appRel);
         if (appPath is null) return "UWP (App.xaml is outside the scanned folder: styles unknown)";
+        if (File.Exists(appPath) && !SafeToRead(fullRoot, appPath)) return "UWP (App.xaml is reached through a link: styles unknown)";
         var version = proj is null ? "?" : WinUi2Version(fullRoot, projectDir, proj);
         if (!File.Exists(appPath)) return "UWP (no App.xaml next to the project: styles unknown)";
-        if (new FileInfo(appPath).LinkTarget is not null) return "UWP (App.xaml is a link: styles unknown)";
 
         XDocument app;
         try { app = SafeXml.Load(appPath); }
@@ -1034,6 +1036,30 @@ public sealed partial class XamlScanner
     }
 
     /// <summary>
+    /// 從被掃的 repo 讀專案相關的檔之前先問這個：路徑在掃描根底下，而且**從根往下每一層**（含檔案本身）都不是
+    /// 符號連結或 reparse point。字面上的路徑在根底下不代表實體在根底下：repo 裡一個指向外面的連結
+    /// （或指向 FIFO 這種讀不完的東西，CI 會卡到逾時）就繞過了 <see cref="InsideRoot"/>。由上往下查，
+    /// 所以連結底下的東西一個都不會被碰到。跟列舉 XAML 時的 <see cref="IsLink"/> 同一個取捨：連結底下的真檔案會讀不到。
+    /// </summary>
+    private static bool SafeToRead(string fullRoot, string path)
+    {
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!path.StartsWith(fullRoot + Path.DirectorySeparatorChar, cmp)) return false;
+        var current = fullRoot;
+        foreach (var part in path[(fullRoot.Length + 1)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            try
+            {
+                var info = new FileInfo(current);
+                if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        }
+        return true;
+    }
+
+    /// <summary>
     /// 專案參考的 Microsoft.UI.Xaml（WinUI 2）的前兩段版本號：PackageReference 的 Version（屬性或子元素）、
     /// 中央套件管理的 Directory.Packages.props、舊式的 packages.config。沒參考 → null；參考了但讀不出版本（寫成 MSBuild 屬性 <c>$(…)</c>）→ "?"。
     /// 回傳值只會是 null、"?" 或「數字.數字」。
@@ -1061,7 +1087,7 @@ public sealed partial class XamlScanner
             if (v is not null) return Two(v);
         }
         var config = Path.Combine(projectDir, "packages.config");
-        if (File.Exists(config))
+        if (File.Exists(config) && SafeToRead(fullRoot, config))
         {
             try
             {
@@ -1079,6 +1105,7 @@ public sealed partial class XamlScanner
         {
             var cpm = Path.Combine(d, "Directory.Packages.props");
             if (!File.Exists(cpm)) continue;
+            if (!SafeToRead(fullRoot, cpm)) return "?";
             try
             {
                 var pv = SafeXml.Load(cpm).Descendants()
