@@ -26,12 +26,24 @@ This project follows [Semantic Versioning](https://semver.org/).
   最嚴的預設，只寫了別支工具欄位（例如 `textContrast`）的控制項不再讓整份 exit 2 —— 一份清單四支共用。
 - **`screen` 的情境對不上改成 exit 2**（以前 3）：給錯檔是用法錯誤，不是量測不可信，四支同一個答案。
   畫面資料、指紋、情境清單讀不了時，訊息現在說得出是哪一份。
+- **`check --write-baseline` 不再把沒看到的結果記成 baseline。** 以前在任何「不可信」的閘門之前就寫檔、exit 0；
+  現在結果不可信時不寫檔、exit 3，說「baseline not written」。配 `--baseline`（以前舊的被默默忽略）或
+  `--json`／`--md`／`--sarif`／`--msbuild`（以前報告一份都沒寫）是用法錯誤 exit 2，在讀任何東西之前就擋。
+- **`--pseudo` 真的永遠不擋 build。** 以前 `--fail-on warn` 讓它 exit 1、`--msbuild` 印 `error XF0001`；
+  現在永遠不是 1、MSBuild 只有 warning，並說一句 `--fail-on` 對它沒有作用。
+- **`check --source-only --culture X` 是 exit 2。** 以前 `--culture` 被默默忽略，看起來像檢查了那個語言。
+  設定檔的 `cultures` 不受影響（命令列的 `--source-only` 本來就蓋過它）。
+- README 與 `--help` 的 `check` exit 3 清單補齊：以前漏了「幾乎不是 WPF」「一個可在地化的位置都沒有」
+  「有譯文卻一筆都沒量到」三種（加上這一版新加的兩種）。
 
 ### Upgrading
 - **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。
   `requiredControls` 列的每一個控制項，紀錄裡都要有，不然 exit 3。`singleLine: true` 的控制項排成兩行
   現在是 exit 1（`text-wrapped`）—— 以前那一格沒有作用，如果它其實可以換行，改成 `false`。
   情境對不上從 exit 3 改成 exit 2。
+- **`check --write-baseline`** 在不可信的專案上從 exit 0 變成 3、不寫檔；配 `--baseline` 或報告旗標從 0 變成 2。
+  CI 裡如果有「先 `--write-baseline` 再看報告」寫在同一行的，拆成兩次執行。
+- **`check --pseudo --fail-on warn`** 從 1 變成 0；**`check --source-only --culture X`** 從 0 變成 2。
 - **`check`／`budget` 可能從 0 或 1 變成 3**：專案裡有讀不進來的 `.resx`／`.resw`（以前那些語言根本沒檢查），
   或讀不進來的 XAML 多到剖析成功的不到 `--min-coverage`。修好那些檔，或用 `--exclude` 把它們排出掃描範圍。
 

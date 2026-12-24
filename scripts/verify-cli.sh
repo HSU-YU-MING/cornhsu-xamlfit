@@ -639,6 +639,35 @@ run 3 "screen, the same recording when the list lets it wrap" \
   screen --screen "$TMP/scenario/wrapped.json" "${FPONLY[@]}" --expectations "$TMP/scenario/may-wrap.json"
 expect_output 'unverified-height'
 
+# ===== check 的旗標組合（2026-12-24 稽核） =====
+# --write-baseline：以前在任何「不可信」的閘門之前就寫檔、exit 0；配 --baseline 時舊的被默默忽略；
+# 配報告旗標時報告一份都沒寫。現在：不可信 → 不寫、exit 3；兩種組合 → exit 2（四支同一套）。
+rm -f "$TMP/bl-untrusted.json"
+run 3 "check --write-baseline on a result that is not trustworthy (was written, exit 0)" \
+  check "$TMP/unparsed" --source-only --write-baseline "$TMP/bl-untrusted.json"
+expect_output 'baseline not written'
+if [ -e "$TMP/bl-untrusted.json" ]; then echo "FAIL: an untrustworthy baseline was written"; fail=1; else echo "ok: no baseline file left behind"; fi
+run 2 "check --write-baseline with --baseline (the old one was ignored)" \
+  check "$DEMO" --resx "$RESX" --write-baseline "$TMP/bl-new.json" --baseline "$TMP/bl.json"
+expect_output '--write-baseline and --baseline cannot be combined'
+for flag in "--json $TMP/wb.json" "--md $TMP/wb.md" "--sarif $TMP/wb.sarif" "--msbuild"; do
+  # shellcheck disable=SC2086
+  run 2 "check --write-baseline with ${flag%% *} (the report was never written)" \
+    check "$DEMO" --resx "$RESX" --write-baseline "$TMP/bl-new.json" $flag
+  expect_output '--write-baseline writes only the baseline'
+done
+if [ -e "$TMP/bl-new.json" ]; then echo "FAIL: --write-baseline wrote a file on a usage error"; fail=1; else echo "ok: nothing written on a usage error"; fi
+
+# --pseudo 永遠不擋 build：以前 --fail-on warn 讓它 exit 1，MSBuild 還印 error XF0001
+run 0 "check --pseudo --fail-on warn (was exit 1)" check "$DEMO" --pseudo --resx "$RESX" --fail-on warn
+expect_output '--fail-on has no effect with --pseudo'
+run 0 "check --pseudo --fail-on warn --msbuild" check "$DEMO" --pseudo --resx "$RESX" --fail-on warn --msbuild
+if grep -q 'error XF0001' "$TMP/out"; then echo "FAIL: --pseudo printed an MSBuild error"; fail=1; else echo "ok: --pseudo prints MSBuild warnings only"; fi
+
+# --culture 配 --source-only：以前 --culture 被默默忽略
+run 2 "check --source-only --culture de (was ignored)" check "$DEMO" --source-only --culture de
+expect_output '--culture and --source-only cannot be combined'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

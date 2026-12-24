@@ -81,13 +81,17 @@ internal static class Usage
                                    dictionaries (<sys:String x:Key=...>) under <root> are found
                                    on their own.
               --culture <name>     Only check these cultures. Repeatable. Default: all found.
+                                   Not with --source-only (exit 2).
               --source-only        Check only the source language (hard-coded text and neutral
                                    resources). Needs no translations.
-              --pseudo             No translations: simulate expansion instead (reports only)
+              --pseudo             No translations: simulate expansion instead (reports only:
+                                   never exits 1, whatever --fail-on says)
               --margin <n>         Safety margin percent before calling it tight (default 5)
               --fail-on <level>    'fail' (default) or 'warn'
               --baseline <path>    Only report findings not in this baseline
-              --write-baseline <p> Write current findings as a baseline and exit 0
+              --write-baseline <p> Write current findings as a baseline and exit 0. A result that
+                                   is not trustworthy writes nothing and exits 3. Not with
+                                   --baseline, --json, --md, --sarif or --msbuild (exit 2).
               --sarif <path>       Write SARIF 2.1.0 (GitHub code scanning)
               --md <path>          Write a Markdown report (for a PR comment)
               --msbuild            Also print MSBuild diagnostics on stdout, so Visual Studio
@@ -157,8 +161,10 @@ internal static class Usage
               0  pass
               1  findings at or above the gate
               2  usage, config or input error
-              3  result not trustworthy (resolution below the floor, nothing measured, or a
-                 whole culture that could not be measured)
+              3  result not trustworthy: under 10% of the XAML is WPF, too few XAML files
+                 parsed, a string table that could not be parsed, no localizable text,
+                 resolution below the floor, nothing measured, translations present but none
+                 measured, or a whole culture that could not be measured
             """);
     }
 }

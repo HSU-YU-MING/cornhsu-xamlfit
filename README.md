@@ -637,7 +637,15 @@ could be measured makes the run exit 3** — "not checked" must not look like "p
 `--source-only` checks just the source language and needs no translations. `--pseudo`
 simulates expansion from a length-bucketed table (`< 10` chars → 200%, `11–20` → 180%,
 `21–30` → 160%, `31–50` → 130%, `50+` → 120%); its findings are downgraded one level and never
-fail a build, because a guess should not block someone's pull request.
+fail a build, because a guess should not block someone's pull request — `--fail-on warn` does not
+change that (the run says so), and `--msbuild` lists them as warnings only.
+`--culture` picks translations, so it cannot be combined with `--source-only` (exit 2).
+
+`--write-baseline <file>` records every current finding and exits 0 — unless the result is not
+trustworthy: then nothing is written and the run exits 3 with "baseline not written", because a
+baseline taken from a run that did not see the project would record "no known problems". It does one
+thing only, so combining it with `--baseline`, `--json`, `--md`, `--sarif` or `--msbuild` is a usage
+error (exit 2).
 
 ### Exit codes
 
@@ -646,7 +654,7 @@ fail a build, because a guess should not block someone's pull request.
 | 0 | pass |
 | 1 | findings at or above the gate (`--fail-on fail` by default) |
 | 2 | usage, config or input error |
-| 3 | **result not trustworthy** — resolution below `--min-coverage`, nothing measured, or a whole culture that could not be measured |
+| 3 | **result not trustworthy** — almost none of the XAML is WPF (under 10% of the files), the share of XAML files that parsed is below `--min-coverage`, a `.resx`/`.resw` this run needed could not be parsed, no localizable text sites at all, resolution below `--min-coverage`, nothing measured, translations present but not one translated string measured, or a whole culture that could not be measured |
 
 ## `resources` — string tables on their own
 

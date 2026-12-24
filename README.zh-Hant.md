@@ -467,7 +467,13 @@ WPF 排水平的 `StackPanel`、`DockPanel` 就是這樣，`check` 報的也是�
 
 `--source-only` 只檢查來源語言，不需要任何譯文。`--pseudo` 照分段膨脹表模擬
 （`<10` 字元 → 200%、`11–20` → 180%、`21–30` → 160%、`31–50` → 130%、`50+` → 120%）；
-它的 finding 一律降一級，永遠不擋 build —— 猜測不該擋別人的 PR。
+它的 finding 一律降一級，永遠不擋 build —— 猜測不該擋別人的 PR。`--fail-on warn` 也不會改變這一點
+（執行時會說），`--msbuild` 也只把它們列成 warning。
+`--culture` 是挑譯文的，所以不能跟 `--source-only` 一起用（exit 2）。
+
+`--write-baseline <檔案>` 記下這一次全部的 finding、exit 0 —— 除非結果不可信：那就什麼都不寫、exit 3，
+並說「baseline not written」，因為從沒看到專案的那一次取的 baseline 會記成「沒有已知問題」。它只做這一件事，
+所以跟 `--baseline`、`--json`、`--md`、`--sarif` 或 `--msbuild` 一起用是用法錯誤（exit 2）。
 
 ### 退出碼
 
@@ -476,7 +482,7 @@ WPF 排水平的 `StackPanel`、`DockPanel` 就是這樣，`check` 報的也是�
 | 0 | 通過 |
 | 1 | 有達到 gate 的 finding |
 | 2 | 用法、設定或輸入檔錯誤 |
-| 3 | **結果不可信** —— 可解析率低於 `--min-coverage`、什麼都沒量到，或某個語言整批量不到 |
+| 3 | **結果不可信** —— XAML 幾乎都不是 WPF（不到一成的檔）、剖析成功的 XAML 檔比例低於 `--min-coverage`、這一次要用的 `.resx`／`.resw` 剖析失敗、一個可在地化的文字位置都沒有、可解析率低於 `--min-coverage`、什麼都沒量到、有譯文卻一筆譯文都沒量到，或某個語言整批量不到 |
 
 ## `resources` —— 只看字串表
 

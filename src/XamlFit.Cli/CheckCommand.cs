@@ -16,6 +16,17 @@ internal static class CheckCommand
         // check 是閘門，所以可解析率下限預設是 60（budget 是匯出，預設 0）
         if (!opts.WasGiven("--min-coverage")) opts.MinCoverage = 60;
 
+        // --culture 只挑譯文，而 --source-only 一份譯文都不看：以前 --culture 被默默忽略，
+        // 使用者以為檢查了那個語言（2026-12-24 稽核）。
+        // ⚠ 排在套用設定檔之前：這裡只擋命令列上的 --culture。設定檔的 "cultures" 是預設值，
+        //   命令列的 --source-only 本來就該蓋過它，不然有寫 cultures 的專案就永遠不能用 --source-only。
+        if (opts.SourceOnly && opts.Cultures.Count > 0)
+        {
+            Console.Error.WriteLine("--culture and --source-only cannot be combined: --source-only checks no translation, " +
+                "so there is no culture to pick");
+            return 2;
+        }
+
         // ⚠ 設定檔要在「必填參數檢查」**之前**套用。
         //   反過來的話，設定檔裡寫了 resx 也永遠不會生效 —— 檢查會先把人擋掉。
         if (CommonOptions.ApplyConfig(opts) is var cfgCode and not 0) return cfgCode;
@@ -23,6 +34,20 @@ internal static class CheckCommand
         foreach (var dir in opts.ResxDirs)
             if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {dir}"); return 2; }
 
+        // --write-baseline 只做一件事：記下這一次的全部發現。2026-12-24 稽核之前，配 --baseline 時舊 baseline
+        // 被默默忽略、配報告旗標時報告一份都沒寫，兩種都 exit 0。四支同一套：組合不合理就是用法錯誤（exit 2），
+        // 在讀任何東西之前就擋 —— 不要跑完才說。
+        if (opts.WriteBaselinePath is not null && opts.BaselinePath is not null)
+        {
+            Console.Error.WriteLine("--write-baseline and --baseline cannot be combined: the new baseline records every finding, " +
+                "so filtering by the old one first would leave the known ones out of it");
+            return 2;
+        }
+        if (opts.WriteBaselinePath is not null && ((opts.JsonPath ?? opts.MdPath ?? opts.SarifPath) is not null || opts.MsBuild))
+        {
+            Console.Error.WriteLine("--write-baseline writes only the baseline: run --json, --md, --sarif or --msbuild separately");
+            return 2;
+        }
         if (opts.BaselinePath is not null && !File.Exists(opts.BaselinePath))
         { Console.Error.WriteLine($"baseline not found: {opts.BaselinePath}"); return 2; }
 
@@ -164,14 +189,8 @@ internal static class CheckCommand
         var all = result.Findings;
 
         // ===== baseline =====
-        if (opts.WriteBaselinePath is not null)
-        {
-            if (!Pipeline.TryWrite(opts.WriteBaselinePath,
-                    Baseline.FromFindings(all, DateOnly.FromDateTime(DateTime.Now)).ToJson())) return 2;
-            Console.WriteLine($"wrote baseline with {all.Count} known finding(s) → {opts.WriteBaselinePath}");
-            return 0;
-        }
-
+        // ⚠ --write-baseline 在下面、退出碼算出來之後才寫：以前寫在這裡，在任何「不可信」的閘門之前，
+        //   於是一次什麼都沒看到的執行會把「沒有已知問題」記成 baseline、exit 0（2026-12-24 稽核）。
         var reported = all;
         var baselined = 0;
         if (opts.BaselinePath is not null)
@@ -265,7 +284,8 @@ internal static class CheckCommand
 
         // ⚠ 退出碼要先算出來：MSBuild 的 XF0003（結果不可信）需要它，
         //   而那一行必須跟其他診斷一起出現在同一次輸出裡。
-        var gate = opts.FailOn == "warn" ? FitSeverity.Warn : FitSeverity.Fail;
+        // --pseudo 報的是風險不是事實，永遠不擋 build：沒有任何一筆是「過了閘門」（MSBuild 全部是 warning）
+        var gate = opts.Pseudo ? NeverGated : opts.FailOn == "warn" ? FitSeverity.Warn : FitSeverity.Fail;
         var exitCode = DecideExit(s, reported, opts, gate, unreadableThatMatter.Count, prepared.ParseErrorsBeforeOnly);
 
         // 某個語言的系統字型沒有度量：那個語言整批沒檢查，不能當成通過
@@ -278,6 +298,20 @@ internal static class CheckCommand
                 $"(xamlfit fonts export --family \"{font}\" --merge), leave the culture out with --culture, " +
                 "or map it to another font under \"defaultFontByCulture\" in xamlfit.config.json."));
         if (unmeasuredCultures.Count > 0 && exitCode is 0 or 1) exitCode = 3;
+
+        if (opts.WriteBaselinePath is not null)
+        {
+            // 不可信的結果不能變成 baseline：它會把「沒看到」記成「沒有已知問題」，之後每一次都拿它當基準
+            if (exitCode == 3)
+            {
+                Console.Error.WriteLine(L.Note("baseline not written: the result is not trustworthy (see above) — fix that first"));
+                return 3;
+            }
+            if (!Pipeline.TryWrite(opts.WriteBaselinePath,
+                    Baseline.FromFindings(all, DateOnly.FromDateTime(DateTime.Now)).ToJson())) return 2;
+            Console.WriteLine($"wrote baseline with {all.Count} known finding(s) → {CheckDiagnostics.ConsoleSafe(opts.WriteBaselinePath)}");
+            return 0;
+        }
 
         if (opts.JsonPath is not null)
         {
@@ -314,6 +348,9 @@ internal static class CheckCommand
     /// 退出碼契約。⚠ 判定順序就是語意：**「結果不可信」排在「有沒有 finding」前面** ——
     /// 只看到三成就說「沒問題」是謊報健康。
     /// </summary>
+    /// <summary>比 <see cref="FitSeverity.Fail"/> 還高一級：沒有任何發現會到這裡（--pseudo 用）。</summary>
+    private const FitSeverity NeverGated = FitSeverity.Fail + 1;
+
     private static int DecideExit(
         CheckSummary s, IReadOnlyList<FitFinding> reported, CommonOptions opts, FitSeverity gate, int unreadableTables, int parseErrors)
     {
@@ -387,6 +424,17 @@ internal static class CheckCommand
                 "result is not trustworthy for those cultures (export a font that covers the script, " +
                 "or leave them out with --culture)"));
             return 3;
+        }
+
+        // 記 baseline 的那一次：發現就是要被記下來的東西，不是失敗
+        if (opts.WriteBaselinePath is not null) return 0;
+
+        // --pseudo 永遠不擋 build（模式那一行就是這樣說的）。以前 --fail-on warn 讓它 exit 1（2026-12-24 稽核）。
+        if (opts.Pseudo)
+        {
+            if (opts.FailOn == "warn" && reported.Any(f => f.Severity >= FitSeverity.Warn))
+                Console.Error.WriteLine("\n" + L.Note("--fail-on has no effect with --pseudo: it reports risk, never fails the build"));
+            return 0;
         }
 
         var blocking = reported.Count(f => f.Severity >= gate);
