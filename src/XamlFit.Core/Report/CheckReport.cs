@@ -14,7 +14,8 @@ public static class CheckReport
     public const int SchemaVersion = 1;
 
     /// <param name="exitCode">這一次的退出碼。理由見 <see cref="BudgetReport.ToJson"/>。</param>
-    public static string ToJson(CheckResult result, IReadOnlyList<FitFinding> reported, string toolVersion, int exitCode)
+    public static string ToJson(CheckResult result, IReadOnlyList<FitFinding> reported, string toolVersion, int exitCode,
+        IReadOnlyList<string>? unreadableStringTables = null)
     {
         var s = result.Summary;
         var b = s.Budget;
@@ -29,6 +30,8 @@ public static class CheckReport
             {
                 files = b.Files,
                 parseErrors = b.ParseErrors,
+                // 讀不進來的 .resx／.resw（2026-12-24 稽核之後加的）。跟 parseErrors 分開：那個數的是 XAML，閘門的分母也是 XAML
+                unreadableStringTables = unreadableStringTables ?? [],
                 localizableSites = b.LocalizableSites,
                 symbolOnlySites = b.SymbolOnlySites,
                 measuredSites = b.MeasuredSites,

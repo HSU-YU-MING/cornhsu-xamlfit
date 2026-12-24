@@ -134,6 +134,8 @@ public static class Zh
         ("resolution @% is below --min-coverage @% — result is not trustworthy",
          "可解析率 @% 低於 --min-coverage 的 @% —— 結果不能信"),
         ("nothing was measured — result is not trustworthy", "什麼都沒量到 —— 結果不能信"),
+        ("@ of @ XAML file(s) could not be parsed (minimum @% must parse) — text inside them was not measured — result is not trustworthy",
+         "有 @ 個 XAML 檔剖析失敗（共 @ 個，至少要有 @% 讀得進來）—— 裡面的字沒有量到 —— 結果不能信"),
         ("nothing was measured — --pseudo needs source strings: either literal text in the XAML, or --resx pointing at the neutral-culture .resx the keys come from",
          "什麼都沒量到 —— --pseudo 需要原文字串：XAML 裡寫死的字，或者 --resx 指到那些鍵所在的中性語言 .resx"),
         ("no translated string was actually measured — check --resx and that the keys match the ones the XAML refers to",
@@ -214,6 +216,10 @@ public static class Zh
 
         // ---- 共用的盲區說明（Pipeline）
         ("  !! @ file(s) failed to parse and were not analysed:", "  !! 有 @ 個檔剖析失敗，沒有分析："),
+        ("  !! @ string table(s) (.resx/.resw) failed to parse and were not read:",
+         "  !! 有 @ 份字串表（.resx／.resw）剖析失敗，沒有讀進來："),
+        ("@ string table(s) (.resx/.resw) could not be parsed, so the strings in them were not checked — result is not trustworthy",
+         "有 @ 份字串表（.resx／.resw）剖析失敗，裡面的字串沒有檢查 —— 結果不能信"),
         ("       … and @ more", "       …… 另外還有 @ 個"),
         ("  layout rounding  @ file(s) set UseLayoutRounding: WPF rounds every size to whole device pixels, and text sized to its content can lose about one pixel at its right edge. XamlFit measures without rounding.",
          "  版面取整       有 @ 個檔設了 UseLayoutRounding：WPF 會把每個尺寸取整到整個裝置像素，而寬度跟著內容長的文字右緣可能少掉大約一個像素。XamlFit 量的時候不取整。"),

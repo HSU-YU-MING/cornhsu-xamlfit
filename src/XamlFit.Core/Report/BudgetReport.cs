@@ -110,7 +110,8 @@ public static class BudgetReport
     /// 與 <c>--min-coverage</c> 重算 —— 那等於把判定規則抄第二份，而兩份遲早會分家。
     /// 語料凍結（<c>scripts/corpus-freeze.mjs</c>）就是從這裡讀的。
     /// </param>
-    public static string ToJson(BudgetResult result, string toolVersion, int exitCode)
+    public static string ToJson(BudgetResult result, string toolVersion, int exitCode,
+        IReadOnlyList<string>? unreadableStringTables = null)
     {
         var s = result.Summary;
         var b = s;
@@ -124,6 +125,8 @@ public static class BudgetReport
             {
                 files = s.Files,
                 parseErrors = s.ParseErrors,
+                // 讀不進來的 .resx／.resw（2026-12-24 稽核之後加的）。跟 parseErrors 分開：那個數的是 XAML，閘門的分母也是 XAML
+                unreadableStringTables = unreadableStringTables ?? [],
                 textSites = s.TextSites,
                 localizableSites = s.LocalizableSites,
                 symbolOnlySites = s.SymbolOnlySites,

@@ -449,6 +449,31 @@ public class WinUiMeasureTests
         finally { Cleanup(dir); }
     }
 
+    /// <summary>
+    /// 讀不進來的 .resw 要點名，不能當成「那個語言沒有字」靜靜跳過（2026-12-24 稽核：.resx 那邊
+    /// 多一行 DOCTYPE 整個德文就從檢查裡消失、exit 0；.resw 走同一個讀取器，同一個洞）。
+    /// </summary>
+    [Fact]
+    public void An_unreadable_resw_is_named_not_dropped()
+    {
+        var dir = TempProject(
+            ("App/App.csproj", WinUi3Project),
+            ("App/Page.xaml", UidPage("<TextBlock x:Uid='Hi'/>")),
+            ("App/Strings/en-US/Resources.resw", Resw(("Hi.Text", "Hello"))),
+            ("App/Strings/de-DE/Resources.resw", "<!DOCTYPE root>" + Resw(("Hi.Text", "Hallo"))));
+        try
+        {
+            var scan = Scanner(winUi: true).Scan(dir);
+            Assert.DoesNotContain(scan.Strings, s => s.Culture == "de-DE");
+            var broken = Assert.Single(scan.UnreadableStringTables);
+            Assert.Equal("App/Strings/de-DE/Resources.resw", broken.File);
+            Assert.Equal("de-DE", broken.Culture);
+            // --only 不縮它：那是「工具沒看到什麼」
+            Assert.Single(scan.Only(["App/Page.xaml"], dir, out _).UnreadableStringTables);
+        }
+        finally { Cleanup(dir); }
+    }
+
     /// <summary>專案的 DefaultLanguage 那一份才是來源語言；en-US 在這裡是譯文。</summary>
     [Fact]
     public void The_default_language_resw_is_the_source()

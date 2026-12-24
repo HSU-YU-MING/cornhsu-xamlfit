@@ -119,6 +119,15 @@ public sealed record ScanResult(
     public IReadOnlyList<CultureStrings> Strings { get; init; } = [];
 
     /// <summary>
+    /// 讀不進來的字串表（目前是 WinUI／UWP 的 .resw；.resx 由 CLI 自己讀，見 <c>ResxReader.ReadDirectory</c>）。
+    ///
+    /// ⚠ 不是「這個語言沒有字串」：檔案在、壞掉了（DTD、合併衝突標記…）。以前 <c>ReadResw</c> 回 null 就跳過，
+    ///   那個語言整批從檢查裡消失、退出碼照樣 0（2026-12-24 稽核）。呼叫端要把它當成不可信（exit 3）。
+    /// ⚠ <see cref="Only"/> 不縮它：跟 <see cref="Strings"/> 一樣是「工具沒看到什麼」。
+    /// </summary>
+    public IReadOnlyList<UnreadableStringTable> UnreadableStringTables { get; init; } = [];
+
+    /// <summary>
     /// 把結果縮到 --only 指名的那些檔案或資料夾（專案內相對路徑；root 底下的絕對路徑也收）。
     /// 掃描本身**不能**只掃那幾個檔 —— 樣式、字型、字串表與兄弟元素的寬度都在別的檔案裡，
     /// 只掃一個檔會靜默量錯。所以是「全部掃完、只報一部分」。
@@ -197,6 +206,9 @@ public sealed partial class XamlScanner
     private string?[] _dialects = [];
     private List<ThemeUse> _themes = [];
     private List<CultureStrings> _strings = [];
+
+    /// <summary>這一趟讀不進來的 .resw（掃描根相對路徑）。見 <see cref="ScanResult.UnreadableStringTables"/>。</summary>
+    private List<UnreadableStringTable> _unreadableStringTables = [];
     private Dictionary<string, string> _sourceStrings = new(StringComparer.Ordinal);
     private HashSet<string> _stringKeys = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _missingFonts = new(StringComparer.OrdinalIgnoreCase);
@@ -310,6 +322,7 @@ public sealed partial class XamlScanner
     private void Prepare(string root)
     {
         foreach (var pass in NativePasses()) pass.Prepare(root);
+        _unreadableStringTables = [];
 
         var files = EnumerateXaml(root).ToList();
         var rels = files.Select(f => Rel(root, f)).ToList();
@@ -513,6 +526,7 @@ public sealed partial class XamlScanner
             ExternalThemes = _options.TrustDefaultChrome ? [] : themes,
             MissingFonts = [.. _missingFonts],
             Strings = _strings,
+            UnreadableStringTables = _unreadableStringTables,
             NeighbourTextUses = (measurer?.ResourceLookups ?? 0) + (measurer?.ResourceMisses ?? 0),
             LayoutRoundingFiles = rounding,
         };
@@ -537,6 +551,7 @@ public sealed partial class XamlScanner
             ExternalThemes = [.. result.ExternalThemes, .. ava.ExternalThemes],
             MissingFonts = [.. result.MissingFonts.Union(ava.MissingFonts, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)],
             Strings = [.. result.Strings, .. ava.Strings],
+            UnreadableStringTables = [.. result.UnreadableStringTables.Union(ava.UnreadableStringTables)],
             NeighbourTextUses = result.NeighbourTextUses + ava.NeighbourTextUses,
         };
 

@@ -522,6 +522,61 @@ run 0 "config avalonia.defaultFontFamily: Avalonia files are measured" check "$T
 expect_output 'avalonia font    Inter'
 expect_output 'measurements     1'
 
+# ===== 2026-12-24 稽核修正：每一條都是「以前會綠、其實沒看到」或「寫了以為有生效」 =====
+
+# 讀不進來的 .resx：以前 ResxReader 回 null 就默默跳過 —— 德文整批不見，check 從 exit 1 變成 exit 0／PASS。
+# 現在點名檔案、exit 3。DOCTYPE 與合併衝突標記是稽核實跑過的兩種。
+mkdir -p "$TMP/badresx"
+cp -r "$DEMO/." "$TMP/badresx/"
+{ printf '<!DOCTYPE root>\n'; cat "$DEMO/Resources/Strings.de.resx"; } > "$TMP/badresx/Resources/Strings.de.resx"
+run 3 "check, a .resx with a DOCTYPE is not trustworthy (was exit 0)" check "$TMP/badresx"
+expect_output 'string table(s) (.resx/.resw) could not be parsed'
+expect_output 'Resources/Strings.de.resx'
+run 3 "check --json names the unreadable .resx" check "$TMP/badresx" --json "$TMP/badresx.json"
+node -e '
+const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const u = r.summary.unreadableStringTables;
+if (!Array.isArray(u) || u.length !== 1 || !u[0].endsWith("Strings.de.resx") || r.exitCode !== 3) {
+  console.log("FAIL: JSON does not name the unreadable .resx: " + JSON.stringify(u) + " exit " + r.exitCode); process.exit(1); }
+console.log("ok: JSON names the unreadable .resx");' "$TMP/badresx.json" || fail=1
+# 那個語言整批沒讀到，就不是「沒有那個語言」（exit 2），是沒檢查到（exit 3）
+run 3 "check --culture de, its .resx is unreadable" check "$TMP/badresx" --culture de
+# 只檢查來源語言：讀不進來的德文照樣點名，但不改變這一次的答案
+run 0 "check --source-only, an unreadable translation is named but does not matter" check "$TMP/badresx" --source-only
+expect_output 'Resources/Strings.de.resx'
+# budget 只用來源語言的字串：德文壞掉照樣講、不擋；來源語言壞掉就不可信
+run 0 "budget, an unreadable translation is named but does not matter" budget "$TMP/badresx"
+expect_output 'Resources/Strings.de.resx'
+cp "$DEMO/Resources/Strings.de.resx" "$TMP/badresx/Resources/Strings.de.resx"
+{ sed -n '1,2p' "$DEMO/Resources/Strings.resx"; printf '<<<<<<< HEAD\n'; sed -n '3,$p' "$DEMO/Resources/Strings.resx"; } > "$TMP/badresx/Resources/Strings.resx"
+run 3 "check, a merge-conflict marker in the source .resx" check "$TMP/badresx"
+expect_output 'Resources/Strings.resx'
+run 3 "budget, the source .resx is unreadable" budget "$TMP/badresx"
+expect_output 'could not be parsed'
+
+# XAML 大多讀不進來：讀不進來的檔一個位置都沒有，Resolution 對它是瞎的 —— 1 個好的加 20 個壞的，
+# 以前是 resolution 100%、exit 0。門檻與說法照 XamlKeys（剖析成功的比例低於 --min-coverage → exit 3）。
+# 線的兩側都測：3 好 2 壞 = 60% 剛好在 check 的預設下限上，不能開火。
+mkdir -p "$TMP/unparsed" "$TMP/unparsed-ok"
+for d in unparsed unparsed-ok; do
+  cp "$DEMO/xamlfit.fonts.json" "$TMP/$d/"
+  printf '{ "defaultFontFamily": "XamlFit Demo Sans" }' > "$TMP/$d/xamlfit.config.json"
+done
+broken_xaml() {
+  printf '<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n  <TextBlock Width="50" Text="Save"\n' > "$1"
+}
+wpf_file "$TMP/unparsed/Main.xaml" Main
+for i in $(seq 1 20); do broken_xaml "$TMP/unparsed/A$i.xaml"; done
+run 3 "check, 20 of 21 XAML files could not be parsed (was exit 0)" check "$TMP/unparsed" --source-only
+expect_output '20 of 21 XAML file(s) could not be parsed (minimum 60% must parse)'
+run 0 "budget, the same project: no floor by default" budget "$TMP/unparsed"
+run 3 "budget --min-coverage 60, the same project" budget "$TMP/unparsed" --min-coverage 60
+expect_output 'could not be parsed'
+for i in 1 2 3; do wpf_file "$TMP/unparsed-ok/W$i.xaml" "W$i"; done
+for i in 1 2; do broken_xaml "$TMP/unparsed-ok/A$i.xaml"; done
+run 0 "check, 3 of 5 XAML files parse (60%, on the line)" check "$TMP/unparsed-ok" --source-only
+expect_output '2 file(s) failed to parse'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

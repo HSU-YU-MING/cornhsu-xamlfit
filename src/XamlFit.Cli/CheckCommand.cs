@@ -31,10 +31,13 @@ internal static class CheckCommand
 
         // ===== 字串表：.resx 加上掃描時找到的 XAML 字串字典 =====
         var cultures = new List<CultureStrings>(scan.Strings);
+        // 讀不進來的字串表（.resx 在這裡讀、.resw 掃描時讀）：講出來，而且會改變答案的那些擋成不可信
+        var unreadableTables = new List<UnreadableStringTable>(scan.UnreadableStringTables);
         foreach (var dir in opts.ResxDirs)
         {
-            var found = ResxReader.ReadDirectory(dir);
-            if (found.Count == 0) Console.Error.WriteLine($"no .resx files under {dir}");
+            var before = unreadableTables.Count;
+            var found = Pipeline.ReadResx(dir, opts.Root!, unreadableTables);
+            if (found.Count == 0 && unreadableTables.Count == before) Console.Error.WriteLine($"no .resx files under {dir}");
             cultures.AddRange(found);
         }
 
@@ -58,7 +61,9 @@ internal static class CheckCommand
         if (opts.Cultures.Count > 0 && !opts.SourceOnly)
         {
             var available = cultures.Select(c => c.Culture).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var unknown = opts.Cultures.Where(c => !available.Contains(c, StringComparer.OrdinalIgnoreCase)).ToList();
+            // 那個語言的字串表在、只是讀不進來：不是「沒有那個語言」（exit 2），是沒檢查到（下面的閘門擋成 exit 3、點名檔案）
+            var unknown = opts.Cultures.Where(c => !available.Contains(c, StringComparer.OrdinalIgnoreCase)
+                                                   && !unreadableTables.Any(t => t.Culture.Equals(c, StringComparison.OrdinalIgnoreCase))).ToList();
             if (unknown.Count > 0)
             {
                 Console.Error.WriteLine(
@@ -224,6 +229,8 @@ internal static class CheckCommand
                           (s.Budget.DrawnByWindowsSites > 0 ? $" and {s.Budget.DrawnByWindowsSites} window titles drawn by Windows" : "") + " are not checked)"));
 
         Pipeline.PrintBlindSpots(scan, s.Budget, L);
+        Pipeline.PrintUnreadableStringTables(unreadableTables, L);
+        var unreadableThatMatter = Pipeline.UnreadableThatMatter(unreadableTables, opts, translationsMatter: true);
 
         // ⚠ 用 baseline 時要說清楚幾筆是新的：實際用在 QuillNest 時，摘要寫著「overflow 2」而退出碼是 0，看起來互相矛盾
         foreach (var kind in new[] { "overflow", "vertical-clip", "trimmed", "tight", "reflow", "placeholder-mismatch", "missing-translation", "hard-coded-text" })
@@ -259,7 +266,7 @@ internal static class CheckCommand
         // ⚠ 退出碼要先算出來：MSBuild 的 XF0003（結果不可信）需要它，
         //   而那一行必須跟其他診斷一起出現在同一次輸出裡。
         var gate = opts.FailOn == "warn" ? FitSeverity.Warn : FitSeverity.Fail;
-        var exitCode = DecideExit(s, reported, opts, gate);
+        var exitCode = DecideExit(s, reported, opts, gate, unreadableThatMatter.Count, prepared.ParseErrorsBeforeOnly);
 
         // 某個語言的系統字型沒有度量：那個語言整批沒檢查，不能當成通過
         foreach (var (font, names) in unmeasuredCultures
@@ -274,7 +281,8 @@ internal static class CheckCommand
 
         if (opts.JsonPath is not null)
         {
-            if (!Pipeline.TryWrite(opts.JsonPath, CheckReport.ToJson(result, reported, CommonOptions.ToolVersion(), exitCode))) return 2;
+            if (!Pipeline.TryWrite(opts.JsonPath, CheckReport.ToJson(result, reported, CommonOptions.ToolVersion(), exitCode,
+                    [.. unreadableTables.Select(t => t.File)]))) return 2;
             Console.WriteLine($"\nwrote {opts.JsonPath}");
         }
 
@@ -290,7 +298,8 @@ internal static class CheckCommand
                 .GroupBy(u => u.Font, StringComparer.OrdinalIgnoreCase)
                 .Select(g => (string.Join(", ", g.Select(u => u.Cultures)), g.Key))
                 .ToList();
-            if (!Pipeline.TryWrite(opts.MdPath, CheckMarkdown.ToMarkdown(result, reported, exitCode, baselined, scan.ParseErrorFiles, notChecked, L))) return 2;
+            if (!Pipeline.TryWrite(opts.MdPath, CheckMarkdown.ToMarkdown(result, reported, exitCode, baselined,
+                    [.. scan.ParseErrorFiles, .. unreadableTables.Select(t => t.File)], notChecked, L))) return 2;
             Console.WriteLine($"wrote {opts.MdPath}");
         }
 
@@ -306,7 +315,7 @@ internal static class CheckCommand
     /// 只看到三成就說「沒問題」是謊報健康。
     /// </summary>
     private static int DecideExit(
-        CheckSummary s, IReadOnlyList<FitFinding> reported, CommonOptions opts, FitSeverity gate)
+        CheckSummary s, IReadOnlyList<FitFinding> reported, CommonOptions opts, FitSeverity gate, int unreadableTables, int parseErrors)
     {
         var L = opts.Lang;
 
@@ -317,6 +326,21 @@ internal static class CheckCommand
         if (s.Budget.Files > 0 && s.Budget.AnalysedShare < CommonOptions.MinAnalysedShare)
         {
             Console.Error.WriteLine("\n" + L.Note(CommonOptions.MostlyForeign(s.Budget.AnalysedShare, s.Budget.Files)));
+            return 3;
+        }
+
+        // ⚠ 讀不進來的 XAML 太多：剩下那幾個量得出來不代表這個答案講得了這個專案（理由見 MostlyUnparsed）
+        if (CommonOptions.MostlyUnparsed(s.Budget.Files, parseErrors, opts.MinCoverage, L) is { } unparsed)
+        {
+            Console.Error.WriteLine("\n" + unparsed);
+            return 3;
+        }
+
+        // ⚠ 讀不進來的字串表：那個語言（或來源字串）整批沒檢查，跟 XAML 剖析失敗是同一件事。
+        //   排在「沒有位置」前面：使用者該先知道的是「有檔案沒讀到」，不是由它引起的下游症狀。
+        if (unreadableTables > 0)
+        {
+            Console.Error.WriteLine("\n" + Pipeline.UnreadableStringTablesReason(unreadableTables, L));
             return 3;
         }
 

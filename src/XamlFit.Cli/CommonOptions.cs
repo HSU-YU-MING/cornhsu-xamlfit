@@ -49,6 +49,27 @@ internal sealed class CommonOptions
     public static string MostlyForeign(double share, int files) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"only {share:F1}% of the {files} XAML file(s) is WPF — result is not trustworthy");
+
+    /// <summary>
+    /// 讀不進來的 XAML 太多 → 不可信（exit 3）。剖析成功的檔佔全部 XAML 檔不到 <paramref name="minCoverage"/>%
+    /// 時回那一句話，否則 null。
+    ///
+    /// ⚠ 跟 <see cref="MinAnalysedShare"/> 同一種盲點：讀不進來的檔一個文字位置都沒有，
+    ///   所以它們對 Resolution 的分子跟分母**都是零**。2026-12-24 稽核實跑：1 個正常的檔加 20 個
+    ///   讀不進來的，<c>resolution 100%</c>、exit 0 —— 只是把那 20 個檔列在 stderr 而已。
+    /// ⚠ 門檻與說法照 XamlKeys 的同一道門（<c>Analyzer.ReferencesUnparsed</c>）：用的是**這一次的**
+    ///   <c>--min-coverage</c>（check 預設 60、budget 預設 0 也就是不擋），不是另外一個常數。
+    ///   四支站在同一個位子：XamlContrast 也照這個加。
+    /// ⚠ 分母是掃到的全部 XAML（含別的方言），分子扣掉剖析失敗的 —— 用 <c>--only</c> 之前的數字
+    ///   （<see cref="Prepared.ParseErrorsBeforeOnly"/>）：報告縮小不會讓壞掉的檔變少。
+    /// </summary>
+    public static string? MostlyUnparsed(int files, int parseErrors, double minCoverage, Lang L)
+    {
+        if (files == 0 || parseErrors == 0 || 100.0 * (files - parseErrors) / files >= minCoverage) return null;
+        return L.Note(string.Create(CultureInfo.InvariantCulture,
+            $"{parseErrors} of {files} XAML file(s) could not be parsed (minimum {minCoverage:F0}% must parse) — text inside them was not measured — result is not trustworthy"));
+    }
+
     public double MarginPercent { get; set; } = 5;
     public List<string> ResxDirs { get; } = [];
     public List<string> Cultures { get; } = [];

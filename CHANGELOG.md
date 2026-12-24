@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+2026-12-24 全面稽核找到的問題。多數是「以前會亮綠燈、其實沒看到」，所以退出碼會變 —— 先讀最後的 Upgrading。
+
+### Fixed
+- **讀不進來的 `.resx`／`.resw` 不再被默默丟掉。** 以前 `Strings.de.resx` 多一行 `<!DOCTYPE …>` 或一段合併衝突標記，
+  整個德文就從 `check` 裡消失，退出碼從 1 變成 0／PASS，stderr 一個字都沒有。現在 `check` 與 `budget` 點名那些檔
+  （主控台、Markdown 的「Parse failed」、JSON 的 `summary.unreadableStringTables`），而且會改變這一次答案的那些擋成 exit 3：
+  來源語言的一定算；譯文只在這一次真的要檢查那個語言時算（`--source-only`、`--pseudo`、`budget` 不看譯文，
+  `--culture` 只看點名的）。`--culture de` 而德文那份讀不進來，以前是 exit 2「沒有那個語言」，現在是 exit 3。
+- **XAML 大多讀不進來時不再 exit 0。** 讀不進來的檔一個文字位置都沒有，所以可解析率對它是瞎的：
+  1 個正常的檔加 20 個讀不進來的，以前是 `resolution 100%`、exit 0。現在剖析成功的檔佔全部 XAML 不到
+  `--min-coverage`（`check` 預設 60）就是 exit 3，門檻與說法跟 XamlKeys 同一道門。`budget` 的下限預設 0，所以只在設了下限時開火。
+
+### Upgrading
+- **`check`／`budget` 可能從 0 或 1 變成 3**：專案裡有讀不進來的 `.resx`／`.resw`（以前那些語言根本沒檢查），
+  或讀不進來的 XAML 多到剖析成功的不到 `--min-coverage`。修好那些檔，或用 `--exclude` 把它們排出掃描範圍。
+
 ## [0.16.0] - 2026-12-23
 
 ### Added
