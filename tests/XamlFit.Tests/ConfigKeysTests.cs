@@ -61,6 +61,38 @@ public class ConfigKeysTests
         Assert.Contains(problems, p => p.Field.StartsWith(field, StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("zh-Hant")]
+    [InlineData("culture")]   // 跟著正在檢查的語言（App 自己把 Language 設成 UI 文化）
+    public void The_element_language_is_read_as_written(string language)
+    {
+        // 這一格決定 WPF 用哪一套後援字型；讀丟了就靜靜退回 en-US，中文介面的補字會量錯字型
+        var (config, problems) = Load($$"""{ "elementLanguage": "{{language}}" }""");
+
+        Assert.Empty(problems);
+        Assert.Equal(language, config!.ElementLanguage);
+    }
+
+    [Fact]
+    public void An_empty_element_language_names_its_field()
+    {
+        var (_, problems) = Load("""{ "elementLanguage": "" }""");
+        Assert.Contains(problems, p => p.Field == "elementLanguage");
+    }
+
+    [Fact]
+    public void The_avalonia_font_is_read_and_its_absence_leaves_avalonia_unanalysed()
+    {
+        // 宣告了才分析 Avalonia 的檔；沒宣告就是 null（點名、不分析），不是一個預設字型
+        var (declared, problems) = Load("""{ "avalonia": { "defaultFontFamily": "Inter" } }""");
+        var (absent, _) = Load("{ }");
+
+        Assert.Empty(problems);
+        Assert.Equal("Inter", declared!.Avalonia!.DefaultFontFamily);
+        Assert.Null(absent!.Avalonia);
+    }
+
     [Fact]
     public void A_key_that_does_nothing_is_rejected()
     {

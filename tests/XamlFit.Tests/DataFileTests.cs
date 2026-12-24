@@ -14,6 +14,28 @@ public class DataFileTests
     }
 
     /// <summary>
+    /// 從 repo 裡建置、跑測試的時候，<see cref="RepoRoot"/> 一定要找得到。
+    ///
+    /// ⚠ 十個讀 repo 檔案的測試（action.yml 的契約、漏翻檢查、嵌入表與 data/ 一致⋯）在
+    ///   RepoRoot() 回 null 時直接 return —— 那是給「只拿到測試組件」的情況留的路。
+    ///   但它也代表：XamlFit.slnx 一旦改名或搬家，這十個測試會**全部安靜地通過**，CI 一個紅燈都沒有。
+    ///   這一案在「測試組件明明就在 repo 的 tests/XamlFit.Tests/bin 底下」時要求找得到根目錄，
+    ///   把那條退路限縮回它本來的用途。
+    /// </summary>
+    [Fact]
+    public void The_repo_root_is_found_when_the_tests_run_from_the_repo()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !(dir.Name == "XamlFit.Tests" && dir.Parent?.Name == "tests")) dir = dir.Parent;
+        var checkout = dir?.Parent?.Parent;
+        if (checkout is null || !Directory.Exists(Path.Combine(checkout.FullName, "src", "XamlFit.Core"))) return;   // 真的不在 repo 裡
+
+        Assert.True(RepoRoot() == checkout.FullName,
+            $"the tests run from {checkout.FullName} but RepoRoot() found {RepoRoot() ?? "nothing"}: " +
+            "every test that reads a repo file would silently pass — update RepoRoot() to the new solution name");
+    }
+
+    /// <summary>
     /// data/ 底下的表與 XamlFit.Core 裡嵌入的副本必須一樣。
     /// 工具讀的是嵌入的那份；只改 data/ 的話，文件說的跟工具做的就不一樣了。
     /// </summary>
