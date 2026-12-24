@@ -319,6 +319,209 @@ expect_output '退出碼'
 run 2 "rules, an unknown language is an error" --rules --lang de
 expect_output 'usage: xamlfit --rules'
 
+# ===== 2026-12-24 稽核補的路徑：有出貨、有寫在 --help，但從來沒有人真的跑過 =====
+
+# --help 的兩個別名
+run 0 "help (bare word)"           help
+run 0 "-h"                         -h
+
+# --lang 接到每一條會印報告的指令。以前只測了 --rules —— check、budget、resources、screen
+# 收了 --lang 卻沒有一條實跑確認輸出真的換了語言（ChineseTests 掃的是原始碼，不是接線）。
+run 1 "check --lang zh-Hant"       check "$DEMO" --lang zh-Hant
+expect_output '可解析率'
+run 0 "budget --lang zh-Hant"      budget "$DEMO" --lang zh-Hant
+expect_output '可在地化的文字位置'
+run 0 "resources --lang zh-Hant"   resources "$RESOURCES/missing-ja" --lang zh-Hant
+expect_output 'ja 的字串表裡沒有值'
+run 1 "screen --lang zh-Hant"      --screen "$SHARED/violation.json" "${FP[@]}" --lang zh-Hant
+expect_output '判定了'
+run 2 "check, unknown --lang is not quietly English" check "$DEMO" --lang de
+expect_output '--lang must be one of'
+run 2 "check, --lang needs a value" check "$DEMO" --lang
+# 機器讀的輸出不跟著換語言（JSON 與 SARIF 是給程式讀的）
+run 1 "check --lang zh-Hant --json --sarif" check "$DEMO" --lang zh-Hant --json "$TMP/zh.json" --sarif "$TMP/zh.sarif"
+if ! node -e '
+  const fs = require("fs");
+  for (const f of process.argv.slice(1)) {
+    const t = fs.readFileSync(f, "utf8");
+    if (/[\u4e00-\u9fff]/.test(t)) { console.log("Chinese text in " + f); process.exit(1); }
+  }
+' "$TMP/zh.json" "$TMP/zh.sarif"; then
+  echo "FAIL: --lang zh-Hant leaked into a machine-readable output"
+  fail=1
+fi
+
+# --min-coverage：低於下限是 exit 3。示範專案的可解析率是 100%，所以這一道門在別處一次都沒開過火。
+# ⚠ WPF 的檔要帶 clr-namespace:（見上面「幾乎整個專案都是別的框架」那段的說明）
+mkdir -p "$TMP/half"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/half/"
+cat > "$TMP/half/Main.xaml" <<'XEOF'
+<Window x:Class="Demo.Main" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Demo" Width="400" FontFamily="XamlFit Demo Sans">
+  <StackPanel>
+    <TextBlock Width="200" Text="Save"/>
+    <TextBlock Width="{Binding PanelWidth}" Text="Cancel"/>
+  </StackPanel>
+</Window>
+XEOF
+# 一個量到、一個卡住 → 可解析率 50%
+run 3 "check, resolution 50% is below check's default floor of 60" check "$TMP/half" --source-only
+expect_output 'resolution 50.0% is below --min-coverage 60%'
+run 0 "check --min-coverage 40 lets 50% through" check "$TMP/half" --source-only --min-coverage 40
+run 2 "check --min-coverage above 100"  check "$TMP/half" --source-only --min-coverage 101
+run 2 "check --min-coverage below 0"    check "$TMP/half" --source-only --min-coverage -1
+run 2 "check --min-coverage NaN"        check "$TMP/half" --source-only --min-coverage NaN
+run 0 "budget has no floor by default"  budget "$TMP/half"
+run 3 "budget --min-coverage 60"        budget "$TMP/half" --min-coverage 60
+
+# 旗標蓋過設定檔、設定檔蓋過 check 的預設 60（兩個方向都要測，不然只證明了其中一邊）
+printf '{ "minCoverage": 40 }' > "$TMP/half/xamlfit.config.json"
+run 0 "config minCoverage replaces check's default" check "$TMP/half" --source-only
+run 3 "--min-coverage beats the config (stricter)" check "$TMP/half" --source-only --min-coverage 90
+printf '{ "minCoverage": 90 }' > "$TMP/half/xamlfit.config.json"
+run 0 "--min-coverage beats the config (looser)" check "$TMP/half" --source-only --min-coverage 40
+run 3 "budget reads the config's minCoverage too" budget "$TMP/half"
+rm "$TMP/half/xamlfit.config.json"
+
+run 2 "check --default-size 0"     check "$DEMO" --default-size 0
+run 2 "check --default-size 401"   check "$DEMO" --default-size 401
+# 預設字型不在度量檔裡：譯文那一半一筆都量不到，不能因為來源語言量得到就算過
+run 3 "check, --default-font the metrics do not have" check "$DEMO" --default-font "No Such Font"
+expect_output 'NOT checked'
+run 0 "budget --only prints what it narrowed" budget "$DEMO" --only MainWindow.xaml
+expect_output 'only: MainWindow.xaml'
+
+# 設定檔裡的相對路徑是相對於設定檔，不是目前的資料夾（CI 與本機從不同的地方跑）
+mkdir -p "$TMP/cfg/fonts" "$TMP/cfg/loc"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/cfg/fonts/m.json"
+cp "$RESX"/*.resx "$TMP/cfg/loc/"
+printf '{ "metrics": "fonts/m.json", "resx": ["loc"], "defaultFontFamily": "XamlFit Demo Sans" }' > "$TMP/cfg/c.json"
+run 1 "config paths resolve next to the config file" check "$DEMO" --config "$TMP/cfg/c.json"
+expect_output 'm.json'
+run 2 "--metrics beats the config's metrics" check "$DEMO" --config "$TMP/cfg/c.json" --metrics "$TMP/nope.fonts.json"
+expect_output 'metrics file not found'
+
+# --write-baseline 寫不進去：exit 2 加一句話（不是堆疊追蹤，也不是「寫好了」）
+run 2 "check --write-baseline, path not writable" check "$DEMO" --write-baseline "$TMP/afile/bl.json"
+expect_output 'cannot write'
+
+# 度量檔畫不出來的字（✓ 與代理對的 🚀）：一筆都量不到 → 不可信，不是「沒有溢出」
+mkdir -p "$TMP/cjk"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/cjk/"
+cat > "$TMP/cjk/Main.xaml" <<'XEOF'
+<Window x:Class="Demo.Main" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Demo" Width="400" FontFamily="XamlFit Demo Sans">
+  <StackPanel>
+    <TextBlock Width="300" Text="儲存設定 ✓"/>
+    <TextBlock Width="300" Text="匯出 🚀"/>
+  </StackPanel>
+</Window>
+XEOF
+run 3 "check, text the metrics cannot draw is not a pass" check "$TMP/cjk" --source-only
+expect_output 'nothing was measured'
+expect_output 'U+1F680 ×1'   # 代理對算一個字，不是兩個
+
+# fonts list 不給 --metrics：只找目前的資料夾
+run_in() {   # run_in <資料夾> <預期退出碼> <說明> <參數...>
+  local dir="$1" want="$2" what="$3"; shift 3
+  (cd "$dir" && dotnet run --project "$ROOT/src/XamlFit.Cli" -c Release --no-build -- "$@") >"$TMP/out" 2>&1
+  local got=$?
+  if [ "$got" != "$want" ]; then
+    echo "FAIL: $what — expected exit $want, got $got"
+    sed 's/^/       /' "$TMP/out" | tail -5
+    fail=1
+  else
+    echo "ok: $what (exit $got)"
+  fi
+}
+mkdir -p "$TMP/list-here" "$TMP/list-empty"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/list-here/"
+run_in "$TMP/list-here" 0 "fonts list finds xamlfit.fonts.json in the current folder" fonts list
+expect_output 'XamlFit Demo Sans'
+run_in "$TMP/list-empty" 2 "fonts list with no metrics file in the current folder" fonts list
+expect_output 'metrics file not found'
+printf 'not json' > "$TMP/broken.fonts.json"
+run 2 "fonts list, metrics file is not JSON" fonts list --metrics "$TMP/broken.fonts.json"
+run 2 "fonts list, unknown argument" fonts list --nope
+run 2 "fonts, no subcommand" fonts
+
+# fonts export：錯誤路徑（不需要真的字型，所以在任何平台上都跑得起來）
+mkdir -p "$TMP/no-fonts" "$TMP/bad-fonts"
+printf 'not a font' > "$TMP/bad-fonts/Broken.ttf"
+printf 'not a font' > "$TMP/bad-fonts/Upper.OTF"   # 副檔名不分大小寫：兩個都要被當成字型檔讀
+run 2 "fonts export, --from not found" fonts export --from "$TMP/nope" --out "$TMP/m.json"
+expect_output 'not found'
+run 2 "fonts export, folder with no font files" fonts export --from "$TMP/no-fonts" --out "$TMP/m.json"
+expect_output 'no font files found'
+run 2 "fonts export, only unreadable font files" fonts export --from "$TMP/bad-fonts" --out "$TMP/m.json"
+expect_output 'no metrics extracted from 2 file(s)'
+if [ -e "$TMP/m.json" ]; then echo "FAIL: a failed fonts export left a metrics file behind"; fail=1; fi
+run 2 "fonts export, unknown argument" fonts export --frobnicate
+# ⚠ 缺值的三條都要比對訊息：--from "$TMP/bad-fonts" 本身就是 exit 2（字型讀不了），
+#   沒給 --from 時在 Linux 會掃 /usr/share/fonts 最上層、找不到字型也是 exit 2 ——
+#   只看退出碼的話，把缺值的檢查拿掉這幾條照樣綠。
+run 2 "fonts export, --from needs a value" fonts export --from
+expect_output '--from needs a path'
+run 2 "fonts export, --family needs a value" fonts export --from "$TMP/bad-fonts" --family
+expect_output '--family needs a name'
+run 2 "fonts export, --out needs a value" fonts export --from "$TMP/bad-fonts" --out
+expect_output '--out needs a path'
+
+# ===== 設定檔的 elementLanguage 與 avalonia.defaultFontFamily 真的接到量測 =====
+# ConfigKeysTests 只證明 JSON 讀得到；測試專案不參考 CLI，所以「讀到了卻沒交給掃描器」只有實跑看得到。
+
+# elementLanguage 決定 WPF 用哪一串補字字型（FontFallback）。度量檔是當場合成的假數字（不是任何真字型的度量）：
+#   一支只畫 ASCII 的預設字型，加上一支叫 Yu Gothic UI、只畫漢字的。
+#   en-US（預設）的漢字補字清單第一支就是 Yu Gothic UI → 量得到；
+#   zh-Hant 的清單裡沒有 Yu Gothic UI → 漢字畫不出來 → 不可信。
+#   設定檔的值沒交給掃描器的話，兩邊都會是 en-US，第二條會變綠。
+mkdir -p "$TMP/lang"
+lang_face() {   # lang_face <家族名> <ranges>
+  printf '{"family":"%s","weight":400,"style":"Normal","stretch":"Normal","unitsPerEm":1000,"ascender":800,"descender":-200,"lineGap":0,"defaultAdvance":500,"ranges":[%s]}' "$1" "$2"
+}
+printf '{"schemaVersion":1,"generatedBy":"verify-cli","generatedOn":"2026-12-24","fonts":[%s,%s]}' \
+  "$(lang_face 'Latin Only' '[32,126,500]')" "$(lang_face 'Yu Gothic UI' '[19968,40959,1000]')" \
+  > "$TMP/lang/xamlfit.fonts.json"
+cat > "$TMP/lang/Main.xaml" <<'XEOF'
+<Window x:Class="Demo.Main" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Demo" Width="300">
+  <TextBlock Text="儲存檔案" Width="100"/>
+</Window>
+XEOF
+printf '{ "defaultFontFamily": "Latin Only" }' > "$TMP/lang/xamlfit.config.json"
+run 0 "config without elementLanguage: Han falls back to Yu Gothic UI (en-US)" check "$TMP/lang" --source-only
+expect_output 'measurements     1'
+printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "zh-Hant" }' > "$TMP/lang/xamlfit.config.json"
+run 3 "config elementLanguage zh-Hant: the fallback list changes" check "$TMP/lang" --source-only
+expect_output 'characters with no metrics: U+5132'
+printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "culture", "sourceCulture": "zh-TW" }' > "$TMP/lang/xamlfit.config.json"
+run 3 "config elementLanguage culture follows sourceCulture" check "$TMP/lang" --source-only
+expect_output 'characters with no metrics: U+5132'
+
+# avalonia.defaultFontFamily：沒宣告是「點名、不分析」（exit 3），宣告了才量（內嵌的 Inter 度量）
+mkdir -p "$TMP/av"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/av/"
+cat > "$TMP/av/App.axaml" <<'AEOF'
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Demo.App">
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+</Application>
+AEOF
+avalonia_file "$TMP/av/View.axaml"
+printf '{ }' > "$TMP/av/xamlfit.config.json"
+run 3 "config without avalonia.defaultFontFamily: Avalonia is named, not analysed" check "$TMP/av" --source-only
+expect_output 'set avalonia.defaultFontFamily'
+printf '{ "avalonia": { "defaultFontFamily": "Inter" } }' > "$TMP/av/xamlfit.config.json"
+run 0 "config avalonia.defaultFontFamily: Avalonia files are measured" check "$TMP/av" --source-only
+expect_output 'avalonia font    Inter'
+expect_output 'measurements     1'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

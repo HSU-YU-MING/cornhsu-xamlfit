@@ -18,9 +18,9 @@ xamlfit check  ./src --resx ./Resources   # after translation: fail CI on real o
 > Requires the **.NET 10 runtime**. The analysis is pure arithmetic over XML and font tables —
 > no WPF and no native dependencies.
 >
-> CI runs on **Linux** (Ubuntu 24.04, once normally and once in globalization-invariant mode,
-> which many Linux CI images use) and on **Windows**: the unit tests, the demo audit with exact
-> counts, budget mode and every CLI path.
+> CI runs the unit tests on **Linux** (Ubuntu 24.04, once normally and once in globalization-invariant
+> mode, which many Linux CI images use) and on **Windows**. On Linux it also runs the demo audit with
+> exact counts, budget mode and every CLI path; on Windows, the GitHub Action with the runner's own fonts.
 >
 > **WPF, WinUI 3, UWP, and Avalonia once you declare its font.** MAUI files are recognised and
 > reported as *not analysed* — their chrome, default font and layout rules are different, and
@@ -62,7 +62,7 @@ The table below is `budget`. `check` can resolve more, because it lays a row out
 whose widths it cannot all read no number at all — Playnite is 66.2% under `budget` and 69.1%
 under `check`.
 
-Measured out of the box, no configuration, on sixteen projects (fonts exported with `--hinted`):
+Measured out of the box, no configuration, on fifteen projects (fonts exported with `--hinted`):
 
 | project | localizable sites | measured | blocked | no width bound | resolution |
 |---|---:|---:|---:|---:|---:|
@@ -247,10 +247,11 @@ Amharic — Windows' am-ET locale strings, 1,500 generated words and 500 sentenc
 through font fallback from Segoe UI: worst under-estimate 0.02%, 1.4% wide on average (Ebrima
 kerns Ethiopic with lookups the export does not read).
 
-**Layout, against real WPF windows.** `prototype/LayoutOracle` feeds 228 XAML snippets to an
+**Layout, against real WPF windows.** `prototype/LayoutOracle` feeds 285 XAML snippets to an
 actual off-screen `Window` and to the resolver, and compares what is really visible:
-**186 exact, 42 conservative, 0 over-estimates** — and in `check`'s row semantics (only the
-controls before it in a row count) 190 exact, 38 conservative, 0 over-estimates. The conservative ones
+**0 over-estimates**. When it had 228 snippets the split was 186 exact and 42 conservative — and in
+`check`'s row semantics (only the controls before it in a row count) 190 exact, 38 conservative,
+0 over-estimates. The conservative ones
 are deliberate — an assumed vertical scroll bar, the window frame at its widest display scaling. This harness
 found most of what the last audit fixed; it needs Windows, so its conclusions are restated as
 portable unit tests.
@@ -801,14 +802,15 @@ prevent.
 
 ### What is still missing
 
-The tolerance, 0.5 DIP, was calibrated on 2026-12-09 against two independently written producers and
-three real WPF apps: 41 screens, 264 reconciliations, 238 of them exact, worst case 0.32 DIP, and the
-exporter is bit-identical across three runs. **But 16 of those 264 differ by exactly 0.02 em, and all
-16 are strings containing an emoji run** — once per run, independent of that glyph's own advance. So
-the known systematic error is `0.02 × font size × emoji runs`, and 0.5 DIP only covers
-`font size × runs < 25`: two emoji at 16pt, or one at 32pt, exceeds it and the result is wrongly
-called untrustworthy. The fix is the emoji advance, not a wider tolerance. Full record in
-`docs/校準紀錄.md` (Chinese).
+The tolerance, 0.5 DIP, was calibrated on 2026-12-09 with an exporter written independently of this
+tool (XamlA11y's `uiaoracle export-screen`) on three real WPF apps: 41 screens, 264 reconciliations,
+238 of them exact, worst case 0.32 DIP, and the exporter gives the same numbers across three runs.
+The 16 that were not exact differed by exactly 0.02 em, and all 16 were SemiBold button text with an
+emoji in it: the emoji fonts ship Regular only, and WPF synthesises the bold by widening every glyph
+by 0.02 em. Since 0.14.0 the tool adds that
+widening too, so those 16 now agree and no known systematic error is left inside the 0.5 DIP. That
+does not make 0.5 a verified safe value: it guards the errors nobody has found yet, and it is not to be
+widened. Full record in `docs/校準紀錄.md` (Chinese).
 
 Height is judged when the recording carries it. Format 1.5 added `text.availableHeight` — how much of
 the text can actually be seen, the real vertical counterpart of `actualWidth` — and both producers now

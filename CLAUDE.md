@@ -21,7 +21,7 @@
 `{"const": 1}`，四支工具都實作了 `const`，手改成 2 的檔案四支一律 exit 2 說讀不懂（實跑過）。
 「四支各自長出不一樣的欄位」那個風險由逐位元組的副本加 CI 漂移檢查擋住，四支也都照同一份
 schema 讀。所以是刻意走在前面，不是忘了那一條 —— 代價寫在 README 的「還缺什麼」：
-容差沒校準。高度 2026-12-15 起判得出來了（格式 1.5 的 `availableHeight`，兩支產出端都寫了）。
+容差 2026-12-09 校準過、那 16 筆的系統誤差也修掉了（坑 183、184），但 0.5 不是驗證過的安全值。高度 2026-12-15 起判得出來了（格式 1.5 的 `availableHeight`，兩支產出端都寫了）。
 
 第二支產出端在 `prototype/CorpusRender`（`ScreenOut.cs`，`screen` 欄位）。做這件事本身就查出
 1.8 第 2 條要查的那種事：**只會算寬度的產出端填不出 `clipped`**（格式必填），因為坑 86 不准
@@ -539,11 +539,11 @@ xamlfit screen --screen <f> …                                      # 0.13 就�
 ## 驗收怎麼跑
 
 ```bash
-dotnet test XamlFit.slnx -c Release          # 1,291 個單元測試（2 個略過）（改到語言相關的程式時，再用 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 跑一次）
+dotnet test XamlFit.slnx -c Release          # 1,340 個單元測試（本機沒有 jq、建不了符號連結時各略過 1 個）（改到語言相關的程式時，再用 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 跑一次）
 dotnet format XamlFit.slnx --verify-no-changes   # CI 的一關，不過直接紅（見下面「dotnet format 是 CI 的一關」）
 bash scripts/verify-demo.sh                  # 示範專案：預期 exit 1 + 五種判定各一個
 bash scripts/verify-budget.sh                # budget 不擋門 + 每列都有具名 status
-bash scripts/verify-cli.sh                   # 50 條 CLI 路徑的退出碼
+bash scripts/verify-cli.sh                   # 143 條 CLI 路徑的退出碼
 bash scripts/verify-readme-facts.sh          # README 的 Action 範例釘的版本 = CHANGELOG 最新版（--update 重貼）
 AVALONIA_TELEMETRY_OPTOUT=1 dotnet run -c Release --project prototype/AvaloniaOracle -- --layout   # 61 案 vs 真的 Avalonia（三個平台都跑得起來）；有 OVER 或 wrong 就要修。AVALONIA_ORACLE_THEME=fluent|simple|semi 三套各跑一次（2026-12-23：59／59／58 一致、0 OVER）；換主題的內距表用 --chrome-json 重產，Semi 要加 AVALONIA_ORACLE_UNION_KEYS（坑 203）
 dotnet build -c Release prototype/AvaloniaDesktop && prototype/AvaloniaDesktop/bin/Release/net10.0/fitdesktop <out> [--no-inter] && node prototype/AvaloniaDesktop/compare.cjs <out>/chrome.json   # 同一張外框表改在真的桌面視窗量（不是 headless），會一直開關視窗；只用 Fluent（坑 214）
