@@ -46,6 +46,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   對中日韓的字是錯的（WPF 拿 Yu Gothic UI、Microsoft JhengHei UI 這一類補）。只改建議那一句，判定不變。
 - `--help`：`resources` 與 `screen` 的 `--lang` 不再說它管 Markdown／JSON／SARIF／MSBuild／CSV（這兩個指令不寫報告檔）；
   `xamlfit --rules` 那一行補上 `[--lang en|zh-Hant]`。README 寫明 `--rules` 只收 `--lang`。
+- `THIRD-PARTY-NOTICES.md` 補上六份內嵌量測表（Avalonia SimpleTheme／SemiTheme、WinUI 3、UWP 三份）的來源與授權；
+  測試會檢查 XamlFit.Core 內嵌的每一份資料檔都有一段。微軟那四份量的是元件的授權條款還沒審過，照實寫。
 - Action 的 `fail-on` 說明改成實話：設定檔沒有這一項，省略就是 `fail`（以前說「省略就用設定檔的值」）。
 - README 改成實話：「應用程式從 45% 到 100%」跟表對不上（最後加的五個是 0%～38%）；「同一種 baseline 形狀」
   改成「同一套退出碼、同一種棘輪做法，但每支的 baseline 檔是自己的」。

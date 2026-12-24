@@ -94,4 +94,23 @@ public class DataFileTests
         }
         Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
     }
+    /// <summary>
+    /// 包進 XamlFit.Core 的每一份量測表都要在 THIRD-PARTY-NOTICES.md 有一段（2026-12-24 稽核：六份沒寫）。
+    /// 綱要是自己的，不算。
+    /// </summary>
+    [Fact]
+    public void Every_embedded_data_file_has_a_third_party_notice()
+    {
+        if (RepoRoot() is not { } root) return;
+        var csproj = File.ReadAllText(Path.Combine(root, "src", "XamlFit.Core", "XamlFit.Core.csproj"));
+        var notices = File.ReadAllText(Path.Combine(root, "THIRD-PARTY-NOTICES.md"));
+        var embedded = Regex.Matches(csproj, "<EmbeddedResource Include=\"([^\"]+)\"")
+            .Select(m => Path.GetFileName(m.Groups[1].Value))
+            .Where(f => !f.EndsWith(".schema.json", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(embedded.Count >= 10, $"read only {embedded.Count} embedded files from the csproj");
+        var missing = embedded.Where(f => !notices.Contains("`" + f + "`", StringComparison.Ordinal)
+                                          && !notices.Contains("/" + f + "`", StringComparison.Ordinal)).ToList();
+        Assert.True(missing.Count == 0, "THIRD-PARTY-NOTICES.md has no section for: " + string.Join(", ", missing));
+    }
 }
