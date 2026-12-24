@@ -59,9 +59,9 @@ README 寫的是「該怎麼用」，這份寫的是「程式實際收什麼、�
 | `--csv-raw` | — | 關 | ✓ | | | | 關掉公式中和（`= + - @`、Tab、CR 開頭加 `'`）；也套用在 `--sites` |
 | `--sites` | 路徑 | 不寫 | ✓ | | | | |
 | `--json` | 路徑 | 不寫 | ✓ | ✓ | | | |
-| `--resx` | 資料夾，可重複 | 設定檔 `resx`；resources 預設是 `<root>` | ✓ | ✓ | ✓ | | 不存在是 exit 2；給了旗標就不從設定檔補 |
+| `--resx` | 資料夾，可重複 | 設定檔 `resx`；resources 預設是 `<root>` | ✓ | ✓ | ✓ | | budget／check：不存在是 exit 2（`--resx directory not found`）；resources：不存在或讀不到是 exit 3（`resource directory is missing or inaccessible`，記成不可信，不是用法錯誤）；給了旗標就不從設定檔補 |
 | `--culture` | 名稱，可重複 | 全部找得到的；resources 是設定檔 `cultures` | | ✓ | ✓ | | check：沒有字串表的語言 exit 2；跟 `--source-only` 一起給時被忽略 |
-| `--metrics` | 路徑 | `<root>` 裡、再來目前資料夾的 `xamlfit.fonts.json.gz`／`.json`（兩個都有取較新的） | ✓ | ✓ | | ✓ | 明寫卻不存在是 exit 2；預設檔找不到不是錯誤（印一行，後面會落到 exit 3） |
+| `--metrics` | 路徑 | `<root>` 裡、再來目前資料夾的 `xamlfit.fonts.json.gz`／`.json`（兩個都有取較新的） | ✓ | ✓ | | ✓ | 明寫卻不存在是 exit 2；預設檔找不到不是錯誤（印 `no metrics file found`）：check 會因可解析率 0% 低於 60 落到 exit 3；budget 的下限預設是 0，所以仍是 exit 0（可解析率 0%，刻意的：budget 只匯出、不擋門） |
 | `--config` | 路徑 | `<root>/xamlfit.config.json`（沒有就不用） | ✓ | ✓ | ✓ | | 明寫卻不存在是 exit 2 |
 | `--min-coverage` | 0–100 | budget 0、check 60 | ✓ | ✓ | | | 可解析率（Resolution）下限，不是 Coverage |
 | `--margin` | 0–100 | 5 | ✓ | ✓ | | | `tight` 的安全邊界（%） |
@@ -369,7 +369,7 @@ Action 不提供 `budget`、`resources`、`screen`、`--lang`、`--exclude`、`-
 |---|---|---|---|
 | `scripts/verify-demo.sh` | ci、release | 示範專案 exit 1、每種判定的計數 | 否 |
 | `scripts/verify-budget.sh` | ci、release | budget exit 0、CSV 每列都有 status | 否 |
-| `scripts/verify-cli.sh` | ci、release | 138 條 CLI 路徑的退出碼與幾句輸出 | 否（要 node） |
+| `scripts/verify-cli.sh` | ci、release | 143 條 CLI 路徑的退出碼與幾句輸出 | 否（要 node） |
 | `scripts/verify-readme-facts.sh [--update]` | ci | 兩份 README 釘的版本 = CHANGELOG 最新版 | 否 |
 | `scripts/verify-shared-format.sh` | ci | `schemas/*.json` 與 `samples/shared-screens/` 跟 XamlAudit `main` 逐位元組比 | **是** |
 | `scripts/release-notes.sh <版本>` | ci、release | 從 CHANGELOG 抽一段 | 否 |
@@ -389,5 +389,6 @@ Action 不提供 `budget`、`resources`、`screen`、`--lang`、`--exclude`、`-
 - `scripts/verify-shared-format.sh` 跟上游 `main` 比（要網路）；改拿本機 XamlAudit 的 `HEAD`（`27ecccf`）逐檔比，十份都相同。
 - 語料（`corpus-fetch.sh` 要網路）。
 - `prototype/` 底下所有 oracle（會開視窗）。
-- Action 本身（要 GitHub runner）；`ActionPathTests` 裡兩條要 `jq`，本機沒有，會略過。
+- Action 本身（要 GitHub runner）。單元測試本機略過 2 個：`ActionPathTests.The_steps_write_the_repository_path` 要 `jq`（本機沒有），
+  `UwpMeasureTests.An_app_reached_through_a_linked_folder_is_not_read` 要建符號連結（跟 CLAUDE.md 的「各略過 1 個」一致）。
 - `fonts export --hinted` 與任何會產生 Segoe UI 度量的動作（授權）。
