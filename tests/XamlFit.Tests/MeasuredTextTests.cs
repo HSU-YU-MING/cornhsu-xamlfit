@@ -72,8 +72,16 @@ public class MeasuredTextTests
     }
 
     private const string NoEllipsis = """
-        {"scenario":"preferences","requiredControls":["save"],
+        {"scenarioFormatVersion":1,"scenario":"preferences","requiredControls":["save"],
          "controls":{"save":{"ellipsisAllowed":false,"singleLine":true}}}
+        """;
+
+    // 多行的字要走高度那條路，政策就得允許多行（singleLine:false）。
+    // ⚠ 2026-12-24 以前這些案例都用 NoEllipsis（singleLine:true）—— 因為那一格讀進來之後沒有任何地方用；
+    //   接上判定之後，單行的控制項換行是另一條規則（TextWrapped），見本檔最後那一段。
+    private const string MultiLineAllowed = """
+        {"scenarioFormatVersion":1,"scenario":"preferences","requiredControls":["save"],
+         "controls":{"save":{"ellipsisAllowed":false,"singleLine":false}}}
         """;
 
     private static JsonObject Screen(JsonObject text, string id = "save")
@@ -166,7 +174,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 2, actualHeight: 48,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         Assert.Empty(result.Violations);
         Assert.Equal(1, result.CountOf(FitGapReason.UnverifiedHeight));
@@ -184,7 +192,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 2, actualHeight: actualHeight,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         Assert.Empty(result.Violations);
         Assert.Equal(1, result.CountOf(FitGapReason.UnverifiedHeight));
@@ -196,7 +204,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 3, actualHeight: 72,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         Assert.Empty(result.Violations);
         Assert.Empty(result.Disagreements);
@@ -209,7 +217,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", requiredWidth: 400, actualWidth: 50, clipped: true,
             lineCount: 2, actualHeight: 48,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         // requiredWidth 刻意亂寫 → 先撞上對帳。這一案要的是「被切的多行字會報」，所以用一個
         // 對得上帳的寬度重跑一次。
@@ -217,7 +225,7 @@ public class MeasuredTextTests
 
         var honest = Run(Screen(Text("ABA", null, actualWidth: 1, clipped: true,
             lineCount: 2, actualHeight: 48,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
         var finding = Assert.Single(honest.Violations);
         Assert.Equal(MeasuredFitKind.TextClipped, finding.Kind);
         Assert.True(finding.MultiLine);
@@ -265,7 +273,7 @@ public class MeasuredTextTests
     public void The_scenario_list_can_allow_an_ellipsis_and_the_count_still_shows()
     {
         const string allowed = """
-            {"scenario":"preferences","requiredControls":["save"],
+            {"scenarioFormatVersion":1,"scenario":"preferences","requiredControls":["save"],
              "controls":{"save":{"ellipsisAllowed":true,"singleLine":true}}}
             """;
 
@@ -401,7 +409,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 2, actualHeight: 37.24, availableHeight: 20,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         Assert.Equal(1, result.Decided);
         Assert.Equal(0, result.CountOf(FitGapReason.UnverifiedHeight));
@@ -420,7 +428,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 2, actualHeight: 37.24, availableHeight: 37.24,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         Assert.Equal(1, result.Decided);
         Assert.Empty(result.HeightViolations);
@@ -438,7 +446,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 2, actualHeight: both, availableHeight: both,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         Assert.Empty(result.HeightViolations);
         Assert.Equal(1, result.Decided);
@@ -450,7 +458,7 @@ public class MeasuredTextTests
     {
         var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
             lineCount: 2, actualHeight: 37.3, availableHeight: 37.24,
-            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed);
 
         Assert.Empty(result.HeightViolations);
         Assert.Equal(1, result.Decided);
@@ -541,5 +549,70 @@ public class MeasuredTextTests
         Assert.Equal(text, finding.Text);
         Assert.Equal(text.Length, finding.Text.Length);
         Assert.False(finding.WidthVerified, "🚀 量不到，寬度是匯出端說的、沒有驗過");
+    }
+
+    // ── singleLine（2026-12-24 稽核：一定要寫、讀進來卻沒有任何地方用） ─────────────────
+
+    [Fact]
+    public void A_single_line_control_laid_out_on_two_lines_is_a_violation()
+    {
+        // 匯出端排版後看到兩行（字串本身沒有換行）：以前照樣通過
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false, lineCount: 2, actualHeight: 48)), NoEllipsis);
+
+        var v = Assert.Single(result.Violations);
+        Assert.Equal(MeasuredFitKind.TextWrapped, v.Kind);
+        Assert.Equal("text-wrapped", TextFitAudit.KindSlug(v.Kind));
+        Assert.Equal(2, v.Lines);
+        Assert.Null(v.OverflowPx);
+        Assert.Equal(1, result.Decided);
+    }
+
+    [Fact]
+    public void A_single_line_control_whose_text_has_a_line_break_is_a_violation()
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false, lineCount: 2, actualHeight: 48,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), NoEllipsis);
+
+        Assert.Equal(MeasuredFitKind.TextWrapped, Assert.Single(result.Violations).Kind);
+    }
+
+    [Fact]
+    public void A_wrap_is_not_excused_by_an_allowed_ellipsis()
+    {
+        // 換行之後最後一行被切：可以切不等於可以換行 —— 換行才是根因
+        const string ellipsisButSingle = """
+            {"scenarioFormatVersion":1,"scenario":"preferences","requiredControls":["save"],
+             "controls":{"save":{"ellipsisAllowed":true,"singleLine":true}}}
+            """;
+        var result = Run(Screen(Text("ABA", null, actualWidth: 1, clipped: true, lineCount: 2, actualHeight: 48)), ellipsisButSingle);
+
+        Assert.Equal(MeasuredFitKind.TextWrapped, Assert.Single(result.Violations).Kind);
+        Assert.Empty(result.AcceptedEllipsis);
+    }
+
+    [Fact]
+    public void A_control_that_may_wrap_is_not_judged_on_its_line_count()
+    {
+        var result = Run(Screen(Text("ABA", null, actualWidth: 200, clipped: false, lineCount: 2, actualHeight: 48)), MultiLineAllowed);
+
+        Assert.Empty(result.Violations);
+        Assert.Equal(1, result.CountOf(FitGapReason.UnverifiedHeight));
+    }
+
+    [Fact]
+    public void A_single_line_control_with_no_laid_out_line_is_unknown_not_single()
+    {
+        // lineCount 0：匯出端沒排出任何一行。猜成 1 行就是把「沒畫出來」當成「確實是單行」而通過
+        var result = Run(Screen(Text("AB", null, actualWidth: 200, clipped: false, lineCount: 0)), NoEllipsis);
+
+        Assert.Empty(result.Violations);
+        Assert.Equal(1, result.CountOf(FitGapReason.UnknownLineCount));
+        Assert.Equal("unknown-line-count", TextFitAudit.ReasonSlug(FitGapReason.UnknownLineCount));
+        Assert.Equal(0, result.Decided);
+
+        // 不要求單行的控制項，行數答不出來也不影響寬度那一半
+        var free = Run(Screen(Text("AB", null, actualWidth: 200, clipped: false, lineCount: 0)), MultiLineAllowed);
+        Assert.Equal(1, free.Decided);
+        Assert.Equal(0, free.CountOf(FitGapReason.UnknownLineCount));
     }
 }

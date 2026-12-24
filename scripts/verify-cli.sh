@@ -242,7 +242,16 @@ node -e '
   fs.writeFileSync(process.argv[2], JSON.stringify(d));
 ' "$SHARED/pass.json" "$TMP/screen/too-tall.json"
 
-run 1 "screen, wrapped text taller than what can be seen" screen --screen "$TMP/screen/too-tall.json" "${FP[@]}"
+# ⚠ 共用樣本的清單說 save 是單行（singleLine: true）：2026-12-24 接上判定之後，兩行的 save 會先撞上
+#   text-wrapped。這一案要的是高度那條路，所以用一份允許換行的清單（只改那一格）。
+node -e '
+  const fs = require("fs");
+  const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  d.controls.save.singleLine = false;
+  fs.writeFileSync(process.argv[2], JSON.stringify(d));
+' "$SHARED/expectations.json" "$TMP/screen/may-wrap.json"
+run 1 "screen, wrapped text taller than what can be seen" screen --screen "$TMP/screen/too-tall.json" \
+  --expect-fingerprint "$TMP/screen/fp.json" --expectations "$TMP/screen/may-wrap.json"
 expect_output 'text-taller-than-visible'
 
 # 四件套對齊：旗標那一組是四支共同的寫法。螢幕那一段每一條都要兩種寫法同結果，
@@ -576,6 +585,59 @@ for i in 1 2 3; do wpf_file "$TMP/unparsed-ok/W$i.xaml" "W$i"; done
 for i in 1 2; do broken_xaml "$TMP/unparsed-ok/A$i.xaml"; done
 run 0 "check, 3 of 5 XAML files parse (60%, on the line)" check "$TMP/unparsed-ok" --source-only
 expect_output '2 file(s) failed to parse'
+
+
+# ===== 情境清單照上游綱要讀（2026-12-24 稽核） =====
+# 清單是四支共用的一份檔；每一種「清單跟紀錄對不上」都要有明確的退出碼，而且說得出是哪一份。
+mkdir -p "$TMP/scenario"
+node -e '
+  const fs = require("fs"), path = require("path");
+  const [src, rec, out] = process.argv.slice(1);
+  const base = JSON.parse(fs.readFileSync(src, "utf8"));
+  const write = (name, edit) => { const d = JSON.parse(JSON.stringify(base)); edit(d); fs.writeFileSync(path.join(out, name), JSON.stringify(d)); };
+  write("needs-cancel.json", d => d.requiredControls.push("cancel"));
+  write("other-scenario.json", d => d.scenario = "checkout");
+  write("no-version.json", d => delete d.scenarioFormatVersion);
+  write("version-2.json", d => d.scenarioFormatVersion = 2);
+  write("unknown-rule.json", d => d.requiredRules.XamlFit.push("text-fit-typo"));
+  write("only-contrast.json", d => d.controls.save = { textContrast: "required" });
+  write("may-wrap.json", d => d.controls.save.singleLine = false);
+  // 紀錄：同一份 pass.json 排成兩行（字串本身沒有換行）
+  const r = JSON.parse(fs.readFileSync(rec, "utf8"));
+  const t = r.controls.find(c => c.text).text;
+  t.lineCount = 2; t.actualHeight = 48; t.clipped = false;
+  fs.writeFileSync(path.join(out, "wrapped.json"), JSON.stringify(r));
+' "$SHARED/expectations.json" "$SHARED/pass.json" "$TMP/scenario"
+FPONLY=(--expect-fingerprint "$TMP/screen/fp.json")
+
+# 必要控制項少交：以前讀了 requiredControls 卻沒用，exit 0／照判 —— 四支裡只有這支
+run 3 "screen, the recording is missing a control the list requires (was not checked)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/needs-cancel.json"
+expect_output 'is missing 1 control(s) that the scenario list requires: cancel'
+# 情境對不上：以前 exit 3（「不可信」），現在是輸入錯誤 exit 2 —— 給錯檔，不是量錯
+run 2 "screen, the list is for another scenario (was exit 3)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/other-scenario.json"
+expect_output "is the scenario list for 'checkout'"
+run 2 "screen, a list without scenarioFormatVersion (was read)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/no-version.json"
+expect_output 'scenarioFormatVersion'
+run 2 "screen, a list of a format version this tool cannot read" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/version-2.json"
+run 2 "screen, the list asks XamlFit for a rule it does not have (was ignored)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/unknown-rule.json"
+expect_output 'text-fit-typo (this version has text-fits)'
+# 只寫了 XamlContrast 欄位的控制項：以前整份 exit 2，現在用最嚴的預設照判（pass.json 對不了帳 → 3，跟原本那份清單同一個答案）
+run 3 "screen, a control with only another tool's field reads with the strict defaults (was exit 2)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/only-contrast.json"
+expect_output 'unverified-fit'
+# singleLine：以前一定要寫、讀進來之後沒有任何地方用 —— 單行的控制項排成兩行照樣通過
+run 1 "screen, a single-line control laid out on two lines (was not judged)" \
+  screen --screen "$TMP/scenario/wrapped.json" "${FPONLY[@]}" --expectations "$SHARED/expectations.json"
+expect_output 'text-wrapped'
+expect_output '2 line(s), but the scenario list says this control is single-line'
+run 3 "screen, the same recording when the list lets it wrap" \
+  screen --screen "$TMP/scenario/wrapped.json" "${FPONLY[@]}" --expectations "$TMP/scenario/may-wrap.json"
+expect_output 'unverified-height'
 
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi

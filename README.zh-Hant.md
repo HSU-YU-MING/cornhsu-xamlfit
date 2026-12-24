@@ -568,14 +568,28 @@ xamlfit screen --screen recordings/preferences.de.json \
 
 ### 政策只來自情境清單，不來自資料
 
-`--expectations` 是進版控的檔案，寫的是哪些控制項可以被刪節：
+`--expectations` 是進版控的檔案，寫的是哪些控制項可以被刪節、哪些一定要單行。它是
+[共用的情境清單](schemas/scenario.schema.json)，四支工具讀同一份：
 
 ```json
-{ "scenario": "preferences", "requiredControls": ["save"],
-  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } } }
+{ "scenarioFormatVersion": 1, "scenario": "preferences", "requiredControls": ["save"],
+  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } },
+  "requiredRules": { "XamlFit": ["text-fits"] } }
 ```
 
-清單沒宣告的控制項是 `no-policy` —— 計數，不算通過。「沒宣告」不能給預設值，因為兩種預設都在某一邊
+- **`requiredControls` 會檢查**：紀錄少了其中任何一個就是 exit **3**。交幾個控制項是匯出端決定的，
+  少交如果不擋，只會讓「判定了」的比例反而**上升**。
+- **`singleLine: true` 會判**：匯出端排成不只一行的控制項（觀測到的 `lineCount`，或字串本身帶換行）
+  是 `text-wrapped` 違規。紀錄一行都沒排出來（`lineCount` 0）就說不出來，計成 `unknown-line-count`
+  —— 絕不猜成一行。
+- 省略的欄位取格式定義的最嚴答案（`ellipsisAllowed` false、`singleLine` false），所以只寫了別支工具
+  欄位（例如 XamlContrast 的 `textContrast`）的控制項照樣讀得進來。
+- `requiredRules.XamlFit` 可以點名 `text-fits`，這個指令唯一的規則；點名別的就是 exit 2。
+  別支工具的那幾欄是它們的事，這支不讀。
+- `scenarioFormatVersion` 一定要是 1，而且紀錄的情境要跟清單的 `scenario` 一樣；不然是 exit 2 ——
+  給錯檔是用法錯誤，不是量測不可信。
+
+清單完全沒宣告的控制項是 `no-policy` —— 計數，不算通過。「沒宣告」不能給預設值，因為兩種預設都在某一邊
 是錯的。
 
 畫面資料對這件事沒有發言權，而且不是因為這個指令客氣地忽略它：共用格式把 `ellipsisAllowed` 與
@@ -592,6 +606,7 @@ xamlfit screen --screen recordings/preferences.de.json \
 | `no-text-section` | 這個匯出端在這裡不量文字（共用格式 §1.9：整段不在的意思是「不量」，絕不是「量了沒事」） |
 | `no-policy` | 情境清單沒宣告這個控制項 |
 | `unverified-fit` | 匯出端說裝得下，而這支工具對不了那個寬度 |
+| `unknown-line-count` | 清單說要單行，而紀錄一行都沒排出來（`lineCount` 0），所以說不出是不是單行 |
 | `clipped-elsewhere` | 真的被切了，但這個控制項自己夠寬 —— 切它的在外面，而資料沒說外面是誰。怪到這個控制項頭上，等於叫人去加寬一個本來就夠寬的按鈕 |
 
 最後一條是這個指令唯一明知而讓真的裁切通過閘門的地方。**指錯檔案比不指更糟**：所以它被數出來、被
@@ -603,8 +618,8 @@ xamlfit screen --screen recordings/preferences.de.json \
 |---|---|
 | 0 | 每個有宣告、也有文字量測的控制項都裝得下 |
 | 1 | 有違規 |
-| 2 | 用法錯誤，或畫面資料讀不了、不合格式 |
-| 3 | **結果不可信** —— 指紋對不上、情境清單是另一個情境的、量測對不上帳，或什麼都沒判出來 |
+| 2 | 用法錯誤；畫面資料或情境清單讀不了、不合格式（包括 `scenarioFormatVersion` 不是 1，或 `requiredRules.XamlFit` 點名這個版本沒有的規則）；或情境清單是另一個情境的 |
+| 3 | **結果不可信** —— 指紋對不上、紀錄少了清單要求的控制項、量測對不上帳，或什麼都沒判出來 |
 
 `--fail-on` 在這裡刻意沒有作用：每一筆違規都是觀測到的事實，沒有 warn 這一級可以把閘門搬過去。
 

@@ -39,6 +39,10 @@ internal static class ScreenCommand
             .FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null) { Console.Error.WriteLine($"the same screen file was given twice: {duplicate.First()}"); return 2; }
 
+        // 三份輸入各自讀、各自講是哪一份壞了 —— 以前全部說「cannot read screen data」，
+        // 情境清單寫錯的人會去查畫面資料（2026-12-24 稽核）。三種都是輸入錯誤（exit 2，共用格式 1.7）。
+        // ⚠ 不是 exit 3：exit 3 的意思是「量測不可信」，而這裡連資料都還沒進來。
+        static bool Unreadable(Exception e) => e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException;
         List<ScreenRecording> screens;
         ScreenFingerprint expected;
         ScenarioPolicy policy;
@@ -49,16 +53,53 @@ internal static class ScreenCommand
                 using var input = File.OpenRead(path);
                 return ScreenRecording.Read(input, path);
             })];
+        }
+        catch (Exception e) when (Unreadable(e))
+        {
+            Console.Error.WriteLine($"cannot read screen data: {CheckDiagnostics.ConsoleSafe(e.Message)}");
+            return 2;
+        }
+        try
+        {
             using var fingerprint = File.OpenRead(opts.ExpectFingerprintPath);
             expected = ScreenRecording.ReadFingerprint(fingerprint);
+        }
+        catch (Exception e) when (Unreadable(e))
+        {
+            Console.Error.WriteLine($"cannot read the expected fingerprint {CheckDiagnostics.ConsoleSafe(opts.ExpectFingerprintPath)}: {CheckDiagnostics.ConsoleSafe(e.Message)}");
+            return 2;
+        }
+        try
+        {
             using var expectations = File.OpenRead(opts.ExpectationsPath);
             policy = ScenarioPolicy.Read(expectations);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        catch (Exception e) when (Unreadable(e))
         {
-            // 讀不到、壞掉、版本讀不懂、已知欄位無效 → 輸入錯誤（exit 2，共用格式 1.7）。
-            // ⚠ 不是 exit 3：exit 3 的意思是「量測不可信」，而這裡連資料都還沒進來。
-            Console.Error.WriteLine($"cannot read screen data: {e.Message}");
+            Console.Error.WriteLine($"cannot read the scenario list {CheckDiagnostics.ConsoleSafe(opts.ExpectationsPath)}: {CheckDiagnostics.ConsoleSafe(e.Message)}");
+            return 2;
+        }
+
+        // 清單點名的規則這個版本給不出來 —— 清單與工具版本對不上，是輸入錯誤（exit 2，上游 scenario.schema.json）。
+        // ⚠ 不要降級成警告：清單要的那條規則沒判，而這支照樣 exit 0 的話，四支合起來的報告就少一條判定、看不出少了哪一條。
+        if (policy.UnsupportedRules() is { Count: > 0 } unsupported)
+        {
+            Console.Error.WriteLine(
+                $"the scenario list asks {ScenarioPolicy.ToolName} for rule(s) this version does not have: " +
+                string.Join(", ", unsupported.Select(CheckDiagnostics.ConsoleSafe)) + $" (this version has {ScenarioPolicy.RuleName})");
+            return 2;
+        }
+
+        // 清單與畫面資料講的不是同一個情境 —— 檔案都讀得起來，但配錯了對。
+        // ⚠ exit 2 不是 exit 3（以前是 3）：不是「量到的不可信」，是「你給錯檔了」（上游綱要：
+        //   「A screen whose scenario does not match this list is a usage error, not a failure」）。
+        //   排在指紋前面：輸入錯誤先講，不然配錯檔的人會先看到一句「指紋對不上」而去查錯地方。
+        var otherScenario = screens.FirstOrDefault(s => s.Combination.Scenario != policy.Scenario);
+        if (otherScenario is not null)
+        {
+            Console.Error.WriteLine(
+                $"{CheckDiagnostics.ConsoleSafe(otherScenario.Path)} records scenario '{CheckDiagnostics.ConsoleSafe(otherScenario.Combination.Scenario)}', " +
+                $"but {CheckDiagnostics.ConsoleSafe(opts.ExpectationsPath)} is the scenario list for '{CheckDiagnostics.ConsoleSafe(policy.Scenario)}'");
             return 2;
         }
 
@@ -68,15 +109,22 @@ internal static class ScreenCommand
         if (mismatched is not null)
         {
             Console.Error.WriteLine(opts.Lang.Note("result not trustworthy: the screen data does not match the expected fingerprint " +
-                $"({mismatched.Path})"));
+                $"({CheckDiagnostics.ConsoleSafe(mismatched.Path)})"));
             return 3;
         }
 
-        var scenarios = screens.Where(s => s.Combination.Scenario != policy.Scenario).ToList();
-        if (scenarios.Count > 0)
+        // 必要控制項少交 → exit 3。**這是整份情境清單最重要的一格**（上游綱要：「the only thing standing between
+        // a short recording and a green run」）。匯出端自己決定交幾個控制項，少交一個，這支只會看到更少的格子 ——
+        // 而判定率反而**上升**（綱要的實測：少一個控制項，50.0% → 66.7%）。
+        // ⚠ 2026-12-24 稽核之前這支讀了 requiredControls 卻從來沒用：清單要 save 與 cancel、紀錄只有 save，exit 0。
+        //   XamlContrast、XamlKeys 早就是 exit 3，XamlA11y 拿它判 task-node-unreachable。
+        foreach (var screen in screens)
         {
-            Console.Error.WriteLine(opts.Lang.Note("result not trustworthy: the scenario list is for " +
-                $"'{policy.Scenario}' but the screen data is for '{scenarios[0].Combination.Scenario}'"));
+            var missing = policy.MissingFrom(screen.Controls.Select(c => c.Id));
+            if (missing.Count == 0) continue;
+            Console.Error.WriteLine(opts.Lang.Note(
+                $"result not trustworthy: {CheckDiagnostics.ConsoleSafe(screen.Path)} is missing {missing.Count} control(s) that the scenario list requires: " +
+                string.Join(", ", missing)));
             return 3;
         }
 
@@ -84,19 +132,26 @@ internal static class ScreenCommand
         if (fontError is not null) { Console.Error.WriteLine(fontError); return 2; }
 
         var result = TextFitAudit.Run(screens, policy, fonts, opts.TolerancePx);
-        Print(result, opts);
+        Print(result, policy, opts);
         return Decide(result, opts.Lang);
     }
 
-    private static void Print(MeasuredFitResult result, CommonOptions opts)
+    private static void Print(MeasuredFitResult result, ScenarioPolicy policy, CommonOptions opts)
     {
         var L = opts.Lang;
         Console.WriteLine(L.Note($"xamlfit screen — {result.Themes.Count} theme(s) recorded ({string.Join(", ", result.Themes)})"));
+        // ⚠ 清單沒點名任何必要控制項時一定要說出來：上面那道「少交 → exit 3」在守的就是它，空的就什麼都沒守
+        //   （上游允許空陣列，所以不是錯；照 XamlKeys 的做法講一句）。
+        Console.WriteLine(policy.RequiredControls.Count == 0
+            ? L.Note($"scenario: {policy.Scenario}  (the list names no required controls, so nothing here checks for a short recording)")
+            : L.Note($"scenario: {policy.Scenario}  ({policy.RequiredControls.Count} required control(s) present in every recording)"));
         Console.WriteLine(L.Note($"measured text: {result.Decided} decided, {result.Gaps.Count} not measured"));
 
         foreach (var v in result.Violations)
         {
-            var overflow = v.OverflowPx is { } px ? L.Note($"  needs {v.NeedsPx:F2} has {v.ActualWidth:F2} (over by {px:F2})") : L.Note("  multi-line");
+            var overflow = v.Kind == MeasuredFitKind.TextWrapped
+                ? L.Note($"  {v.Lines} line(s), but the scenario list says this control is single-line")
+                : v.OverflowPx is { } px ? L.Note($"  needs {v.NeedsPx:F2} has {v.ActualWidth:F2} (over by {px:F2})") : L.Note("  multi-line");
             Console.WriteLine($"  !! FAIL {TextFitAudit.KindSlug(v.Kind)}  [{v.Screen}] {v.ControlId}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
             Console.WriteLine($"     {overflow}");
         }

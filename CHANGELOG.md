@@ -16,8 +16,22 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **XAML 大多讀不進來時不再 exit 0。** 讀不進來的檔一個文字位置都沒有，所以可解析率對它是瞎的：
   1 個正常的檔加 20 個讀不進來的，以前是 `resolution 100%`、exit 0。現在剖析成功的檔佔全部 XAML 不到
   `--min-coverage`（`check` 預設 60）就是 exit 3，門檻與說法跟 XamlKeys 同一道門。`budget` 的下限預設 0，所以只在設了下限時開火。
+- **`screen` 會檢查 `requiredControls`。** 以前讀了這一格卻沒有用：清單要 `save` 與 `cancel`、紀錄只交 `save`，
+  照判、可能 exit 0 —— 少交控制項只會讓「判定了」的比例上升。現在少一個就是 exit 3，點名少了哪些。
+- **`singleLine` 真的會判。** 以前這一格一定要寫、讀進來之後沒有任何地方用，單行的控制項排成兩行照樣通過。
+  現在 `singleLine: true` 而匯出端排成不只一行（觀測到的 `lineCount`，或字串本身帶換行）是新的違規
+  `text-wrapped`；紀錄一行都沒排出來（`lineCount` 0）說不出是不是單行，計成 `unknown-line-count`、不算判過。
+- **情境清單照上游 `scenario.schema.json` 讀。** `scenarioFormatVersion` 必填、只收 1（以前不看）；
+  `requiredRules.XamlFit` 讀進來，點名這個版本沒有的規則是 exit 2（以前不看）；`controls` 底下省略的欄位取
+  最嚴的預設，只寫了別支工具欄位（例如 `textContrast`）的控制項不再讓整份 exit 2 —— 一份清單四支共用。
+- **`screen` 的情境對不上改成 exit 2**（以前 3）：給錯檔是用法錯誤，不是量測不可信，四支同一個答案。
+  畫面資料、指紋、情境清單讀不了時，訊息現在說得出是哪一份。
 
 ### Upgrading
+- **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。
+  `requiredControls` 列的每一個控制項，紀錄裡都要有，不然 exit 3。`singleLine: true` 的控制項排成兩行
+  現在是 exit 1（`text-wrapped`）—— 以前那一格沒有作用，如果它其實可以換行，改成 `false`。
+  情境對不上從 exit 3 改成 exit 2。
 - **`check`／`budget` 可能從 0 或 1 變成 3**：專案裡有讀不進來的 `.resx`／`.resw`（以前那些語言根本沒檢查），
   或讀不進來的 XAML 多到剖析成功的不到 `--min-coverage`。修好那些檔，或用 `--exclude` 把它們排出掃描範圍。
 

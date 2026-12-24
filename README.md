@@ -750,15 +750,33 @@ verify costs a release where the German build is cut off. Those are not the same
 
 ### Policy comes from the scenario list, never from the data
 
-`--expectations` is a version-controlled file that says which controls may be ellipsised:
+`--expectations` is a version-controlled file that says which controls may be ellipsised and which
+must stay on one line. It is the [shared scenario list](schemas/scenario.schema.json), one file for
+all four tools:
 
 ```json
-{ "scenario": "preferences", "requiredControls": ["save"],
-  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } } }
+{ "scenarioFormatVersion": 1, "scenario": "preferences", "requiredControls": ["save"],
+  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } },
+  "requiredRules": { "XamlFit": ["text-fits"] } }
 ```
 
-A control the list does not declare is `no-policy` — counted, not passed. "Nobody said" cannot get a
-default, because either default is wrong in one direction.
+- **`requiredControls`** is checked: a recording that is missing one of them exits **3**. The exporter
+  decides how many controls it hands over, and handing over fewer would otherwise only make the
+  decided share go *up*.
+- **`singleLine: true`** is judged: a control the exporter laid out on more than one line (its
+  observed `lineCount`, or a line break in the string itself) is a `text-wrapped` finding. A
+  recording that laid out no line at all (`lineCount` 0) cannot say, and is counted as
+  `unknown-line-count` — never guessed as one line.
+- A field left out takes the strict answer the format defines (`ellipsisAllowed` false, `singleLine`
+  false), so a control that only carries another tool's field (say XamlContrast's `textContrast`)
+  reads fine.
+- `requiredRules.XamlFit` may name `text-fits`, the one rule this command has; anything else exits 2.
+  The other tools' entries are theirs, and are not read.
+- `scenarioFormatVersion` must be 1, and the recordings must be of the list's `scenario`; otherwise
+  exit 2 — the wrong file was passed, which is a usage error, not an untrustworthy measurement.
+
+A control the list does not declare at all is `no-policy` — counted, not passed. "Nobody said" cannot
+get a default, because either default is wrong in one direction.
 
 The screen data has no say in this, and not because this command politely ignores it: the shared
 format declares `ellipsisAllowed` and `singleLine` as properties that **may not appear** in a
@@ -775,6 +793,7 @@ an absence of a problem — the count is how you see how many places you signed 
 | `no-text-section` | this exporter does not measure text here (shared format §1.9: an absent section means "not measured", never "measured and fine") |
 | `no-policy` | the scenario list does not declare this control |
 | `unverified-fit` | the exporter says it fits and this tool could not cross-check the width |
+| `unknown-line-count` | the list says single-line, and the recording laid out no line (`lineCount` 0), so whether it is single-line cannot be told |
 | `clipped-elsewhere` | really cut off, but the control itself is wide enough — something outside it did the cutting, and the recording does not say what. Blaming this control would send someone to widen a button that is already wide enough |
 
 The last one is the only place this command knowingly lets a real clipping through the gate. Naming
@@ -787,8 +806,8 @@ own roadmap wants a parent chain.
 |---|---|
 | 0 | every declared control with a text measurement fits |
 | 1 | findings |
-| 2 | usage error, or screen data that could not be read or does not match the format |
-| 3 | **result not trustworthy** — the fingerprint does not match, the scenario list is for another scenario, the measurements disagree, or nothing was decided at all |
+| 2 | usage error, screen data or a scenario list that could not be read or does not match its format (including a `scenarioFormatVersion` other than 1, or `requiredRules.XamlFit` naming a rule this version does not have), or a scenario list for another scenario |
+| 3 | **result not trustworthy** — the fingerprint does not match, a recording is missing a control the list requires, the measurements disagree, or nothing was decided at all |
 
 `--fail-on` has no effect here, on purpose: every finding is an observed fact, so there is no warn
 level to move the gate to.

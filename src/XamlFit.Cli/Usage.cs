@@ -110,7 +110,8 @@ internal static class Usage
               Two spellings, both supported: `xamlfit screen --screen <f> …` and
               `xamlfit --screen <f> …`. The second is the shape all four tools share.
               --screen <path>      One screen recording (shared screen format). Repeatable; required.
-              --expectations <f>   The scenario list: which controls may be ellipsised. Required.
+              --expectations <f>   The scenario list: which controls may be ellipsised or must stay
+                                   on one line, and which controls a recording must contain. Required.
               --expect-fingerprint <f>
                                    The fingerprint the recordings must carry. Required.
               --tolerance <px>     How far this tool's own recomputed width may differ from the
@@ -127,8 +128,10 @@ internal static class Usage
 
               Policy comes only from --expectations, never from the screen data: the shared format
               forbids ellipsisAllowed and singleLine in a recording, so data cannot open the gate.
-              A fingerprint mismatch, nothing decided, or disagreeing measurements all exit 3 —
-              untrustworthy, which is not the same as clean. --fail-on does not apply here: every
+              A fingerprint mismatch, a recording missing a required control, nothing decided, or
+              disagreeing measurements all exit 3 — untrustworthy, which is not the same as clean.
+              A scenario list for another scenario, of a scenarioFormatVersion other than 1, or naming
+              a rule this version does not have in requiredRules.XamlFit exits 2. --fail-on does not apply here: every
               finding is an observed fact, so there is no warn level to move.
 
             WHAT THE TOOL CANNOT SEE, AND HOW TO TELL IT (xamlfit.config.json)
