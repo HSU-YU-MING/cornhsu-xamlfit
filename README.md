@@ -88,7 +88,8 @@ from 1,277 to 1,555 localizable sites, QuillNest from 685 to 746, still 45.2% an
 
 Read that table as two groups.
 
-**Applications** range from 45% to 100%. What blocks the rest is concrete and printed:
+**Applications** range from 0% to 100%: the first five from 45% to 100%, the five added last from
+0% to 38%. What blocks the rest is concrete and printed:
 a custom panel the tool has never heard of (Playnite's `GridEx`), controls whose width only
 exists at run time (ScreenToGif's number boxes, colour pickers and drop-downs filled from code —
 declare them with `controlWidths`), a row whose neighbour is data-bound, `SharedSizeGroup` columns.
@@ -1212,7 +1213,7 @@ it prints are untrusted input).
 | `config` | next to `root` | `xamlfit.config.json` |
 | `baseline` | none | ratchet file: only new findings fail |
 | `pseudo` | `false` | simulate expansion instead of real translations (never fails the job) |
-| `fail-on` | config, else `fail` | `fail` or `warn` |
+| `fail-on` | `fail` | `fail` or `warn` (the config file has no setting for this) |
 | `min-coverage` | config, else 60 | resolution floor; below it the job exits 3 |
 | `sarif` | `false` | upload SARIF to code scanning (needs `security-events: write`) |
 | `comment` | `true` | post the report as a PR comment (needs `pull-requests: write`; without it the comment is skipped, the gate still works) |
@@ -1220,6 +1221,10 @@ it prints are untrusted input).
 | `artifact-name` | `xamlfit-report` | artifact name, and the code-scanning category when the action runs twice in one run |
 
 The path is passed after `--`, so a folder named like a flag is still scanned as a folder.
+
+The tool is installed from an empty folder under `$RUNNER_TEMP`, not from your workspace, so a
+`nuget.config` in the repository (which is part of every pull request) does not decide where the
+package comes from. A private feed belongs in the runner's user-level NuGet config.
 
 Suppress a single slot with a reason — the reason is required, and suppressed slots are counted:
 
@@ -1236,7 +1241,9 @@ between, so it can be stacked with `xamlcontrast-ignore` and the like; a comment
 [XamlContrast](https://www.nuget.org/packages/Cornhsu.XamlContrast) audits WCAG contrast in the
 same XAML, [XamlKeys](https://www.nuget.org/packages/Cornhsu.XamlKeys) audits resource-key
 scope, and [XamlA11y](https://www.nuget.org/packages/Cornhsu.XamlA11y) finds controls a screen reader
-cannot name or a keyboard cannot reach. Same exit-code contract, same baseline shape, same mental model.
+cannot name or a keyboard cannot reach. Same exit codes (0 pass, 1 findings, 2 usage error, 3 not
+trustworthy) and the same ratchet — a committed baseline of known findings — though each tool's
+baseline file is its own, and one tool does not read another's.
 [All four in one job](https://github.com/HSU-YU-MING/cornhsu-xamla11y/blob/main/docs/four-tools.md).
 
 ## Licence

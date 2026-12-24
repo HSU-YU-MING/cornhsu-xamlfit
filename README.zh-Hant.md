@@ -70,7 +70,7 @@ XamlFit 讀你的 XAML，算出每段文字實際有幾個像素，拿真實的�
 
 這張表要分兩群看。
 
-**應用程式**從 45% 到 100%。卡住的原因都很具體，而且會印出來：工具沒見過的自訂面板
+**應用程式**從 0% 到 100%：前五個是 45% 到 100%，最後加的五個是 0% 到 38%。卡住的原因都很具體，而且會印出來：工具沒見過的自訂面板
 （Playnite 的 `GridEx`）、寬度要到執行期才知道的控制項（ScreenToGif 的數值框、顏色選擇器、程式碼填項目的下拉選單 ——
 用 `controlWidths` 宣告）、同一排的鄰居是綁資料的、`SharedSizeGroup` 的欄。
 最後加的五個大多沒有寬度可以對：NETworkManager 與 HandBrake 的視窗依內容或執行期還原的大小決定寬度（各 1,727 與 520 個位置「沒有寬度上限」）；
@@ -958,7 +958,7 @@ Action 會自己裝 .NET 與工具、跑 `xamlfit check`、把每一筆 finding 
 | `config` | `root` 旁邊 | `xamlfit.config.json` |
 | `baseline` | 無 | 棘輪檔：只有新的 finding 會擋 |
 | `pseudo` | `false` | 不用譯文、模擬膨脹（永遠不讓 job 紅） |
-| `fail-on` | 設定檔，否則 `fail` | `fail` 或 `warn` |
+| `fail-on` | `fail` | `fail` 或 `warn`（設定檔沒有這一項） |
 | `min-coverage` | 設定檔，否則 60 | 解析度下限，低於它 job exit 3 |
 | `sarif` | `false` | 把 SARIF 上傳到 code scanning（要 `security-events: write`） |
 | `comment` | `true` | 把報告貼成 PR 留言（要 `pull-requests: write`；沒有的話留言略過，gate 照常） |
@@ -966,6 +966,9 @@ Action 會自己裝 .NET 與工具、跑 `xamlfit check`、把每一筆 finding 
 | `artifact-name` | `xamlfit-report` | artifact 名稱；同一個 run 跑兩次時也是 code scanning 的 category |
 
 路徑放在 `--` 後面傳，資料夾名字長得像旗標也照樣當資料夾掃。
+
+工具是在 `$RUNNER_TEMP` 底下的空資料夾裡裝的，不在 workspace 裡：repo 裡的 `nuget.config`（每個 pull request
+都改得到）不會決定套件從哪裡來。私有 feed 請放在 runner 的使用者層級 NuGet 設定裡。
 
 壓掉單一位置要寫理由 —— 理由必填，而且被壓掉的會計數：
 
@@ -981,7 +984,8 @@ Action 會自己裝 .NET 與工具、跑 `xamlfit check`、把每一筆 finding 
 [XamlContrast](https://www.nuget.org/packages/Cornhsu.XamlContrast) 稽核同一份 XAML 的
 WCAG 對比度，[XamlKeys](https://www.nuget.org/packages/Cornhsu.XamlKeys) 稽核資源鍵的作用域，
 [XamlA11y](https://www.nuget.org/packages/Cornhsu.XamlA11y) 找螢幕閱讀器念不出來、鍵盤到不了的控制項。
-同一套退出碼契約、同一種 baseline 形狀、同一個心智模型。
+同一套退出碼（0 通過、1 有發現、2 用法錯誤、3 不可信），同一種棘輪做法 —— 進版控的已知問題 baseline ——
+但每支工具的 baseline 檔是自己的，一支不讀另一支的。
 [四支放在同一個 job](https://github.com/HSU-YU-MING/cornhsu-xamla11y/blob/main/docs/four-tools.md)（英文）。
 
 ## 授權

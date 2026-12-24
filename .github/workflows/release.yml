@@ -18,19 +18,35 @@ jobs:
           dotnet-version: '10.0.x'
 
       # 版本號的唯一真相源是 tag。csproj 固定寫 0.0.0-dev，這裡覆寫。
+      # tag 的 glob 只管開頭（v1.2.3 後面接什麼都觸發）：不是 SemVer 的就在這裡停，
+      # 不然 `;` 之類的字會跟著 -p:Version= 變成 MSBuild 的另一個屬性
       - id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag $GITHUB_REF_NAME is not v<SemVer>"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # ⚠ 版本號一律經 env 進 shell，不要寫成 run: 裡的 ${{ … }}（2026-12-24 稽核）。
+      #   它來自 tag 名稱，tag 的 glob 只管開頭：v1.2.3$(…) 照樣觸發，展開在 run: 裡就會被 shell 執行，
+      #   而這個 job 拿得到 OIDC 換來的發版金鑰。DataFileTests.The_release_workflow_never_interpolates_into_a_shell_script 守著。
       # 套件推上去之前先抽好 Release 的內容：那之後才失敗就救不回來
-      - run: bash scripts/release-notes.sh "${{ steps.version.outputs.version }}" > /dev/null
+      - run: bash scripts/release-notes.sh "$VERSION" > /dev/null
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
 
-      - run: dotnet build XamlFit.slnx -c Release -p:Version=${{ steps.version.outputs.version }}
+      - run: dotnet build XamlFit.slnx -c Release "-p:Version=$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
       - run: dotnet test XamlFit.slnx -c Release --no-build
       - run: bash scripts/verify-demo.sh
       - run: bash scripts/verify-budget.sh
       - run: bash scripts/verify-cli.sh
 
-      - run: dotnet pack src/XamlFit.Cli/XamlFit.Cli.csproj -c Release -o ./artifacts -p:Version=${{ steps.version.outputs.version }}
+      - run: dotnet pack src/XamlFit.Cli/XamlFit.Cli.csproj -c Release -o ./artifacts "-p:Version=$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
 
       # Trusted Publishing：OIDC 換臨時金鑰，沒有長效 API key、沒有 repo secret。
       # ⚠ 釘 commit SHA，不要改回 @v1。
@@ -39,7 +55,9 @@ jobs:
         with:
           user: Cornhsu
 
-      - run: dotnet nuget push ./artifacts/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --skip-duplicate
+      - run: dotnet nuget push ./artifacts/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
 
   # GitHub Release：使用者釘確切版本，Releases 頁是看得到「這版改了什麼」的地方。內容取自 CHANGELOG。
   # 另外一個 job：推套件的那個拿得到 OIDC，不需要能寫 repo；這個能寫 repo，拿不到 OIDC。

@@ -46,6 +46,12 @@ This project follows [Semantic Versioning](https://semver.org/).
   對中日韓的字是錯的（WPF 拿 Yu Gothic UI、Microsoft JhengHei UI 這一類補）。只改建議那一句，判定不變。
 - `--help`：`resources` 與 `screen` 的 `--lang` 不再說它管 Markdown／JSON／SARIF／MSBuild／CSV（這兩個指令不寫報告檔）；
   `xamlfit --rules` 那一行補上 `[--lang en|zh-Hant]`。README 寫明 `--rules` 只收 `--lang`。
+- Action 的 `fail-on` 說明改成實話：設定檔沒有這一項，省略就是 `fail`（以前說「省略就用設定檔的值」）。
+- README 改成實話：「應用程式從 45% 到 100%」跟表對不上（最後加的五個是 0%～38%）；「同一種 baseline 形狀」
+  改成「同一套退出碼、同一種棘輪做法，但每支的 baseline 檔是自己的」。
+- CI：「壞的 input 被拒」「Linux 上 export-fonts 被拒」兩條以前只看步驟有沒有失敗（任何原因都綠），
+  現在斷言是被那個 input 擋下、而且什麼都還沒裝；另外加一份指向不存在來源的 workspace `nuget.config`，
+  Action 照樣裝得起來。
 - README 與 `--help` 的 `check` exit 3 清單補齊：以前漏了「幾乎不是 WPF」「一個可在地化的位置都沒有」
   「有譯文卻一筆都沒量到」三種（加上這一版新加的兩種）。
 
@@ -62,6 +68,12 @@ This project follows [Semantic Versioning](https://semver.org/).
   量過最大的真實度量檔約 38 MB。
 - **設定檔問題清單與度量檔的 `generatedOn` 逃掉再印**（`check`／`budget` 的 `metrics:` 那一行、`fonts list`）。
   以前一個叫 `##vso[…]` 的屬性名或日期欄位原樣印到 CI 的 log。
+- **GitHub Action 不在 workspace 裡裝工具。** `dotnet tool install` 會讀目前資料夾往上每一層的 `nuget.config`，
+  而 workspace 裡那份是 pull request 的一部分 —— 一行設定就能讓 runner 從別人的 feed 裝一個同名套件來跑。
+  現在在 `$RUNNER_TEMP` 底下的空資料夾裡裝；私有 feed 請放在 runner 的使用者層級 NuGet 設定。
+- **Action 的 `version` 以 `-` 開頭會被拒收**（以前會被 `dotnet tool install` 當成旗標）。
+- **發版流程的版本號經 env 進 shell**，不再在 `run:` 裡展開 `${{ … }}`；tag 不是 `v<SemVer>` 就在第一步停。
+  （tag 的 glob 只管開頭，`v1.2.3$(…)` 這種名字照樣觸發，而那個 job 拿得到發版金鑰。）
 
 ### Upgrading
 - **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。
@@ -71,6 +83,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **`check --write-baseline`** 在不可信的專案上從 exit 0 變成 3、不寫檔；配 `--baseline` 或報告旗標從 0 變成 2。
   CI 裡如果有「先 `--write-baseline` 再看報告」寫在同一行的，拆成兩次執行。
 - **`fonts export --out`** 指向不存在的資料夾從 0（自動建）變成 2：先 `mkdir`。
+- **GitHub Action**：私有 feed 寫在 repo 的 `nuget.config` 裡、靠它裝 XamlFit 的，改寫到 runner 的使用者層級
+  NuGet 設定（`~/.nuget/NuGet/NuGet.Config`、`%APPDATA%\NuGet\NuGet.Config`）。
 - **`check --pseudo --fail-on warn`** 從 1 變成 0；**`check --source-only --culture X`** 從 0 變成 2。
 - 設定檔的 `metrics`／`resx` 寫成網路路徑的，從「照讀」變成 exit 2：改成本機路徑。
 - **`check`／`budget` 可能從 0 或 1 變成 3**：專案裡有讀不進來的 `.resx`／`.resw`（以前那些語言根本沒檢查），
