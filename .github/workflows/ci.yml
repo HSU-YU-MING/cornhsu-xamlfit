@@ -86,10 +86,15 @@ jobs:
       - name: Pack this branch's CLI into a local feed (user-level NuGet config)
         run: |
           dotnet pack src/XamlFit.Cli/XamlFit.Cli.csproj -c Release -o ci-feed -p:Version=0.0.0-ci
-          if [ "$RUNNER_OS" = "Windows" ]; then cfg="$(cygpath -u "$APPDATA")/NuGet/NuGet.Config"; else cfg="$HOME/.nuget/NuGet/NuGet.Config"; fi
+          # Windows：bash 看得懂的路徑拿來建檔，交給 dotnet 的兩個路徑都轉成 Windows 寫法（照 XamlKeys 的 ci.yml）。
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cfg="$(cygpath -u "$APPDATA")/NuGet/NuGet.Config"; cfgArg="$(cygpath -w "$cfg")"; feed="$(cygpath -w "$PWD/ci-feed")"
+          else
+            cfg="$HOME/.nuget/NuGet/NuGet.Config"; cfgArg="$cfg"; feed="$PWD/ci-feed"
+          fi
           mkdir -p "$(dirname "$cfg")"
           [ -f "$cfg" ] || printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>\n' > "$cfg"
-          dotnet nuget add source "$PWD/ci-feed" --name ci --configfile "$cfg"
+          dotnet nuget add source "$feed" --name ci --configfile "$cfgArg"
           printf '<configuration><packageSources><clear /><add key="hostile" value="https://nuget.invalid/v3/index.json" /></packageSources></configuration>\n' > nuget.config
 
       # 示範專案是刻意做壞的：gate 一定要紅，而且報告與註記要在紅之前就出去
@@ -188,10 +193,15 @@ jobs:
       - name: Pack this branch's CLI into a local feed (user-level NuGet config)
         run: |
           dotnet pack src/XamlFit.Cli/XamlFit.Cli.csproj -c Release -o ci-feed -p:Version=0.0.0-ci
-          if [ "$RUNNER_OS" = "Windows" ]; then cfg="$(cygpath -u "$APPDATA")/NuGet/NuGet.Config"; else cfg="$HOME/.nuget/NuGet/NuGet.Config"; fi
+          # Windows：bash 看得懂的路徑拿來建檔，交給 dotnet 的兩個路徑都轉成 Windows 寫法（照 XamlKeys 的 ci.yml）。
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cfg="$(cygpath -u "$APPDATA")/NuGet/NuGet.Config"; cfgArg="$(cygpath -w "$cfg")"; feed="$(cygpath -w "$PWD/ci-feed")"
+          else
+            cfg="$HOME/.nuget/NuGet/NuGet.Config"; cfgArg="$cfg"; feed="$PWD/ci-feed"
+          fi
           mkdir -p "$(dirname "$cfg")"
           [ -f "$cfg" ] || printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>\n' > "$cfg"
-          dotnet nuget add source "$PWD/ci-feed" --name ci --configfile "$cfg"
+          dotnet nuget add source "$feed" --name ci --configfile "$cfgArg"
           printf '<configuration><packageSources><clear /><add key="hostile" value="https://nuget.invalid/v3/index.json" /></packageSources></configuration>\n' > nuget.config
 
       # Save 的德文用 Segoe UI 12 量是 83.6 px，放在 60 寬裡：gate 一定要紅
