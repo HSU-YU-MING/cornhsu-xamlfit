@@ -473,8 +473,10 @@ public class MeasuredTextTests
     [Fact]
     public void No_recordings_at_all_decide_nothing()
     {
-        // 0 份紀錄 → 0 判定。screen 的 Decide 把 Decided == 0 當成 exit 3；
-        // 這裡要是被「優化」成直接回一個空的通過，CLI 那一側就會拿到一個什麼都沒看的綠燈。
+        // 0 份紀錄 → 0 判定，而且涵蓋率是 0 不是 100（「0 個裡全部都看過」不能讀成滿分）。
+        // ⚠ 這條守的是 CoveragePercent；空輸入下 Decided 本來就是 0。
+        //   screen 把 Decided == 0 當成 exit 3 那條（ScreenCommand.Decide）由 verify-cli.sh 的
+        //   「screen, nothing decided is not a pass」（missing.json）實跑守住 —— 測試專案不參考 CLI。
         using var policyInput = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(NoEllipsis));
         var result = TextFitAudit.Run([], ScenarioPolicy.Read(policyInput), Fonts());
 
@@ -529,12 +531,15 @@ public class MeasuredTextTests
     [Fact]
     public void A_finding_keeps_its_chinese_and_emoji_text_as_recorded()
     {
-        // 報告印的是使用者自己的介面文字：不能在路上被截斷成半個代理對，或被正規化掉
-        var text = "中🚀AB";
+        // 報告印的是使用者自己的介面文字：不能在路上被截斷成半個代理對，或被正規化掉。
+        // ⚠ 尾巴的 e + U+0301（組合用的重音符）是為了讓正規化看得出來：NFC 會把它併成一個 é，
+        //   NFKC 也會。只有「中🚀AB」的話，做了正規化字串也一模一樣，這條擋不到。
+        var text = "中🚀ABe\u0301";
         var result = Run(Screen(Text(text, requiredWidth: 300, actualWidth: 20, clipped: true)), NoEllipsis);
 
         var finding = Assert.Single(result.Violations);
         Assert.Equal(text, finding.Text);
+        Assert.Equal(text.Length, finding.Text.Length);
         Assert.False(finding.WidthVerified, "🚀 量不到，寬度是匯出端說的、沒有驗過");
     }
 }

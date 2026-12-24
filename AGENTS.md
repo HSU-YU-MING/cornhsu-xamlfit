@@ -543,7 +543,7 @@ dotnet test XamlFit.slnx -c Release          # 1,340 個單元測試（本機沒
 dotnet format XamlFit.slnx --verify-no-changes   # CI 的一關，不過直接紅（見下面「dotnet format 是 CI 的一關」）
 bash scripts/verify-demo.sh                  # 示範專案：預期 exit 1 + 五種判定各一個
 bash scripts/verify-budget.sh                # budget 不擋門 + 每列都有具名 status
-bash scripts/verify-cli.sh                   # 138 條 CLI 路徑的退出碼
+bash scripts/verify-cli.sh                   # 143 條 CLI 路徑的退出碼
 bash scripts/verify-readme-facts.sh          # README 的 Action 範例釘的版本 = CHANGELOG 最新版（--update 重貼）
 AVALONIA_TELEMETRY_OPTOUT=1 dotnet run -c Release --project prototype/AvaloniaOracle -- --layout   # 61 案 vs 真的 Avalonia（三個平台都跑得起來）；有 OVER 或 wrong 就要修。AVALONIA_ORACLE_THEME=fluent|simple|semi 三套各跑一次（2026-12-23：59／59／58 一致、0 OVER）；換主題的內距表用 --chrome-json 重產，Semi 要加 AVALONIA_ORACLE_UNION_KEYS（坑 203）
 dotnet build -c Release prototype/AvaloniaDesktop && prototype/AvaloniaDesktop/bin/Release/net10.0/fitdesktop <out> [--no-inter] && node prototype/AvaloniaDesktop/compare.cjs <out>/chrome.json   # 同一張外框表改在真的桌面視窗量（不是 headless），會一直開關視窗；只用 Fluent（坑 214）

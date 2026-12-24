@@ -459,9 +459,68 @@ run 2 "fonts export, only unreadable font files" fonts export --from "$TMP/bad-f
 expect_output 'no metrics extracted from 2 file(s)'
 if [ -e "$TMP/m.json" ]; then echo "FAIL: a failed fonts export left a metrics file behind"; fail=1; fi
 run 2 "fonts export, unknown argument" fonts export --frobnicate
+# ⚠ 缺值的三條都要比對訊息：--from "$TMP/bad-fonts" 本身就是 exit 2（字型讀不了），
+#   沒給 --from 時在 Linux 會掃 /usr/share/fonts 最上層、找不到字型也是 exit 2 ——
+#   只看退出碼的話，把缺值的檢查拿掉這幾條照樣綠。
 run 2 "fonts export, --from needs a value" fonts export --from
+expect_output '--from needs a path'
 run 2 "fonts export, --family needs a value" fonts export --from "$TMP/bad-fonts" --family
+expect_output '--family needs a name'
 run 2 "fonts export, --out needs a value" fonts export --from "$TMP/bad-fonts" --out
+expect_output '--out needs a path'
+
+# ===== 設定檔的 elementLanguage 與 avalonia.defaultFontFamily 真的接到量測 =====
+# ConfigKeysTests 只證明 JSON 讀得到；測試專案不參考 CLI，所以「讀到了卻沒交給掃描器」只有實跑看得到。
+
+# elementLanguage 決定 WPF 用哪一串補字字型（FontFallback）。度量檔是當場合成的假數字（不是任何真字型的度量）：
+#   一支只畫 ASCII 的預設字型，加上一支叫 Yu Gothic UI、只畫漢字的。
+#   en-US（預設）的漢字補字清單第一支就是 Yu Gothic UI → 量得到；
+#   zh-Hant 的清單裡沒有 Yu Gothic UI → 漢字畫不出來 → 不可信。
+#   設定檔的值沒交給掃描器的話，兩邊都會是 en-US，第二條會變綠。
+mkdir -p "$TMP/lang"
+lang_face() {   # lang_face <家族名> <ranges>
+  printf '{"family":"%s","weight":400,"style":"Normal","stretch":"Normal","unitsPerEm":1000,"ascender":800,"descender":-200,"lineGap":0,"defaultAdvance":500,"ranges":[%s]}' "$1" "$2"
+}
+printf '{"schemaVersion":1,"generatedBy":"verify-cli","generatedOn":"2026-12-24","fonts":[%s,%s]}' \
+  "$(lang_face 'Latin Only' '[32,126,500]')" "$(lang_face 'Yu Gothic UI' '[19968,40959,1000]')" \
+  > "$TMP/lang/xamlfit.fonts.json"
+cat > "$TMP/lang/Main.xaml" <<'XEOF'
+<Window x:Class="Demo.Main" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Demo" Width="300">
+  <TextBlock Text="儲存檔案" Width="100"/>
+</Window>
+XEOF
+printf '{ "defaultFontFamily": "Latin Only" }' > "$TMP/lang/xamlfit.config.json"
+run 0 "config without elementLanguage: Han falls back to Yu Gothic UI (en-US)" check "$TMP/lang" --source-only
+expect_output 'measurements     1'
+printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "zh-Hant" }' > "$TMP/lang/xamlfit.config.json"
+run 3 "config elementLanguage zh-Hant: the fallback list changes" check "$TMP/lang" --source-only
+expect_output 'characters with no metrics: U+5132'
+printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "culture", "sourceCulture": "zh-TW" }' > "$TMP/lang/xamlfit.config.json"
+run 3 "config elementLanguage culture follows sourceCulture" check "$TMP/lang" --source-only
+expect_output 'characters with no metrics: U+5132'
+
+# avalonia.defaultFontFamily：沒宣告是「點名、不分析」（exit 3），宣告了才量（內嵌的 Inter 度量）
+mkdir -p "$TMP/av"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/av/"
+cat > "$TMP/av/App.axaml" <<'AEOF'
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Demo.App">
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+</Application>
+AEOF
+avalonia_file "$TMP/av/View.axaml"
+printf '{ }' > "$TMP/av/xamlfit.config.json"
+run 3 "config without avalonia.defaultFontFamily: Avalonia is named, not analysed" check "$TMP/av" --source-only
+expect_output 'set avalonia.defaultFontFamily'
+printf '{ "avalonia": { "defaultFontFamily": "Inter" } }' > "$TMP/av/xamlfit.config.json"
+run 0 "config avalonia.defaultFontFamily: Avalonia files are measured" check "$TMP/av" --source-only
+expect_output 'avalonia font    Inter'
+expect_output 'measurements     1'
 
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
