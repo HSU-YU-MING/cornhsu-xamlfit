@@ -15,8 +15,8 @@ xamlfit check  ./src --resx ./Resources   # 翻譯之後：真的裝不下就擋
 
 > 需要 **.NET 10 runtime**。解析與量測都是純算術，不相依 WPF、沒有原生二進位。
 >
-> CI 在 **Linux**（Ubuntu 24.04，一般模式與很多 Linux CI 映像檔用的 globalization-invariant 模式各跑一次）
-> 與 **Windows** 上跑：單元測試、示範專案的精確計數、budget 模式、每一條 CLI 路徑。
+> 單元測試在 **Linux**（Ubuntu 24.04，一般模式與很多 Linux CI 映像檔用的 globalization-invariant 模式各跑一次）
+> 與 **Windows** 上都跑。Linux 另外跑示範專案的精確計數、budget 模式、每一條 CLI 路徑；Windows 另外用 runner 自己的字型跑一次 GitHub Action。
 >
 > **WPF、WinUI 3、UWP；Avalonia 在宣告字型之後也量。** MAUI 的檔案會被辨識出來並回報「沒有分析」——
 > 它的控制項內距、預設字型、版面規則都不一樣，拿 WPF 的去算只會得到錯的數字。
@@ -48,7 +48,7 @@ XamlFit 讀你的 XAML，算出每段文字實際有幾個像素，拿真實的�
 下表是 `budget` 的數字。`check` 可以解得更多：它照文件順序排一整排（只需要知道某個位置**前面**的控制項多寬），
 `budget` 則是整排有一個寬度讀不出來就不給數字 —— Playnite 在 `budget` 是 66.2%、在 `check` 是 69.1%。
 
-不寫任何設定檔，直接跑十一個專案：
+不寫任何設定檔，直接跑十五個專案（度量檔用 `--hinted` 匯出）：
 
 | 專案 | 可在地化位置 | 量得到 | 卡住 | 查不到上界 | 可解析率 |
 |---|---:|---:|---:|---:|---:|
@@ -169,8 +169,9 @@ Microsoft Sans Serif、Times New Roman：最大低估 **0.05%**。寫入一支�
 跟別支字型畫的字母連寫的阿拉伯字母（Dubai 沒有 ؿ，由後備字型補）量不到：WPF 每支字型各排一段，兩邊接不起來（照連寫量偏窄到 41%）。
 希伯來文的點寬度 0，後面接點的字母取字型組出來最寬的字形（Arial 的 ע 接 ִ 畫成比較寬的 ע），帶點的字偏寬約 0.5%。
 
-**版面，對照真的 WPF 視窗。** `prototype/LayoutOracle` 把 228 段 XAML 同時交給一個真的（顯示在螢幕外的）
-`Window` 和解析器，比對實際看得見的寬度：**186 案一致、42 案偏保守、0 案高估**；用 `check` 的排法（同一排只算前面的兄弟）是 190／38／0。
+**版面，對照真的 WPF 視窗。** `prototype/LayoutOracle` 把 285 段 XAML 同時交給一個真的（顯示在螢幕外的）
+`Window` 和解析器，比對實際看得見的寬度：**0 案高估**。當時還是 228 段的時候，是 186 案一致、42 案偏保守；
+用 `check` 的排法（同一排只算前面的兄弟）是 190／38／0。
 偏保守的都是刻意的（假設垂直捲軸在場、視窗邊框取最寬的那個縮放比例）。
 上一輪稽核修掉的問題，大部分是這支對照程式抓出來的。它需要 Windows，所以結論另外寫成任何平台都跑得動的單元測試。
 
@@ -250,6 +251,8 @@ ScreenToGif 的第五筆後來也查了，一樣是真的：縮放面板「縮�
   "visibilityConverters": { "BoolToVis": true, "InverseBoolToVis": false }
 }
 ```
+
+照上面宣告 Playnite 的 `GridEx`，可解析率從 66.2% 變成 77.5%。
 
 每次執行的結尾會列出「內距不明」的控制項，依卡住的位置數排序 —— 你一眼就知道哪三行設定值得寫。
 
@@ -390,6 +393,13 @@ jobs:
 單位是**字串**不是 UI 位置：
 
 > **一個字串的預算 = 它最先放不下的那個位置。**
+
+```csv
+key,limit_px,limit_chars,status,font,size,binding_site,source,source_px,headroom_px,…
+Save,64.0,10,measured,Segoe UI,12,MainToolbar.xaml:42,Save,31.4,32.6,…
+Help,,,wraps,Segoe UI,12,About.xaml:9,…
+Unbounded,,,no-declared-limit,,,,…
+```
 
 `limit_px` 是權威，`limit_chars` 只是估計 —— 每個字母寬度不同。狀態欄有四種，永遠不是空白：
 
@@ -605,8 +615,11 @@ xamlfit screen --screen recordings/preferences.de.json \
 
 ### 還缺什麼
 
-0.5 DIP 這個容差**還沒有對真的產出端校準過**，因為那支產出端還不存在 —— 這個入口是照共用格式與它的
-樣本寫的。0.5 是保守的起點：WPF 自己的版面捨入就有 0.5～1.2 DIP 的差。拿到真資料之前不要相信這個數字。
+0.5 DIP 這個容差 2026-12-09 校準過了：用一支跟這支工具各自寫的匯出端（XamlA11y 的 `uiaoracle export-screen`）
+量三個真的 WPF App，41 個畫面、264 筆對帳，238 筆完全一樣，最大 0.32 DIP，同一個匯出端跑三次數字都一樣。沒有完全一樣的那 16 筆都差恰好 0.02 em，
+而且 16 筆都是帶 emoji 的 SemiBold 按鈕文字：emoji 字型只有 Regular，WPF 自己合成粗體、每個字加寬 0.02 em。
+0.14.0 起這支工具也照樣加寬，那 16 筆歸零，0.5 裡面已經沒有已知的系統誤差。但這不表示 0.5 是驗證過的安全值：
+它守的是還沒人發現的誤差，**不要把它調大**。完整紀錄在 `docs/校準紀錄.md`。
 
 高度判得出來了，只要紀錄帶著那一格。格式 1.5 加了 `text.availableHeight`（這段字真正看得到多高，也就是
 `actualWidth` 真正的垂直對應物），兩支產出端現在都會寫，所以「它折成四行、最後一行掉到面板外面」報得出來

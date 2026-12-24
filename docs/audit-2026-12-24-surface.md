@@ -369,7 +369,7 @@ Action 不提供 `budget`、`resources`、`screen`、`--lang`、`--exclude`、`-
 |---|---|---|---|
 | `scripts/verify-demo.sh` | ci、release | 示範專案 exit 1、每種判定的計數 | 否 |
 | `scripts/verify-budget.sh` | ci、release | budget exit 0、CSV 每列都有 status | 否 |
-| `scripts/verify-cli.sh` | ci、release | 約 100 條 CLI 路徑的退出碼與幾句輸出 | 否（要 node） |
+| `scripts/verify-cli.sh` | ci、release | 138 條 CLI 路徑的退出碼與幾句輸出 | 否（要 node） |
 | `scripts/verify-readme-facts.sh [--update]` | ci | 兩份 README 釘的版本 = CHANGELOG 最新版 | 否 |
 | `scripts/verify-shared-format.sh` | ci | `schemas/*.json` 與 `samples/shared-screens/` 跟 XamlAudit `main` 逐位元組比 | **是** |
 | `scripts/release-notes.sh <版本>` | ci、release | 從 CHANGELOG 抽一段 | 否 |
