@@ -304,6 +304,30 @@ public class FontResolverTests
     }
 
     [Fact]
+    public void A_gzip_bomb_is_refused_not_read_into_memory()
+    {
+        // 2026-12-24 稽核：解壓縮沒有上限，一個幾 MB 的 .gz 可以解成好幾 GB（度量檔在 CI 上可能是 PR 帶進來的）。
+        // 上限是常數（256 MiB）；這裡用小一點的上限跑同一條路，不必真的解 256 MiB。
+        var dir = Path.Combine(Path.GetTempPath(), "xamlfit-bomb-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var bomb = Path.Combine(dir, "xamlfit.fonts.json.gz");
+            using (var file = File.Create(bomb))
+            using (var gz = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.SmallestSize))
+                gz.Write(new byte[4 * 1024 * 1024]);   // 4 MiB 的零，壓起來只有幾 KB
+
+            var error = Assert.Throws<InvalidDataException>(() => MetricsFile.ReadText(bomb, maxDecompressedBytes: 1024 * 1024));
+            Assert.Contains("decompresses to more than 1 MB", error.Message);
+            // 線的另一側：上限以內照讀
+            Assert.Equal(4 * 1024 * 1024, MetricsFile.ReadText(bomb, maxDecompressedBytes: 4 * 1024 * 1024).Length);
+            // 真的上限是幾倍於最大的真實度量檔（約 38 MB），不是隨手的數字
+            Assert.True(MetricsFile.MaxDecompressedBytes >= 5L * 38 * 1024 * 1024);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_gzipped_metrics_file_reads_the_same()
     {
         var dir = Path.Combine(Path.GetTempPath(), "xamlfit-gz-" + Guid.NewGuid().ToString("N"));

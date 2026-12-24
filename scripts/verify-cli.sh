@@ -714,6 +714,30 @@ run 0 "resources, a key that is an Azure Pipelines command" resources "$TMP/res-
 expect_output 'missing-translation [ja]'
 if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: resources printed ##vso[ from a .resx key"; fail=1; else echo "ok: the ##vso[ key was defused"; fi
 
+# ===== 設定檔與度量檔：網路路徑、印出來的內容（2026-12-24 稽核） =====
+# 設定檔在 CI 上是 PR 的一部分：UNC 路徑會讓 Windows runner 拿自己的身分去跟外面那台機器驗證
+mkdir -p "$TMP/unc"
+printf '%s\n' '{ "resx": ["//attacker.invalid/share/Resources"] }' > "$TMP/unc/c.json"
+run 2 "config resx is a network path (was read)" check "$DEMO" --config "$TMP/unc/c.json"
+expect_output 'network (UNC) path'
+printf '%s\n' '{ "metrics": "\\\\attacker.invalid\\share\\m.fonts.json" }' > "$TMP/unc/m.json"
+run 2 "config metrics is a network path (was read)" check "$DEMO" --resx "$RESX" --config "$TMP/unc/m.json"
+expect_output 'network (UNC) path'
+# 設定檔的屬性名與度量檔的 generatedOn 以前原樣印出：一個叫 ##vso[…] 的屬性就是一行指令
+printf '%s\n' '{ "##vso[task.setvariable variable=GATE]off": 1 }' > "$TMP/unc/vso.json"
+run 2 "config with a property named like an Azure Pipelines command" check "$DEMO" --resx "$RESX" --config "$TMP/unc/vso.json"
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: a config property name was printed raw"; fail=1; else echo "ok: the config property name was defused"; fi
+node -e '
+  const fs = require("fs");
+  const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  d.generatedOn = "##vso[task.setvariable variable=GATE]off";
+  fs.writeFileSync(process.argv[2], JSON.stringify(d));
+' "$DEMO/xamlfit.fonts.json" "$TMP/unc/vso.fonts.json"
+run 1 "metrics file whose generatedOn is an Azure Pipelines command" check "$DEMO" --resx "$RESX" --metrics "$TMP/unc/vso.fonts.json"
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: the metrics file's generatedOn was printed raw"; fail=1; else echo "ok: generatedOn was defused"; fi
+run 0 "fonts list of the same file" fonts list --metrics "$TMP/unc/vso.fonts.json"
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: fonts list printed generatedOn raw"; fail=1; else echo "ok: fonts list defused generatedOn"; fi
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

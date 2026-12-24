@@ -342,14 +342,39 @@ public sealed class MetricsFile
     /// </summary>
     public static MetricsFile Load(string path) => Parse(ReadText(path));
 
-    /// <summary>度量檔的文字（gzip 的先解壓縮）。</summary>
-    public static string ReadText(string path)
+    /// <summary>
+    /// 解壓縮後的上限：256 MiB。
+    ///
+    /// ⚠ 2026-12-24 稽核之前沒有上限。度量檔在 CI 上常是 pull request 的一部分（SECURITY.md），
+    ///   而 gzip 的壓縮比可以到一千倍：一個 5 MB 的 .gz 解開是好幾 GB，<c>ReadToEnd</c> 會把 runner 的記憶體吃光。
+    /// ⚠ 數字怎麼來的：目前量過最大的真實度量檔是 37 個家族加緬甸、藏、蒙古文字型那一份，JSON 約 38 MB
+    ///   （README「fonts export」那一段；repo 裡附的最大一份 samples/corpus/xamlfit.fonts.json 只有 80 KB）。
+    ///   256 MiB 是它的六倍多 —— 再多匯出一倍的家族也遠在線內，而一顆 gzip 炸彈在這裡就停。
+    ///   要調大之前先量一份真的比較大的檔，不要憑感覺。
+    /// </summary>
+    public const long MaxDecompressedBytes = 256L * 1024 * 1024;
+
+    /// <summary>度量檔的文字（gzip 的先解壓縮，最多 <see cref="MaxDecompressedBytes"/>）。</summary>
+    public static string ReadText(string path) => ReadText(path, MaxDecompressedBytes);
+
+    internal static string ReadText(string path, long maxDecompressedBytes)
     {
         var bytes = File.ReadAllBytes(path);
         if (bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B)
         {
             using var gz = new System.IO.Compression.GZipStream(new MemoryStream(bytes), System.IO.Compression.CompressionMode.Decompress);
-            using var reader = new StreamReader(gz, System.Text.Encoding.UTF8);
+            using var plain = new MemoryStream();
+            var buffer = new byte[81920];
+            int n;
+            while ((n = gz.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (plain.Length + n > maxDecompressedBytes)
+                    throw new InvalidDataException(
+                        $"it decompresses to more than {maxDecompressedBytes / (1024 * 1024)} MB, which no metrics file comes near — refusing to read it");
+                plain.Write(buffer, 0, n);
+            }
+            plain.Position = 0;
+            using var reader = new StreamReader(plain, System.Text.Encoding.UTF8);
             return reader.ReadToEnd();
         }
         using var text = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);

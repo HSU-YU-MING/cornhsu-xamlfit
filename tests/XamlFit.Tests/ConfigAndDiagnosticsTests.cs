@@ -36,6 +36,32 @@ public class FitConfigTests : IDisposable
         Assert.Equal(["Generated/"], c.Exclude);
     }
 
+    [Theory]
+    [InlineData("""{ "metrics": "\\\\evil\\share\\m.fonts.json" }""", "metrics")]
+    [InlineData("""{ "metrics": "//evil/share/m.fonts.json" }""", "metrics")]
+    [InlineData("""{ "resx": ["Resources", "\\\\?\\UNC\\evil\\share"] }""", "resx[1]")]
+    [InlineData("""{ "resx": ["\\/evil/share"] }""", "resx[0]")]
+    public void A_network_path_in_the_config_is_refused(string json, string field)
+    {
+        // 2026-12-24 稽核：設定檔在 CI 上是 PR 的一部分，Windows runner 打開 UNC 路徑會先拿 runner 的身分去驗證
+        var (_, problems) = FitConfig.Load(Temp(json));
+
+        var problem = Assert.Single(problems);
+        Assert.Equal(field, problem.Field);
+        Assert.Contains("network (UNC) path", problem.Message);
+    }
+
+    [Theory]
+    [InlineData("""{ "metrics": "../shared/xamlfit.fonts.json" }""")]
+    [InlineData("""{ "metrics": "C:\\fonts\\xamlfit.fonts.json" }""")]
+    [InlineData("""{ "resx": ["/opt/app/Resources", "../Resources"] }""")]
+    public void A_local_absolute_or_parent_path_in_the_config_is_still_accepted(string json)
+    {
+        // 四支同一套：只擋網路路徑。monorepo 裡指到上一層的共用度量檔是正常的專案結構
+        var (_, problems) = FitConfig.Load(Temp(json));
+        Assert.Empty(problems);
+    }
+
     [Fact]
     public void A_misspelled_property_is_an_error_not_a_silent_skip()
     {

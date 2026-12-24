@@ -300,8 +300,10 @@ internal sealed class CommonOptions
         var (config, problems) = FitConfig.Load(path);
         if (problems.Count > 0)
         {
-            Console.Error.WriteLine($"{path} has {problems.Count} problem(s):");
-            foreach (var p in problems) Console.Error.WriteLine($"  {p}");
+            // ⚠ 欄位名與 JSON 剖析器的訊息都帶著設定檔裡的字（打錯的屬性名、鍵）：設定檔在 CI 上是 PR 的一部分，
+            //   原樣印出去的話一個叫 ##vso[…] 的屬性名就是一行指令（2026-12-24 稽核）
+            Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(path)} has {problems.Count} problem(s):");
+            foreach (var p in problems) Console.Error.WriteLine($"  {CheckDiagnostics.ConsoleSafe(p.ToString())}");
             return 2;
         }
         if (config is null) return 2;
@@ -402,7 +404,9 @@ internal sealed class CommonOptions
         {
             var mf = MetricsFile.Load(path);
             // `config:`／`metrics:` 這兩個標籤刻意不翻（它們就是旗標名），括號裡的散文翻。
-            Console.Error.WriteLine($"metrics: {path}" + o.Lang.Note($" ({mf.Fonts.Count} faces, generated {mf.GeneratedOn})"));
+            // generatedOn 是度量檔裡的字串（CI 上是 PR 的一部分）：逃掉再印
+            Console.Error.WriteLine($"metrics: {CheckDiagnostics.ConsoleSafe(path)}" +
+                o.Lang.Note($" ({mf.Fonts.Count} faces, generated {CheckDiagnostics.ConsoleSafe(mf.GeneratedOn ?? "")})"));
             return new FontResolver(mf.ToMetrics(), o.AbsentFonts, mf.InstalledFamilies);
         }
         catch (Exception ex)

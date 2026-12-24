@@ -49,6 +49,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **檔案的符號連結不跟。** 目錄的連結本來就不進去，檔案的卻照讀：一個叫 `Strings.resx`、指向 repo 外面任何
   XML 的連結，內容會被讀進來、印到 CI 的 log 上。現在 `.xaml`／`.axaml`／`.resx`／`.resw` 的檔案連結一律跳過
   （OneDrive 的雲端檔不是連結，照讀）。
+- **設定檔的 `metrics`／`resx` 不收網路（UNC）路徑**（`\\server\share`、`//server/share`，exit 2）。設定檔在 CI 上
+  是 PR 的一部分，Windows runner 打開 UNC 路徑會先拿自己的身分去跟那台機器驗證。本機絕對路徑與 `../` 照收。
+- **壓縮的度量檔解開超過 256 MB 就拒讀**（exit 2）。以前沒有上限：幾 KB 的 gzip 可以解成好幾 GB、吃光 runner 的記憶體。
+  量過最大的真實度量檔約 38 MB。
+- **設定檔問題清單與度量檔的 `generatedOn` 逃掉再印**（`check`／`budget` 的 `metrics:` 那一行、`fonts list`）。
+  以前一個叫 `##vso[…]` 的屬性名或日期欄位原樣印到 CI 的 log。
 
 ### Upgrading
 - **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。
@@ -59,6 +65,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   CI 裡如果有「先 `--write-baseline` 再看報告」寫在同一行的，拆成兩次執行。
 - **`fonts export --out`** 指向不存在的資料夾從 0（自動建）變成 2：先 `mkdir`。
 - **`check --pseudo --fail-on warn`** 從 1 變成 0；**`check --source-only --culture X`** 從 0 變成 2。
+- 設定檔的 `metrics`／`resx` 寫成網路路徑的，從「照讀」變成 exit 2：改成本機路徑。
 - **`check`／`budget` 可能從 0 或 1 變成 3**：專案裡有讀不進來的 `.resx`／`.resw`（以前那些語言根本沒檢查），
   或讀不進來的 XAML 多到剖析成功的不到 `--min-coverage`。修好那些檔，或用 `--exclude` 把它們排出掃描範圍。
 

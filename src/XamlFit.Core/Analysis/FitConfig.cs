@@ -135,6 +135,13 @@ public sealed class FitConfig
         public override string ToString() => $"{Field}: {Message}";
     }
 
+    /// <summary><c>\\server\share</c>、<c>//server/share</c>，以及 <c>\\?\UNC\…</c> 這一類（斜線方向混寫也算）。</summary>
+    public static bool IsNetworkPath(string path)
+    {
+        var p = path.Trim().Replace('/', '\\');
+        return p.StartsWith(@"\\", StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// 讀設定檔。回傳 (設定, 問題清單)。問題清單非空時呼叫端要 exit 2。
     /// </summary>
@@ -194,6 +201,17 @@ public sealed class FitConfig
             for (var i = 0; i < list.Count; i++)
                 if (string.IsNullOrWhiteSpace(list[i]))
                     problems.Add(new Problem($"{field}[{i}]", "must not be empty"));
+        }
+
+        // ⚠ 網路路徑（UNC）不收（2026-12-24 稽核）。設定檔在 CI 上是 pull request 的一部分，
+        //   而在 Windows runner 上打開 \\server\share\x 會先拿 runner 的身分去跟那台機器驗證 ——
+        //   一行設定就能把 CI 的 NTLM 雜湊送到外面。本機的絕對路徑與 ../ 照收（四支同一套：那是正常的專案結構）。
+        foreach (var (field, value) in new[] { ("metrics", config.Metrics) }
+                     .Concat((config.Resx ?? []).Select((r, i) => ($"resx[{i}]", (string?)r))))
+        {
+            if (value is not null && IsNetworkPath(value))
+                problems.Add(new Problem(field,
+                    "must not be a network (UNC) path such as \\\\server\\share — point it at a local file or a path relative to the config file"));
         }
 
         if (config.ElementLanguage is { Length: 0 })

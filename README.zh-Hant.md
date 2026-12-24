@@ -898,7 +898,9 @@ xamlfit check src/MyApp --only Views/Dialogs                   # 只報這些
 }
 ```
 
-可以寫註解與尾逗號。相對路徑是相對於設定檔。**命令列旗標永遠優先於設定檔。**
+可以寫註解與尾逗號。相對路徑是相對於設定檔。`metrics` 與 `resx` 可以是相對路徑（含 `../`）或本機的
+絕對路徑，但不能是網路（UNC）路徑，例如 `\\server\share` 或 `//server/share` —— 那是 exit 2，因為在 CI 上
+設定檔是 pull request 的一部分。**命令列旗標永遠優先於設定檔。**
 拼錯的屬性名是**錯誤**不是默默略過：exit 2，並且指出是哪一個。
 
 ## CI 輸出

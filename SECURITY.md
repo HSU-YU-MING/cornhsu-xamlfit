@@ -54,7 +54,7 @@ change a later step's variables — so both are defused. GitHub Actions' `::comm
 the start of a line, so a scanned value that would begin a line (after indentation) has its second
 colon escaped. This covers `resources` too, which printed `.resx` keys, file names and cultures
 unescaped until the 2026-12-24 audit. JSON and SARIF keep the original value; their serialisers
-escape it. `ConfigAndDiagnosticsTests` and `scripts/verify-cli.sh` cover this.
+escape it. `DiagnosticsTests` and `scripts/verify-cli.sh` cover this.
 
 ### Text that ends up in a spreadsheet
 
@@ -68,6 +68,16 @@ with `=`, `+`, `-` or `@` would be run as a formula, so it is prefixed with `'` 
 **On CI, both are part of the pull request.** The config can lower `minCoverage`, raise
 `marginPercent`, exclude folders or declare fonts absent; the metrics file decides how wide every
 character is. Either can turn the gate off from inside the change being reviewed.
+
+Two things in them are refused outright (exit 2), because nothing legitimate needs them: a network
+(UNC) path in the config's `metrics` or `resx` (`\\server\share`, `//server/share`) — opening one
+makes a Windows runner authenticate to that machine with its own identity — and a gzipped metrics
+file that decompresses to more than 256 MB (the largest real export measured is about 38 MB of JSON;
+a few kilobytes of gzip can otherwise expand to gigabytes and exhaust the runner's memory). Local
+absolute paths and `../` are still accepted: a shared metrics file one folder up is a normal
+monorepo layout. Text from either file that reaches the console (property names in a config error,
+the metrics file's `generatedOn`) is escaped like scanned text. All of this is from the 2026-12-24
+audit.
 
 This is not forbidden, because it is also how people configure the tool. Treat changes to these
 two files like changes to the CI workflow itself, and **in CI pass `--config` and `--metrics`
