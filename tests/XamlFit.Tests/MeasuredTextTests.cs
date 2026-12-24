@@ -467,4 +467,74 @@ public class MeasuredTextTests
         Assert.Empty(result.HeightViolations);
         Assert.Equal(1, result.Decided);
     }
+
+    // ── 邊界：什麼都沒交、中文與表情符號 ─────────────────────────────────────────
+
+    [Fact]
+    public void No_recordings_at_all_decide_nothing()
+    {
+        // 0 份紀錄 → 0 判定。screen 的 Decide 把 Decided == 0 當成 exit 3；
+        // 這裡要是被「優化」成直接回一個空的通過，CLI 那一側就會拿到一個什麼都沒看的綠燈。
+        using var policyInput = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(NoEllipsis));
+        var result = TextFitAudit.Run([], ScenarioPolicy.Read(policyInput), Fonts());
+
+        Assert.Equal(0, result.Decided);
+        Assert.Equal(0, result.CoveragePercent);
+        Assert.Empty(result.Violations);
+        Assert.Empty(result.Themes);
+    }
+
+    [Fact]
+    public void A_recording_with_no_controls_decides_nothing()
+    {
+        var result = Run(Envelope(), NoEllipsis);
+
+        Assert.Equal(0, result.Decided);
+        Assert.Empty(result.Gaps);
+        Assert.Equal(0, result.CoveragePercent);
+    }
+
+    [Fact]
+    public void Chinese_text_the_font_draws_is_cross_checked_and_judged()
+    {
+        // 合成字型有「中」（1000／1000 em）：中日韓文字跟拉丁字母走同一條重算與對帳的路
+        var text = "中AB中";
+        var fits = Run(Screen(Text(text, null, actualWidth: TrueWidth(text) + 10, clipped: false)), NoEllipsis);
+        var overflows = Run(Screen(Text(text, null, actualWidth: 20, clipped: false)), NoEllipsis);
+
+        Assert.Equal(1, fits.CrossChecked);
+        Assert.Equal(1, fits.Decided);
+        Assert.Empty(fits.Violations);
+        var finding = Assert.Single(overflows.Violations);
+        Assert.True(finding.WidthVerified);
+        Assert.Equal(Math.Round(TrueWidth(text) - 20, 2), finding.OverflowPx);
+    }
+
+    [Theory]
+    [InlineData("儲存")]          // 字型裡沒有的中文字
+    [InlineData("AB🚀")]          // 代理對（surrogate pair）：字型沒有這個字
+    [InlineData("中✓")]           // 混了一個字型沒有的符號
+    public void Chinese_or_emoji_text_the_font_cannot_draw_is_never_counted_as_fitting(string text)
+    {
+        // 匯出端說裝得下、這支工具量不到 → unverified-fit，不是通過。
+        // 少了一個字就把整段量成「比較窄」，錯的方向正是「看起來裝得下」。
+        var result = Run(Screen(Text(text, requiredWidth: 30, actualWidth: 500, clipped: false)), NoEllipsis);
+
+        Assert.Empty(result.Violations);
+        Assert.Empty(result.Disagreements);
+        Assert.Equal(1, result.CountOf(FitGapReason.UnverifiedFit));
+        Assert.Equal(0, result.Decided);
+    }
+
+    [Fact]
+    public void A_finding_keeps_its_chinese_and_emoji_text_as_recorded()
+    {
+        // 報告印的是使用者自己的介面文字：不能在路上被截斷成半個代理對，或被正規化掉
+        var text = "中🚀AB";
+        var result = Run(Screen(Text(text, requiredWidth: 300, actualWidth: 20, clipped: true)), NoEllipsis);
+
+        var finding = Assert.Single(result.Violations);
+        Assert.Equal(text, finding.Text);
+        Assert.False(finding.WidthVerified, "🚀 量不到，寬度是匯出端說的、沒有驗過");
+    }
 }
