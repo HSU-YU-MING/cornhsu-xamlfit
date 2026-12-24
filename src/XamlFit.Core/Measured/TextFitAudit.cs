@@ -10,6 +10,9 @@ public enum MeasuredFitKind
     /// <summary>文字比它的框寬，而且沒有被切 —— WPF 讓它溢出去疊到隔壁
     /// （坑 72：溢出不等於被裁，這一類連執行期的 IsTextTrimmedChanged 都不會觸發）。</summary>
     TextOverflows,
+    /// <summary>情境清單說這個控制項是單行（<c>singleLine: true</c>），匯出端卻看到它排成好幾行
+    /// （排版後的 <c>lineCount</c> 大於 1，或字串本身帶了換行）。**觀測到的事實**，跟被切掉同一級。</summary>
+    TextWrapped,
 }
 
 /// <summary>判不出來的理由。**每一種都要計數、都不擋門**（憲法第 2 條）。</summary>
@@ -57,6 +60,14 @@ public enum FitGapReason
     /// 「只能證明局部寬度足夠時列待確認」）。它會被數出來，所以不會從報告裡消失。
     /// </summary>
     ClippedElsewhere,
+
+    /// <summary>
+    /// 情境清單說這裡要單行，但這份紀錄說不出它排成幾行（<c>lineCount</c> 是 0：匯出端沒排出任何一行）。
+    ///
+    /// ⚠ **不要猜成 1 行**。「單行」這條政策要的是觀測到的行數；拿不到就是不知道（憲法第 2 條），
+    /// 照「工具沒看到」計數、不算判過。猜 1 的話，一個根本沒畫出來的控制項會被當成「確實是單行」而通過。
+    /// </summary>
+    UnknownLineCount,
 }
 
 /// <summary>一筆違規。<b>沒有 File／Line</b>：實測資料沒有原始碼位置，拿 <c>""</c>／<c>0</c> 填就是說謊
@@ -64,6 +75,9 @@ public enum FitGapReason
 public sealed record MeasuredFitViolation(MeasuredFitKind Kind, string Screen, string Language, string ControlId,
     string Text, double NeedsPx, double ActualWidth, bool MultiLine, bool WidthVerified)
 {
+    /// <summary>排成幾行（<see cref="MeasuredFitKind.TextWrapped"/> 才有意義）：排版後的行數與字串本身的行數取大的。</summary>
+    public int Lines { get; init; } = 1;
+
     /// <summary>溢出多少 DIP。多行的字沒有這個數字（它會換行，寬度相減沒有意義）。</summary>
     public double? OverflowPx => MultiLine ? null : Math.Round(NeedsPx - ActualWidth, 2);
 }
@@ -192,6 +206,30 @@ public static class TextFitAudit
                     result.CrossChecked++;
                 }
 
+                // 單行政策（情境清單的 singleLine）。⚠ 2026-12-24 稽核之前這一格必填、讀進來之後**沒有任何地方用**：
+                //   單行的控制項換成兩行照樣通過。行數是匯出端排版後**觀測到的**（lineCount）加上字串本身的換行，
+                //   兩個都是事實，不靠度量表 —— 所以排在切字的判斷前面：換行才是根因，被切掉常常是換行的結果。
+                if (controlPolicy.SingleLine)
+                {
+                    if (text.IsMultiLine)
+                    {
+                        result.Decided++;
+                        result.Violations.Add(new MeasuredFitViolation(MeasuredFitKind.TextWrapped, where,
+                            screen.Combination.Language, control.Id, text.Text,
+                            recomputed ?? text.RequiredWidth, text.ActualWidth, true, recomputed is not null)
+                        {
+                            Lines = Math.Max(text.LineCount, text.SourceLineCount),
+                        });
+                        continue;
+                    }
+                    // lineCount 0：匯出端沒排出任何一行，「是不是單行」答不出來（見 UnknownLineCount）
+                    if (text.LineCount < 1)
+                    {
+                        result.Gaps.Add(new FitGapSite(FitGapReason.UnknownLineCount, where, control.Id));
+                        continue;
+                    }
+                }
+
                 // 被切掉是**觀測事實**，不靠任何度量表。所以這一段在對不了帳的時候照樣判。
                 if (text.Clipped)
                 {
@@ -285,6 +323,7 @@ public static class TextFitAudit
     {
         MeasuredFitKind.TextClipped => "text-clipped",
         MeasuredFitKind.TextOverflows => "text-overflows",
+        MeasuredFitKind.TextWrapped => "text-wrapped",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
@@ -295,6 +334,7 @@ public static class TextFitAudit
         FitGapReason.UnverifiedFit => "unverified-fit",
         FitGapReason.UnverifiedHeight => "unverified-height",
         FitGapReason.ClippedElsewhere => "clipped-elsewhere",
+        FitGapReason.UnknownLineCount => "unknown-line-count",
         _ => throw new ArgumentOutOfRangeException(nameof(reason)),
     };
 }

@@ -70,7 +70,7 @@ XamlFit 讀你的 XAML，算出每段文字實際有幾個像素，拿真實的�
 
 這張表要分兩群看。
 
-**應用程式**從 45% 到 100%。卡住的原因都很具體，而且會印出來：工具沒見過的自訂面板
+**應用程式**從 0% 到 100%：前五個是 45% 到 100%，最後加的五個是 0% 到 38%。卡住的原因都很具體，而且會印出來：工具沒見過的自訂面板
 （Playnite 的 `GridEx`）、寬度要到執行期才知道的控制項（ScreenToGif 的數值框、顏色選擇器、程式碼填項目的下拉選單 ——
 用 `controlWidths` 宣告）、同一排的鄰居是綁資料的、`SharedSizeGroup` 的欄。
 最後加的五個大多沒有寬度可以對：NETworkManager 與 HandBrake 的視窗依內容或執行期還原的大小決定寬度（各 1,727 與 520 個位置「沒有寬度上限」）；
@@ -311,6 +311,8 @@ git add xamlfit.fonts.json.gz
 
 度量檔是壓縮過的 JSON：家族一多就很大（37 個家族、含複雜文字的字型：JSON 約 38 MB，壓縮後 6 MB）。
 `--out xamlfit.fonts.json` 寫成不壓縮的；每個指令兩種都讀，同一個資料夾兩個都有時用比較新的。
+`--out` 指向的資料夾要先存在（不然 exit 2 —— 不會替你建）。沒有任何字型檔宣告的 `--family` 會被點名；
+一個都對不到時什麼都不寫、exit 2。
 
 度量檔裡**只有數字** —— 前進寬度、字距調整量、照字型自己的規則算出來的阿拉伯字母各形狀寬度，
 加 `--hinted`（Windows）時還有 GDI 給每個字在 8～48 px 的整數像素寬度；
@@ -467,7 +469,13 @@ WPF 排水平的 `StackPanel`、`DockPanel` 就是這樣，`check` 報的也是�
 
 `--source-only` 只檢查來源語言，不需要任何譯文。`--pseudo` 照分段膨脹表模擬
 （`<10` 字元 → 200%、`11–20` → 180%、`21–30` → 160%、`31–50` → 130%、`50+` → 120%）；
-它的 finding 一律降一級，永遠不擋 build —— 猜測不該擋別人的 PR。
+它的 finding 一律降一級，永遠不擋 build —— 猜測不該擋別人的 PR。`--fail-on warn` 也不會改變這一點
+（執行時會說），`--msbuild` 也只把它們列成 warning。
+`--culture` 是挑譯文的，所以不能跟 `--source-only` 一起用（exit 2）。
+
+`--write-baseline <檔案>` 記下這一次全部的 finding、exit 0 —— 除非結果不可信：那就什麼都不寫、exit 3，
+並說「baseline not written」，因為從沒看到專案的那一次取的 baseline 會記成「沒有已知問題」。它只做這一件事，
+所以跟 `--baseline`、`--json`、`--md`、`--sarif` 或 `--msbuild` 一起用是用法錯誤（exit 2）。
 
 ### 退出碼
 
@@ -476,7 +484,7 @@ WPF 排水平的 `StackPanel`、`DockPanel` 就是這樣，`check` 報的也是�
 | 0 | 通過 |
 | 1 | 有達到 gate 的 finding |
 | 2 | 用法、設定或輸入檔錯誤 |
-| 3 | **結果不可信** —— 可解析率低於 `--min-coverage`、什麼都沒量到，或某個語言整批量不到 |
+| 3 | **結果不可信** —— XAML 幾乎都不是 WPF（不到一成的檔）、剖析成功的 XAML 檔比例低於 `--min-coverage`、這一次要用的 `.resx`／`.resw` 剖析失敗、一個可在地化的文字位置都沒有、可解析率低於 `--min-coverage`、什麼都沒量到、有譯文卻一筆譯文都沒量到，或某個語言整批量不到 |
 
 ## `resources` —— 只看字串表
 
@@ -513,6 +521,9 @@ xamlfit resources ./src --culture ja --culture de
 預期哪些語言用 `--culture`（可重複）或設定檔的 `cultures` 宣告。不宣告時，每個家族拿它**實際
 有的**譯文來比 —— 這找得到缺鍵，但找不到缺檔，因為沒有任何東西說那個檔該存在。
 **宣告了之後，只比宣告的那些語言**；摘要那一行會說這次比了幾份表。
+
+`--exclude <片段>` 與設定檔的 `"exclude"` 跟 `check` 一樣：路徑（相對於正在掃的資料夾）含那一段的
+`.resx` 不讀 —— 不出貨的舊資料夾裡一個壞掉的檔，不會再擋住整個指令。
 
 預設 gate（`--fail-on fail`）只擋執行期會當掉的那一種佔位符錯誤。`--fail-on warn` 連缺鍵與
 缺檔一起擋。預設這樣是刻意的：發版週期有一半時間漏翻都是正常的，而**永遠開火的閘門會被關掉**。
@@ -568,14 +579,28 @@ xamlfit screen --screen recordings/preferences.de.json \
 
 ### 政策只來自情境清單，不來自資料
 
-`--expectations` 是進版控的檔案，寫的是哪些控制項可以被刪節：
+`--expectations` 是進版控的檔案，寫的是哪些控制項可以被刪節、哪些一定要單行。它是
+[共用的情境清單](schemas/scenario.schema.json)，四支工具讀同一份：
 
 ```json
-{ "scenario": "preferences", "requiredControls": ["save"],
-  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } } }
+{ "scenarioFormatVersion": 1, "scenario": "preferences", "requiredControls": ["save"],
+  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } },
+  "requiredRules": { "XamlFit": ["text-fits"] } }
 ```
 
-清單沒宣告的控制項是 `no-policy` —— 計數，不算通過。「沒宣告」不能給預設值，因為兩種預設都在某一邊
+- **`requiredControls` 會檢查**：紀錄少了其中任何一個就是 exit **3**。交幾個控制項是匯出端決定的，
+  少交如果不擋，只會讓「判定了」的比例反而**上升**。
+- **`singleLine: true` 會判**：匯出端排成不只一行的控制項（觀測到的 `lineCount`，或字串本身帶換行）
+  是 `text-wrapped` 違規。紀錄一行都沒排出來（`lineCount` 0）就說不出來，計成 `unknown-line-count`
+  —— 絕不猜成一行。
+- 省略的欄位取格式定義的最嚴答案（`ellipsisAllowed` false、`singleLine` false），所以只寫了別支工具
+  欄位（例如 XamlContrast 的 `textContrast`）的控制項照樣讀得進來。
+- `requiredRules.XamlFit` 可以點名 `text-fits`，這個指令唯一的規則；點名別的就是 exit 2。
+  別支工具的那幾欄是它們的事，這支不讀。
+- `scenarioFormatVersion` 一定要是 1，而且紀錄的情境要跟清單的 `scenario` 一樣；不然是 exit 2 ——
+  給錯檔是用法錯誤，不是量測不可信。
+
+清單完全沒宣告的控制項是 `no-policy` —— 計數，不算通過。「沒宣告」不能給預設值，因為兩種預設都在某一邊
 是錯的。
 
 畫面資料對這件事沒有發言權，而且不是因為這個指令客氣地忽略它：共用格式把 `ellipsisAllowed` 與
@@ -592,6 +617,7 @@ xamlfit screen --screen recordings/preferences.de.json \
 | `no-text-section` | 這個匯出端在這裡不量文字（共用格式 §1.9：整段不在的意思是「不量」，絕不是「量了沒事」） |
 | `no-policy` | 情境清單沒宣告這個控制項 |
 | `unverified-fit` | 匯出端說裝得下，而這支工具對不了那個寬度 |
+| `unknown-line-count` | 清單說要單行，而紀錄一行都沒排出來（`lineCount` 0），所以說不出是不是單行 |
 | `clipped-elsewhere` | 真的被切了，但這個控制項自己夠寬 —— 切它的在外面，而資料沒說外面是誰。怪到這個控制項頭上，等於叫人去加寬一個本來就夠寬的按鈕 |
 
 最後一條是這個指令唯一明知而讓真的裁切通過閘門的地方。**指錯檔案比不指更糟**：所以它被數出來、被
@@ -603,8 +629,8 @@ xamlfit screen --screen recordings/preferences.de.json \
 |---|---|
 | 0 | 每個有宣告、也有文字量測的控制項都裝得下 |
 | 1 | 有違規 |
-| 2 | 用法錯誤，或畫面資料讀不了、不合格式 |
-| 3 | **結果不可信** —— 指紋對不上、情境清單是另一個情境的、量測對不上帳，或什麼都沒判出來 |
+| 2 | 用法錯誤；畫面資料或情境清單讀不了、不合格式（包括 `scenarioFormatVersion` 不是 1，或 `requiredRules.XamlFit` 點名這個版本沒有的規則）；或情境清單是另一個情境的 |
+| 3 | **結果不可信** —— 指紋對不上、紀錄少了清單要求的控制項、量測對不上帳，或什麼都沒判出來 |
 
 `--fail-on` 在這裡刻意沒有作用：每一筆違規都是觀測到的事實，沒有 warn 這一級可以把閘門搬過去。
 
@@ -824,6 +850,7 @@ xamlfit --rules --lang zh-Hant      # 整份目錄講中文
 slug、判定、`[json only]`、選項名與框架名**刻意留英文**：那些是識別字（`--json`、SARIF
 與 CI 腳本比對的就是它們），而且那幾欄是對齊的，中文是雙寬字、翻了欄就歪了。
 SARIF 的 `fullDescription` 在兩種語言下都是英文 —— 它是給程式讀的，不是給人讀的。
+`--rules` 只收 `--lang`；其他的旗標（包括 `--config`）都是 exit 2 —— 目錄什麼都不量，沒有專案設定可讀。
 
 ## 縮小掃描範圍
 
@@ -872,7 +899,9 @@ xamlfit check src/MyApp --only Views/Dialogs                   # 只報這些
 }
 ```
 
-可以寫註解與尾逗號。相對路徑是相對於設定檔。**命令列旗標永遠優先於設定檔。**
+可以寫註解與尾逗號。相對路徑是相對於設定檔。`metrics` 與 `resx` 可以是相對路徑（含 `../`）或本機的
+絕對路徑，但不能是網路（UNC）路徑，例如 `\\server\share`、`//server/share` 或 `\??\UNC\server\share` —— 那是 exit 2，因為在 CI 上
+設定檔是 pull request 的一部分。**命令列旗標永遠優先於設定檔。**
 拼錯的屬性名是**錯誤**不是默默略過：exit 2，並且指出是哪一個。
 
 ## CI 輸出
@@ -929,7 +958,7 @@ Action 會自己裝 .NET 與工具、跑 `xamlfit check`、把每一筆 finding 
 | `config` | `root` 旁邊 | `xamlfit.config.json` |
 | `baseline` | 無 | 棘輪檔：只有新的 finding 會擋 |
 | `pseudo` | `false` | 不用譯文、模擬膨脹（永遠不讓 job 紅） |
-| `fail-on` | 設定檔，否則 `fail` | `fail` 或 `warn` |
+| `fail-on` | `fail` | `fail` 或 `warn`（設定檔沒有這一項） |
 | `min-coverage` | 設定檔，否則 60 | 解析度下限，低於它 job exit 3 |
 | `sarif` | `false` | 把 SARIF 上傳到 code scanning（要 `security-events: write`） |
 | `comment` | `true` | 把報告貼成 PR 留言（要 `pull-requests: write`；沒有的話留言略過，gate 照常） |
@@ -937,6 +966,9 @@ Action 會自己裝 .NET 與工具、跑 `xamlfit check`、把每一筆 finding 
 | `artifact-name` | `xamlfit-report` | artifact 名稱；同一個 run 跑兩次時也是 code scanning 的 category |
 
 路徑放在 `--` 後面傳，資料夾名字長得像旗標也照樣當資料夾掃。
+
+工具是在 `$RUNNER_TEMP` 底下的空資料夾裡裝的，不在 workspace 裡：repo 裡的 `nuget.config`（每個 pull request
+都改得到）不會決定套件從哪裡來。私有 feed 請放在 runner 的使用者層級 NuGet 設定裡。
 
 壓掉單一位置要寫理由 —— 理由必填，而且被壓掉的會計數：
 
@@ -952,7 +984,8 @@ Action 會自己裝 .NET 與工具、跑 `xamlfit check`、把每一筆 finding 
 [XamlContrast](https://www.nuget.org/packages/Cornhsu.XamlContrast) 稽核同一份 XAML 的
 WCAG 對比度，[XamlKeys](https://www.nuget.org/packages/Cornhsu.XamlKeys) 稽核資源鍵的作用域，
 [XamlA11y](https://www.nuget.org/packages/Cornhsu.XamlA11y) 找螢幕閱讀器念不出來、鍵盤到不了的控制項。
-同一套退出碼契約、同一種 baseline 形狀、同一個心智模型。
+同一套退出碼（0 通過、1 有發現、2 用法錯誤、3 不可信），同一種棘輪做法 —— 進版控的已知問題 baseline ——
+但每支工具的 baseline 檔是自己的，一支不讀另一支的。
 [四支放在同一個 job](https://github.com/HSU-YU-MING/cornhsu-xamla11y/blob/main/docs/four-tools.md)（英文）。
 
 ## 授權

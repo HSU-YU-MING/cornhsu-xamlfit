@@ -20,11 +20,14 @@ internal static class BudgetCommand
 
         // 給了 --resx 的話，資源字串「目前有多寬」也算得出來（來源語言的值在中性語言的 .resx 裡）
         var cultures = new List<CultureStrings>(scan.Strings);
+        var unreadableTables = new List<UnreadableStringTable>(scan.UnreadableStringTables);
         foreach (var dir in opts.ResxDirs)
         {
             if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {dir}"); return 2; }
-            cultures.AddRange(ResxReader.ReadDirectory(dir));
+            cultures.AddRange(Pipeline.ReadResx(dir, opts.Root!, unreadableTables));
         }
+        // budget 只用來源語言的字串（「目前有多寬」）：讀不進來的譯文照樣講，只有來源語言的會改變答案
+        var unreadableThatMatter = Pipeline.UnreadableThatMatter(unreadableTables, opts, translationsMatter: false);
         CheckAnalyzer.MergeByCulture(cultures).TryGetValue(ResxReader.NeutralCulture, out var neutral);
 
         // 同一排的兄弟也是 .resx 字串時，要有來源語言的值才量得出它們多寬
@@ -54,6 +57,7 @@ internal static class BudgetCommand
         if (s.Suppressed > 0) Console.WriteLine(L.Note($"  suppressed         {s.Suppressed}"));
 
         Pipeline.PrintBlindSpots(scan, s, L);
+        Pipeline.PrintUnreadableStringTables(unreadableTables, L);
         Pipeline.PrintBlockedReasons(s, lang: L);
 
         // 最擠的幾個 —— 英文就只剩幾 px 的位置是還沒翻譯就在倒數的地雷
@@ -93,7 +97,11 @@ internal static class BudgetCommand
         //   線再往下拉會擋到 powertoys、scottplot 這種真的混用、WPF 那半邊答得出來的專案 ——
         //   而永遠開火的閘門會被關掉。
         var mostlyForeign = s.Files > 0 && s.AnalysedShare < CommonOptions.MinAnalysedShare;
-        var exitCode = noSites || belowFloor || mostlyForeign ? 3 : 0;
+        // 來源語言的字串表讀不進來：資源字串的「目前有多寬」整批是用缺了的表算的
+        var unreadable = unreadableThatMatter.Count > 0;
+        // 讀不進來的 XAML 太多（跟 check 同一道門；budget 的 --min-coverage 預設 0，所以只在設了下限時開火）
+        var unparsed = CommonOptions.MostlyUnparsed(s.Files, prepared.ParseErrorsBeforeOnly, opts.MinCoverage, opts.Lang);
+        var exitCode = noSites || belowFloor || mostlyForeign || unreadable || unparsed is not null ? 3 : 0;
 
         if (opts.CsvPath is not null)
         {
@@ -103,7 +111,8 @@ internal static class BudgetCommand
 
         if (opts.JsonPath is not null)
         {
-            if (!Pipeline.TryWrite(opts.JsonPath, BudgetReport.ToJson(result, CommonOptions.ToolVersion(), exitCode))) return 2;
+            if (!Pipeline.TryWrite(opts.JsonPath, BudgetReport.ToJson(result, CommonOptions.ToolVersion(), exitCode,
+                    [.. unreadableTables.Select(t => t.File)]))) return 2;
             Console.WriteLine($"wrote {opts.JsonPath}");
         }
 
@@ -114,8 +123,11 @@ internal static class BudgetCommand
         }
 
         if (mostlyForeign)
-            Console.Error.WriteLine("\n" + opts.Lang.Note(
-                CommonOptions.MostlyForeign(s.AnalysedShare, s.Files)));
+            Console.Error.WriteLine("\n" + CommonOptions.MostlyForeign(s.AnalysedShare, s.Files, opts.Lang));
+        else if (unparsed is not null)
+            Console.Error.WriteLine("\n" + unparsed);
+        else if (unreadable)
+            Console.Error.WriteLine("\n" + Pipeline.UnreadableStringTablesReason(unreadableThatMatter.Count, opts.Lang));
         else if (noSites)
             Console.Error.WriteLine("\n" + opts.Lang.Note("no localizable text sites found — result is not trustworthy"));
         else if (belowFloor)

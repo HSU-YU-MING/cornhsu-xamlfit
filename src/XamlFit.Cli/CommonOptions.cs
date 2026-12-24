@@ -46,9 +46,32 @@ internal sealed class CommonOptions
     public const double MinAnalysedShare = 10;
 
     /// <summary>兩個入口（budget／check）共用同一句話，不然同一件事會有兩種講法。</summary>
-    public static string MostlyForeign(double share, int files) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"only {share:F1}% of the {files} XAML file(s) is WPF — result is not trustworthy");
+    /// <remarks>⚠ 句子要寫在 <c>L.Note(…)</c> 裡面：ChineseTests 只查得到字面值在 Note 呼叫裡的句子。
+    /// 以前呼叫端是 <c>L.Note(MostlyForeign(…))</c>，傳進去的是組好的字串，表裡也沒有這一句 —— <c>--lang zh-Hant</c> 照印英文（2026-12-24 稽核）。</remarks>
+    public static string MostlyForeign(double share, int files, Lang L) =>
+        L.Note(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"only {share:F1}% of the {files} XAML file(s) is WPF — result is not trustworthy"));
+
+    /// <summary>
+    /// 讀不進來的 XAML 太多 → 不可信（exit 3）。剖析成功的檔佔全部 XAML 檔不到 <paramref name="minCoverage"/>%
+    /// 時回那一句話，否則 null。
+    ///
+    /// ⚠ 跟 <see cref="MinAnalysedShare"/> 同一種盲點：讀不進來的檔一個文字位置都沒有，
+    ///   所以它們對 Resolution 的分子跟分母**都是零**。2026-12-24 稽核實跑：1 個正常的檔加 20 個
+    ///   讀不進來的，<c>resolution 100%</c>、exit 0 —— 只是把那 20 個檔列在 stderr 而已。
+    /// ⚠ 門檻與說法照 XamlKeys 的同一道門（<c>Analyzer.ReferencesUnparsed</c>）：用的是**這一次的**
+    ///   <c>--min-coverage</c>（check 預設 60、budget 預設 0 也就是不擋），不是另外一個常數。
+    ///   四支站在同一個位子：XamlContrast 也照這個加。
+    /// ⚠ 分母是掃到的全部 XAML（含別的方言），分子扣掉剖析失敗的 —— 用 <c>--only</c> 之前的數字
+    ///   （<see cref="Prepared.ParseErrorsBeforeOnly"/>）：報告縮小不會讓壞掉的檔變少。
+    /// </summary>
+    public static string? MostlyUnparsed(int files, int parseErrors, double minCoverage, Lang L)
+    {
+        if (files == 0 || parseErrors == 0 || 100.0 * (files - parseErrors) / files >= minCoverage) return null;
+        return L.Note(string.Create(CultureInfo.InvariantCulture,
+            $"{parseErrors} of {files} XAML file(s) could not be parsed (minimum {minCoverage:F0}% must parse) — text inside them was not measured — result is not trustworthy"));
+    }
+
     public double MarginPercent { get; set; } = 5;
     public List<string> ResxDirs { get; } = [];
     public List<string> Cultures { get; } = [];
@@ -279,8 +302,10 @@ internal sealed class CommonOptions
         var (config, problems) = FitConfig.Load(path);
         if (problems.Count > 0)
         {
-            Console.Error.WriteLine($"{path} has {problems.Count} problem(s):");
-            foreach (var p in problems) Console.Error.WriteLine($"  {p}");
+            // ⚠ 欄位名與 JSON 剖析器的訊息都帶著設定檔裡的字（打錯的屬性名、鍵）：設定檔在 CI 上是 PR 的一部分，
+            //   原樣印出去的話一個叫 ##vso[…] 的屬性名就是一行指令（2026-12-24 稽核）
+            Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(path)} has {problems.Count} problem(s):");
+            foreach (var p in problems) Console.Error.WriteLine($"  {CheckDiagnostics.ConsoleSafe(p.ToString())}");
             return 2;
         }
         if (config is null) return 2;
@@ -290,7 +315,10 @@ internal sealed class CommonOptions
         // ⚠ 設定檔裡的相對路徑是**相對於設定檔**的，不是相對於目前的工作目錄 ——
         //   否則同一份設定檔在本機（從 repo 根跑）與 CI（從別的目錄跑）會指到不同的地方。
         var baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
-        string Resolve(string p) => Path.IsPathRooted(p) ? p : Path.GetFullPath(Path.Combine(baseDir, p));
+        // ⚠ 組合之後的結果再擋一次網路路徑：設定檔在網路磁碟上時，相對路徑解析出來就是 UNC（2026-12-24 資安審查）
+        var networkPaths = new List<string>();
+        string Resolve(string p) => FitConfig.ResolvePath(baseDir, p) ?? Remember(p);
+        string Remember(string p) { networkPaths.Add(p); return p; }
 
         if (!o.WasGiven("--default-font") && config.DefaultFontFamily is { } fam) { o.DefaultFont = fam; o._defaultFontPinned = true; }
         if (!o.WasGiven("--default-size") && config.DefaultFontSize is { } size) o.DefaultSize = size;
@@ -328,6 +356,13 @@ internal sealed class CommonOptions
         if (o.ResxDirs.Count == 0 && config.Resx is { Count: > 0 } resx) o.ResxDirs.AddRange(resx.Select(Resolve));
         if (o.Cultures.Count == 0 && config.Cultures is { Count: > 0 } cultures) o.Cultures.AddRange(cultures);
 
+        if (networkPaths.Count > 0)
+        {
+            foreach (var p in networkPaths)
+                Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(p)} resolves to a network (UNC) path — " +
+                                       "point it at a local file (the config file's own folder is on a network share)");
+            return 2;
+        }
         return 0;
     }
 
@@ -372,8 +407,8 @@ internal sealed class CommonOptions
         {
             // 沒有度量檔不是致命錯誤 —— 所有位置會變成 unmeasurable，
             // 可解析率歸零，然後 exit 3。使用者看到的是「結果不可信」而不是一堆假的零。
-            Console.Error.WriteLine(
-                "no metrics file found (looked for xamlfit.fonts.json.gz and xamlfit.fonts.json); run 'xamlfit fonts export' first");
+            Console.Error.WriteLine(o.Lang.Note(
+                "no metrics file found (looked for xamlfit.fonts.json.gz and xamlfit.fonts.json); run 'xamlfit fonts export' first"));
             return new FontResolver([], o.AbsentFonts);
         }
 
@@ -381,7 +416,9 @@ internal sealed class CommonOptions
         {
             var mf = MetricsFile.Load(path);
             // `config:`／`metrics:` 這兩個標籤刻意不翻（它們就是旗標名），括號裡的散文翻。
-            Console.Error.WriteLine($"metrics: {path}" + o.Lang.Note($" ({mf.Fonts.Count} faces, generated {mf.GeneratedOn})"));
+            // generatedOn 是度量檔裡的字串（CI 上是 PR 的一部分）：逃掉再印
+            Console.Error.WriteLine($"metrics: {CheckDiagnostics.ConsoleSafe(path)}" +
+                o.Lang.Note($" ({mf.Fonts.Count} faces, generated {CheckDiagnostics.ConsoleSafe(mf.GeneratedOn ?? "")})"));
             return new FontResolver(mf.ToMetrics(), o.AbsentFonts, mf.InstalledFamilies);
         }
         catch (Exception ex)

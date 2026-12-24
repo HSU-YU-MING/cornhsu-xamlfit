@@ -15,7 +15,20 @@ public static partial class CheckDiagnostics
     ///   文字來自使用者的 XAML 與譯文，所以那是真的會發生的輸入。
     ///   （U+2028／U+2029 也算換行，有些解析器會斷在那裡。）
     /// </summary>
-    public static string ConsoleSafe(string s) => DefuseCiCommands(EscapeControls(s));
+    public static string ConsoleSafe(string s) => DefuseLineStartCommand(DefuseCiCommands(EscapeControls(s)));
+
+    /// <summary>
+    /// GitHub Actions 的工作流程指令（<c>::error::</c>、<c>::add-mask::</c>…）只在**行首**成立。
+    /// 換行已經逃掉了，所以只剩「這段文字自己就是一行的開頭」那種情形 —— 例如 resources 的第二行
+    /// 只印縮排加上一段訊息。開頭（空白之後）的 <c>::</c> 把第二個冒號寫成 <c>\u003a</c>，指令就不成立了。
+    /// </summary>
+    private static string DefuseLineStartCommand(string s)
+    {
+        var start = s.Length - s.AsSpan().TrimStart().Length;
+        return s.AsSpan(start).StartsWith("::", StringComparison.Ordinal)
+            ? string.Concat(s.AsSpan(0, start + 1), @"\u003a", s.AsSpan(start + 2))
+            : s;
+    }
 
     /// <summary>
     /// Azure Pipelines（<c>##vso[</c>）與 GitHub Actions 的舊格式（<c>##[</c>）在一行的**任何位置**都會被當成指令 ——
@@ -151,11 +164,14 @@ public static partial class CheckDiagnostics
                 };
             });
 
-        var payload = new
+        // ⚠ 頂層的鍵是 "$schema"，不是 "schema"（SARIF 2.1.0 §3.13.3）。匿名型別寫不出 $ 開頭的名字，
+        //   所以頂層用字典；2026-12-24 稽核之前寫成 "schema"，驗證器與編輯器都認不出這是 SARIF。
+        //   Dictionary 照加入的順序輸出：$schema、version、runs。
+        var payload = new Dictionary<string, object>
         {
-            version = "2.1.0",
-            schema = "https://json.schemastore.org/sarif-2.1.0.json",
-            runs = new[]
+            ["$schema"] = "https://json.schemastore.org/sarif-2.1.0.json",
+            ["version"] = "2.1.0",
+            ["runs"] = new[]
             {
                 new
                 {

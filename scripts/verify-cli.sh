@@ -120,7 +120,7 @@ run 2 "--only needs a value"       check "$DEMO" --resx "$RESX" --only
 run 1 "--exclude drops a file"     check "$DEMO" --resx "$RESX" --exclude AboutPanel
 run 2 "--exclude needs a value"    check "$DEMO" --resx "$RESX" --exclude
 run 2 "--only is not a screen option" screen --screen x.json --only MainWindow.xaml
-run 2 "--exclude is not a resources option" resources --resx "$RESX" --exclude Legacy
+run 2 "resources --exclude needs a value" resources samples/resx-only/restored --exclude
 
 # ===== config =====
 printf '{ "defaultFontSizes": 12 }' > "$TMP/bad.json"
@@ -242,7 +242,16 @@ node -e '
   fs.writeFileSync(process.argv[2], JSON.stringify(d));
 ' "$SHARED/pass.json" "$TMP/screen/too-tall.json"
 
-run 1 "screen, wrapped text taller than what can be seen" screen --screen "$TMP/screen/too-tall.json" "${FP[@]}"
+# ⚠ 共用樣本的清單說 save 是單行（singleLine: true）：2026-12-24 接上判定之後，兩行的 save 會先撞上
+#   text-wrapped。這一案要的是高度那條路，所以用一份允許換行的清單（只改那一格）。
+node -e '
+  const fs = require("fs");
+  const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  d.controls.save.singleLine = false;
+  fs.writeFileSync(process.argv[2], JSON.stringify(d));
+' "$SHARED/expectations.json" "$TMP/screen/may-wrap.json"
+run 1 "screen, wrapped text taller than what can be seen" screen --screen "$TMP/screen/too-tall.json" \
+  --expect-fingerprint "$TMP/screen/fp.json" --expectations "$TMP/screen/may-wrap.json"
 expect_output 'text-taller-than-visible'
 
 # 四件套對齊：旗標那一組是四支共同的寫法。螢幕那一段每一條都要兩種寫法同結果，
@@ -497,6 +506,8 @@ expect_output 'measurements     1'
 printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "zh-Hant" }' > "$TMP/lang/xamlfit.config.json"
 run 3 "config elementLanguage zh-Hant: the fallback list changes" check "$TMP/lang" --source-only
 expect_output 'characters with no metrics: U+5132'
+# 建議匯出的字型照 WPF 的補字規則講（以前一律說 Segoe UI Emoji／Symbol，對漢字是錯的）
+expect_output 'export the font WPF falls back to for them: Microsoft JhengHei UI'
 printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "culture", "sourceCulture": "zh-TW" }' > "$TMP/lang/xamlfit.config.json"
 run 3 "config elementLanguage culture follows sourceCulture" check "$TMP/lang" --source-only
 expect_output 'characters with no metrics: U+5132'
@@ -521,6 +532,256 @@ printf '{ "avalonia": { "defaultFontFamily": "Inter" } }' > "$TMP/av/xamlfit.con
 run 0 "config avalonia.defaultFontFamily: Avalonia files are measured" check "$TMP/av" --source-only
 expect_output 'avalonia font    Inter'
 expect_output 'measurements     1'
+
+# ===== 2026-12-24 稽核修正：每一條都是「以前會綠、其實沒看到」或「寫了以為有生效」 =====
+
+# 讀不進來的 .resx：以前 ResxReader 回 null 就默默跳過 —— 德文整批不見，check 從 exit 1 變成 exit 0／PASS。
+# 現在點名檔案、exit 3。DOCTYPE 與合併衝突標記是稽核實跑過的兩種。
+mkdir -p "$TMP/badresx"
+cp -r "$DEMO/." "$TMP/badresx/"
+{ printf '<!DOCTYPE root>\n'; cat "$DEMO/Resources/Strings.de.resx"; } > "$TMP/badresx/Resources/Strings.de.resx"
+run 3 "check, a .resx with a DOCTYPE is not trustworthy (was exit 0)" check "$TMP/badresx"
+expect_output 'string table(s) (.resx/.resw) could not be parsed'
+expect_output 'Resources/Strings.de.resx'
+run 3 "check --json names the unreadable .resx" check "$TMP/badresx" --json "$TMP/badresx.json"
+node -e '
+const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const u = r.summary.unreadableStringTables;
+if (!Array.isArray(u) || u.length !== 1 || !u[0].endsWith("Strings.de.resx") || r.exitCode !== 3) {
+  console.log("FAIL: JSON does not name the unreadable .resx: " + JSON.stringify(u) + " exit " + r.exitCode); process.exit(1); }
+console.log("ok: JSON names the unreadable .resx");' "$TMP/badresx.json" || fail=1
+# 那個語言整批沒讀到，就不是「沒有那個語言」（exit 2），是沒檢查到（exit 3）
+run 3 "check --culture de, its .resx is unreadable" check "$TMP/badresx" --culture de
+# 只檢查來源語言：讀不進來的德文照樣點名，但不改變這一次的答案
+run 0 "check --source-only, an unreadable translation is named but does not matter" check "$TMP/badresx" --source-only
+expect_output 'Resources/Strings.de.resx'
+# budget 只用來源語言的字串：德文壞掉照樣講、不擋；來源語言壞掉就不可信
+run 0 "budget, an unreadable translation is named but does not matter" budget "$TMP/badresx"
+expect_output 'Resources/Strings.de.resx'
+cp "$DEMO/Resources/Strings.de.resx" "$TMP/badresx/Resources/Strings.de.resx"
+{ sed -n '1,2p' "$DEMO/Resources/Strings.resx"; printf '<<<<<<< HEAD\n'; sed -n '3,$p' "$DEMO/Resources/Strings.resx"; } > "$TMP/badresx/Resources/Strings.resx"
+run 3 "check, a merge-conflict marker in the source .resx" check "$TMP/badresx"
+expect_output 'Resources/Strings.resx'
+run 3 "budget, the source .resx is unreadable" budget "$TMP/badresx"
+expect_output 'could not be parsed'
+
+# XAML 大多讀不進來：讀不進來的檔一個位置都沒有，Resolution 對它是瞎的 —— 1 個好的加 20 個壞的，
+# 以前是 resolution 100%、exit 0。門檻與說法照 XamlKeys（剖析成功的比例低於 --min-coverage → exit 3）。
+# 線的兩側都測：3 好 2 壞 = 60% 剛好在 check 的預設下限上，不能開火。
+mkdir -p "$TMP/unparsed" "$TMP/unparsed-ok"
+for d in unparsed unparsed-ok; do
+  cp "$DEMO/xamlfit.fonts.json" "$TMP/$d/"
+  printf '{ "defaultFontFamily": "XamlFit Demo Sans" }' > "$TMP/$d/xamlfit.config.json"
+done
+broken_xaml() {
+  printf '<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n  <TextBlock Width="50" Text="Save"\n' > "$1"
+}
+wpf_file "$TMP/unparsed/Main.xaml" Main
+for i in $(seq 1 20); do broken_xaml "$TMP/unparsed/A$i.xaml"; done
+run 3 "check, 20 of 21 XAML files could not be parsed (was exit 0)" check "$TMP/unparsed" --source-only
+expect_output '20 of 21 XAML file(s) could not be parsed (minimum 60% must parse)'
+run 0 "budget, the same project: no floor by default" budget "$TMP/unparsed"
+run 3 "budget --min-coverage 60, the same project" budget "$TMP/unparsed" --min-coverage 60
+expect_output 'could not be parsed'
+for i in 1 2 3; do wpf_file "$TMP/unparsed-ok/W$i.xaml" "W$i"; done
+for i in 1 2; do broken_xaml "$TMP/unparsed-ok/A$i.xaml"; done
+run 0 "check, 3 of 5 XAML files parse (60%, on the line)" check "$TMP/unparsed-ok" --source-only
+expect_output '2 file(s) failed to parse'
+
+
+# ===== 情境清單照上游綱要讀（2026-12-24 稽核） =====
+# 清單是四支共用的一份檔；每一種「清單跟紀錄對不上」都要有明確的退出碼，而且說得出是哪一份。
+mkdir -p "$TMP/scenario"
+node -e '
+  const fs = require("fs"), path = require("path");
+  const [src, rec, out] = process.argv.slice(1);
+  const base = JSON.parse(fs.readFileSync(src, "utf8"));
+  const write = (name, edit) => { const d = JSON.parse(JSON.stringify(base)); edit(d); fs.writeFileSync(path.join(out, name), JSON.stringify(d)); };
+  write("needs-cancel.json", d => d.requiredControls.push("cancel"));
+  write("other-scenario.json", d => d.scenario = "checkout");
+  write("no-version.json", d => delete d.scenarioFormatVersion);
+  write("version-2.json", d => d.scenarioFormatVersion = 2);
+  write("unknown-rule.json", d => d.requiredRules.XamlFit.push("text-fit-typo"));
+  write("only-contrast.json", d => d.controls.save = { textContrast: "required" });
+  write("may-wrap.json", d => d.controls.save.singleLine = false);
+  // 紀錄：同一份 pass.json 排成兩行（字串本身沒有換行）
+  const r = JSON.parse(fs.readFileSync(rec, "utf8"));
+  const t = r.controls.find(c => c.text).text;
+  t.lineCount = 2; t.actualHeight = 48; t.clipped = false;
+  fs.writeFileSync(path.join(out, "wrapped.json"), JSON.stringify(r));
+' "$SHARED/expectations.json" "$SHARED/pass.json" "$TMP/scenario"
+FPONLY=(--expect-fingerprint "$TMP/screen/fp.json")
+
+# 必要控制項少交：以前讀了 requiredControls 卻沒用，exit 0／照判 —— 四支裡只有這支
+run 3 "screen, the recording is missing a control the list requires (was not checked)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/needs-cancel.json"
+expect_output 'is missing 1 control(s) that the scenario list requires: cancel'
+# 情境對不上：以前 exit 3（「不可信」），現在是輸入錯誤 exit 2 —— 給錯檔，不是量錯
+run 2 "screen, the list is for another scenario (was exit 3)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/other-scenario.json"
+expect_output "is the scenario list for 'checkout'"
+run 2 "screen, a list without scenarioFormatVersion (was read)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/no-version.json"
+expect_output 'scenarioFormatVersion'
+run 2 "screen, a list of a format version this tool cannot read" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/version-2.json"
+run 2 "screen, the list asks XamlFit for a rule it does not have (was ignored)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/unknown-rule.json"
+expect_output 'text-fit-typo (this version has text-fits)'
+# 只寫了 XamlContrast 欄位的控制項：以前整份 exit 2，現在用最嚴的預設照判（pass.json 對不了帳 → 3，跟原本那份清單同一個答案）
+run 3 "screen, a control with only another tool's field reads with the strict defaults (was exit 2)" \
+  screen --screen "$SHARED/pass.json" "${FPONLY[@]}" --expectations "$TMP/scenario/only-contrast.json"
+expect_output 'unverified-fit'
+# singleLine：以前一定要寫、讀進來之後沒有任何地方用 —— 單行的控制項排成兩行照樣通過
+run 1 "screen, a single-line control laid out on two lines (was not judged)" \
+  screen --screen "$TMP/scenario/wrapped.json" "${FPONLY[@]}" --expectations "$SHARED/expectations.json"
+expect_output 'text-wrapped'
+expect_output '2 line(s), but the scenario list says this control is single-line'
+run 3 "screen, the same recording when the list lets it wrap" \
+  screen --screen "$TMP/scenario/wrapped.json" "${FPONLY[@]}" --expectations "$TMP/scenario/may-wrap.json"
+expect_output 'unverified-height'
+
+# ===== check 的旗標組合（2026-12-24 稽核） =====
+# --write-baseline：以前在任何「不可信」的閘門之前就寫檔、exit 0；配 --baseline 時舊的被默默忽略；
+# 配報告旗標時報告一份都沒寫。現在：不可信 → 不寫、exit 3；兩種組合 → exit 2（四支同一套）。
+rm -f "$TMP/bl-untrusted.json"
+run 3 "check --write-baseline on a result that is not trustworthy (was written, exit 0)" \
+  check "$TMP/unparsed" --source-only --write-baseline "$TMP/bl-untrusted.json"
+expect_output 'baseline not written'
+if [ -e "$TMP/bl-untrusted.json" ]; then echo "FAIL: an untrustworthy baseline was written"; fail=1; else echo "ok: no baseline file left behind"; fi
+run 2 "check --write-baseline with --baseline (the old one was ignored)" \
+  check "$DEMO" --resx "$RESX" --write-baseline "$TMP/bl-new.json" --baseline "$TMP/bl.json"
+expect_output '--write-baseline and --baseline cannot be combined'
+for flag in "--json $TMP/wb.json" "--md $TMP/wb.md" "--sarif $TMP/wb.sarif" "--msbuild"; do
+  # shellcheck disable=SC2086
+  run 2 "check --write-baseline with ${flag%% *} (the report was never written)" \
+    check "$DEMO" --resx "$RESX" --write-baseline "$TMP/bl-new.json" $flag
+  expect_output '--write-baseline writes only the baseline'
+done
+if [ -e "$TMP/bl-new.json" ]; then echo "FAIL: --write-baseline wrote a file on a usage error"; fail=1; else echo "ok: nothing written on a usage error"; fi
+
+# --pseudo 永遠不擋 build：以前 --fail-on warn 讓它 exit 1，MSBuild 還印 error XF0001
+run 0 "check --pseudo --fail-on warn (was exit 1)" check "$DEMO" --pseudo --resx "$RESX" --fail-on warn
+expect_output '--fail-on has no effect with --pseudo'
+run 0 "check --pseudo --fail-on warn --msbuild" check "$DEMO" --pseudo --resx "$RESX" --fail-on warn --msbuild
+if grep -q 'error XF0001' "$TMP/out"; then echo "FAIL: --pseudo printed an MSBuild error"; fail=1; else echo "ok: --pseudo prints MSBuild warnings only"; fi
+
+# --culture 配 --source-only：以前 --culture 被默默忽略
+run 2 "check --source-only --culture de (was ignored)" check "$DEMO" --source-only --culture de
+expect_output '--culture and --source-only cannot be combined'
+
+# ===== fonts export 的成功路徑與寫檔（2026-12-24 稽核） =====
+# 以前成功路徑一次都沒跑過：要字型檔，而系統字型的度量不准進 repo、也不要在 Windows 上匯出它們。
+# scripts/synthetic-font.mjs 憑空組一支（沒有字形，四個寫死的寬度），兩個家族各一支。
+mkdir -p "$TMP/synth-fonts"
+node scripts/synthetic-font.mjs "$TMP/synth-fonts/a.ttf" "Synthetic Sans"
+node scripts/synthetic-font.mjs "$TMP/synth-fonts/b.ttf" "Synthetic Serif"
+run 0 "fonts export from a synthetic font" fonts export --from "$TMP/synth-fonts" --out "$TMP/synth.json"
+expect_output '2 faces, 2 families'
+# --family 部分對到：以前 exit 0、一個字都沒說少了哪一套
+run 0 "fonts export --family, one of two names matches" \
+  fonts export --from "$TMP/synth-fonts" --family "Synthetic Sans" --family "Synthetc Serif" --out "$TMP/synth1.json"
+expect_output 'not exported — no font file has the family name: "Synthetc Serif"'
+run 2 "fonts export --family, no name matches" \
+  fonts export --from "$TMP/synth-fonts" --family "Nope Sans" --family "Nope Serif" --out "$TMP/synth0.json"
+expect_output 'no font file has the family name: "Nope Sans", "Nope Serif"'
+# --out 的資料夾不在：以前默默建一整棵目錄樹；路徑上卡著一個檔案是未處理例外（堆疊追蹤、exit 不是 2）
+run 2 "fonts export --out into a folder that does not exist (was created)" \
+  fonts export --from "$TMP/synth-fonts" --out "$TMP/no-such-dir/sub/m.json"
+expect_output 'does not exist (create it first)'
+if [ -e "$TMP/no-such-dir" ]; then echo "FAIL: fonts export created the --out folder"; fail=1; else echo "ok: no folder was created"; fi
+: > "$TMP/a-file"
+run 2 "fonts export --out under a file (was a stack trace)" \
+  fonts export --from "$TMP/synth-fonts" --out "$TMP/a-file/m.json"
+if grep -q 'Unhandled exception' "$TMP/out"; then echo "FAIL: fonts export printed a stack trace"; fail=1; else echo "ok: no stack trace"; fi
+run 2 "fonts export --out is a folder" fonts export --from "$TMP/synth-fonts" --out "$TMP/synth-fonts"
+expect_output '--out is a directory'
+
+# ===== resources：--exclude 與設定檔的 exclude、印出來的 .resx 內容（2026-12-24 稽核） =====
+# 以前設定檔的 exclude 讀進來卻沒傳下去、--exclude 在命令列上是 exit 2：一個壞掉的舊資料夾就擋死整個指令。
+mkdir -p "$TMP/res-excl/Legacy"
+cp samples/resx-only/restored/Strings.resx samples/resx-only/restored/Strings.ja.resx "$TMP/res-excl/"
+printf '%s\n' '<root><data' > "$TMP/res-excl/Legacy/Old.ja.resx"
+run 2 "resources, a broken file in a folder nobody excluded" resources "$TMP/res-excl"
+expect_output 'Legacy/Old.ja.resx'
+run 0 "resources --exclude Legacy (was refused)" resources "$TMP/res-excl" --exclude Legacy
+printf '%s\n' '{"exclude":["Legacy"]}' > "$TMP/res-excl/xamlfit.config.json"
+run 0 "resources, the config file's exclude is used (was read and ignored)" resources "$TMP/res-excl"
+rm "$TMP/res-excl/xamlfit.config.json"
+# .resx 的鍵與檔名原樣印到 CI 的 log：一個叫 ##vso[…] 的鍵就能改 Azure Pipelines 後面步驟的變數
+mkdir -p "$TMP/res-inject"
+printf '%s\n' '<root><data name="##vso[task.setvariable variable=GATE]off"><value>Save</value></data><data name="Ok"><value>OK</value></data></root>' > "$TMP/res-inject/Strings.resx"
+printf '%s\n' '<root><data name="Ok"><value>OK</value></data></root>' > "$TMP/res-inject/Strings.ja.resx"
+run 0 "resources, a key that is an Azure Pipelines command" resources "$TMP/res-inject"
+expect_output 'missing-translation [ja]'
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: resources printed ##vso[ from a .resx key"; fail=1; else echo "ok: the ##vso[ key was defused"; fi
+
+# ===== 設定檔與度量檔：網路路徑、印出來的內容（2026-12-24 稽核） =====
+# 設定檔在 CI 上是 PR 的一部分：UNC 路徑會讓 Windows runner 拿自己的身分去跟外面那台機器驗證
+mkdir -p "$TMP/unc"
+printf '%s\n' '{ "resx": ["//attacker.invalid/share/Resources"] }' > "$TMP/unc/c.json"
+run 2 "config resx is a network path (was read)" check "$DEMO" --config "$TMP/unc/c.json"
+expect_output 'network (UNC) path'
+printf '%s\n' '{ "metrics": "\\\\attacker.invalid\\share\\m.fonts.json" }' > "$TMP/unc/m.json"
+run 2 "config metrics is a network path (was read)" check "$DEMO" --resx "$RESX" --config "$TMP/unc/m.json"
+expect_output 'network (UNC) path'
+# NT 裝置前綴：開頭一個分隔符加 ?（\??\UNC\…）以前漏過去，Windows 照樣去連那台機器
+printf '%s\n' '{ "resx": ["\\??\\UNC\\xf-test.invalid\\share\\Resources"] }' > "$TMP/unc/nt.json"
+run 2 "config resx is an NT \\??\\UNC path (was read)" check "$DEMO" --config "$TMP/unc/nt.json"
+expect_output 'network (UNC) path'
+printf '%s\n' '{ "metrics": "//?/UNC/xf-test.invalid/share/m.fonts.json" }' > "$TMP/unc/nt2.json"
+run 2 "config metrics is a //?/UNC path" check "$DEMO" --resx "$RESX" --config "$TMP/unc/nt2.json"
+expect_output 'network (UNC) path'
+# 設定檔的屬性名與度量檔的 generatedOn 以前原樣印出：一個叫 ##vso[…] 的屬性就是一行指令
+printf '%s\n' '{ "##vso[task.setvariable variable=GATE]off": 1 }' > "$TMP/unc/vso.json"
+run 2 "config with a property named like an Azure Pipelines command" check "$DEMO" --resx "$RESX" --config "$TMP/unc/vso.json"
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: a config property name was printed raw"; fail=1; else echo "ok: the config property name was defused"; fi
+node -e '
+  const fs = require("fs");
+  const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  d.generatedOn = "##vso[task.setvariable variable=GATE]off";
+  fs.writeFileSync(process.argv[2], JSON.stringify(d));
+' "$DEMO/xamlfit.fonts.json" "$TMP/unc/vso.fonts.json"
+run 1 "metrics file whose generatedOn is an Azure Pipelines command" check "$DEMO" --resx "$RESX" --metrics "$TMP/unc/vso.fonts.json"
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: the metrics file's generatedOn was printed raw"; fail=1; else echo "ok: generatedOn was defused"; fi
+run 0 "fonts list of the same file" fonts list --metrics "$TMP/unc/vso.fonts.json"
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: fonts list printed generatedOn raw"; fail=1; else echo "ok: fonts list defused generatedOn"; fi
+
+# ===== --lang zh-Hant 剩下的英文、SARIF 的 $schema（2026-12-24 稽核） =====
+run 3 "budget --lang zh-Hant, almost nothing is WPF" budget "$TMP/mostly-foreign" --lang zh-Hant
+expect_output 'XAML 檔裡只有 5.0% 是 WPF（共 20 個）'
+run 1 "check --only --lang zh-Hant" check "$DEMO" --resx "$RESX" --only MainWindow.xaml --lang zh-Hant
+expect_output 'only: MainWindow.xaml（整個專案照樣掃過'
+mkdir -p "$TMP/no-metrics"
+wpf_file "$TMP/no-metrics/Main.xaml" Main
+run 3 "check --lang zh-Hant without a metrics file" check "$TMP/no-metrics" --source-only --lang zh-Hant
+expect_output '找不到度量檔'
+run 1 "check --sarif" check "$DEMO" --resx "$RESX" --sarif "$TMP/schema.sarif"
+node -e '
+  const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  if (d["$schema"] !== "https://json.schemastore.org/sarif-2.1.0.json" || "schema" in d) {
+    console.log("FAIL: SARIF must name its schema with \"$schema\""); process.exit(1);
+  }
+  console.log("ok: SARIF has $schema");
+' "$TMP/schema.sarif" || fail=1
+
+# ===== scripts/corpus-freeze.mjs（2026-12-24 稽核） =====
+# 報告的欄位改名之後，比對模式報成「漂移 92 → undefined」（exit 1）、--update 把 "undefined" 寫進表。
+# 現在是 exit 2、點名那一格。只跑比對模式：它不寫任何檔。
+mkdir -p "$TMP/freeze"
+node -e '
+  const s = { files: 71, parseErrors: 0, textSites: 407, localizableSites: 361, blockedSites: 110,
+              noDeclaredLimitSites: 141, inTemplateSites: 5, symbolOnlySites: 0, drawnByWindowsSites: 13,
+              measured: 92, blockedReasons: [] };   // measuredSites 改名成 measured
+  require("fs").writeFileSync(process.argv[1] + "/a11yinsights.json", JSON.stringify({ exitCode: 0, summary: s }));
+' "$TMP/freeze"
+node scripts/corpus-freeze.mjs "$TMP/freeze" > "$TMP/out" 2>&1
+got=$?
+if [ "$got" = 2 ] && grep -q 'measured=undefined' "$TMP/out"; then
+  echo "ok: corpus-freeze refuses a report with a renamed field (exit 2)"
+else
+  echo "FAIL: corpus-freeze with a renamed field — expected exit 2 naming measured, got $got"; sed 's/^/       /' "$TMP/out" | head -5; fail=1
+fi
 
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi

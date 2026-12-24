@@ -63,6 +63,39 @@ types by reflection. It holds numbers and type names, not the theme's XAML. Aval
 licensed (Copyright 2013-2026 © The AvaloniaUI Project, as stated in its NuGet packages); no part of it is
 redistributed.
 
+### `avalonia-simple-chrome.json` and `avalonia-semi-chrome.json` (embedded in XamlFit.Core)
+
+The same measurement as `avalonia-fluent-chrome.json`, under two other Avalonia themes:
+`SimpleTheme` from **Avalonia.Themes.Simple 12.2.2**, and `SemiTheme` from **Semi.Avalonia 12.2.0**
+(its theme-resource key list is the union with 12.0.1). Produced by `prototype/AvaloniaOracle
+--chrome-json` on Avalonia's headless platform. They hold numbers, type names and the themes'
+resource key names (`themeResourceKeys`), not the themes' XAML. Avalonia.Themes.Simple is MIT
+licensed (Copyright 2013-2026 © The AvaloniaUI Project); Semi.Avalonia is MIT licensed (Copyright (c)
+2022 IRIHI Technology) — both as stated in their NuGet packages. No part of either is redistributed.
+
+### `winui-chrome.json`, `uwp-chrome.json`, `uwp-winui27-chrome.json`, `uwp-winui28-chrome.json` (embedded in XamlFit.Core)
+
+How much horizontal space WinUI 3 and UWP controls consume around their content, **measured on the
+maintainer's machine** by placing content of known width inside each control in a real window and
+asking the framework to lay it out — the same method as `control-chrome.json`:
+
+- `winui-chrome.json`: WinUI 3, Windows App SDK 1.7, default `XamlControlsResources` theme
+  (`prototype/WinUiOracle --chrome-json`);
+- `uwp-chrome.json`: UWP with the system `Windows.UI.Xaml` styles of Windows 10.0.26300
+  (`prototype/UwpOracle --chrome-json`);
+- `uwp-winui27-chrome.json`, `uwp-winui28-chrome.json`: UWP with WinUI 2's `XamlControlsResources`
+  from Microsoft.UI.Xaml 2.7 and 2.8 (`prototype/UwpOracle --chrome-json`).
+
+They are facts about those themes' layout behaviour, plus the names of element types that have no
+template (read by reflection) — not a copy of Microsoft's theme files. No Microsoft source code,
+theme XAML, or binaries are redistributed.
+
+The licence terms of these Microsoft components (the Windows App SDK, Microsoft.UI.Xaml and Windows
+itself) **have not been reviewed** for this use (the Windows App SDK package states the Microsoft
+Software License Terms; the others were not checked);
+the same reading as for `control-chrome.json` (measured layout numbers are facts, not the theme's
+expression) applies and is just as unverified by counsel.
+
 ### `avalonia-inter.fonts.json.gz` (embedded in XamlFit.Core)
 
 Advance widths, kerning adjustments and the widths of shaped letters for **Inter 3.019**, the six

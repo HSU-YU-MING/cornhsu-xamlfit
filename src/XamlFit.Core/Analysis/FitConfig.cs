@@ -136,6 +136,32 @@ public sealed class FitConfig
     }
 
     /// <summary>
+    /// <c>\\server\share</c>、<c>//server/share</c>、<c>\\?\UNC\…</c>、<c>\\.\…</c>，以及 NT 的
+    /// <c>\??\UNC\…</c>（斜線方向混寫也算）：開頭是分隔符、第二個字是分隔符或 <c>?</c>。
+    /// ⚠ 只看「開頭兩個分隔符」的話 <c>\??\UNC\server\share</c> 會漏過去，而 Windows 照樣去連那台機器
+    ///   （2026-12-24 資安審查，XamlContrast 同一類）。每個 OS 都擋：設定檔是跨平台共用的。
+    /// </summary>
+    public static bool IsNetworkPath(string path)
+    {
+        var p = path.TrimStart();
+        return p.Length >= 2 && IsSeparator(p[0]) && (IsSeparator(p[1]) || p[1] == '?');
+
+        static bool IsSeparator(char c) => c is '\\' or '/';
+    }
+
+    /// <summary>
+    /// 設定檔裡的路徑，相對於設定檔所在的資料夾解析成絕對路徑。解析後是網路路徑（設定檔本身放在網路磁碟上、
+    /// 或組合出來變成 UNC）就回 null —— 呼叫端要 exit 2，不能拿去開。<see cref="Path.GetFullPath(string)"/>
+    /// 只做字串正規化，不碰檔案系統。
+    /// </summary>
+    public static string? ResolvePath(string baseDir, string path)
+    {
+        if (IsNetworkPath(path)) return null;
+        var full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(baseDir, path));
+        return IsNetworkPath(full) ? null : full;
+    }
+
+    /// <summary>
     /// 讀設定檔。回傳 (設定, 問題清單)。問題清單非空時呼叫端要 exit 2。
     /// </summary>
     public static (FitConfig? Config, IReadOnlyList<Problem> Problems) Load(string path)
@@ -194,6 +220,17 @@ public sealed class FitConfig
             for (var i = 0; i < list.Count; i++)
                 if (string.IsNullOrWhiteSpace(list[i]))
                     problems.Add(new Problem($"{field}[{i}]", "must not be empty"));
+        }
+
+        // ⚠ 網路路徑（UNC）不收（2026-12-24 稽核）。設定檔在 CI 上是 pull request 的一部分，
+        //   而在 Windows runner 上打開 \\server\share\x 會先拿 runner 的身分去跟那台機器驗證 ——
+        //   一行設定就能把 CI 的 NTLM 雜湊送到外面。本機的絕對路徑與 ../ 照收（四支同一套：那是正常的專案結構）。
+        foreach (var (field, value) in new[] { ("metrics", config.Metrics) }
+                     .Concat((config.Resx ?? []).Select((r, i) => ($"resx[{i}]", (string?)r))))
+        {
+            if (value is not null && IsNetworkPath(value))
+                problems.Add(new Problem(field,
+                    "must not be a network (UNC) path such as \\\\server\\share — point it at a local file or a path relative to the config file"));
         }
 
         if (config.ElementLanguage is { Length: 0 })

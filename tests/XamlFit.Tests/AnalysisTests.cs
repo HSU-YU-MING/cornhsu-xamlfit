@@ -67,6 +67,30 @@ public class ResxReaderTests
         try { Assert.Null(ResxReader.ReadFile(path)); }
         finally { File.Delete(path); }
     }
+
+    /// <summary>
+    /// 讀不進來的 .resx 不能從資料夾的讀取結果裡默默消失（2026-12-24 稽核：多一行 DOCTYPE 或一段合併衝突標記，
+    /// 德文整批不見、check 從 exit 1 變成 exit 0）。CLI 拿 unreadable 擋成不可信；那一半在 verify-cli.sh。
+    /// </summary>
+    [Theory]
+    [InlineData("<!DOCTYPE root>\n<root><data name=\"Save\"><value>Speichern</value></data></root>")]
+    [InlineData("<root>\n<<<<<<< HEAD\n<data name=\"Save\"><value>Speichern</value></data>\n=======\n>>>>>>> other\n</root>")]
+    public void A_directory_names_the_files_it_could_not_read(string broken)
+    {
+        var dir = Kit.TempProject(
+            ("Strings.resx", "<root><data name=\"Save\"><value>Save</value></data></root>"),
+            ("Strings.de.resx", broken));
+        try
+        {
+            var unreadable = new List<UnreadableStringTable>();
+            var read = ResxReader.ReadDirectory(dir, unreadable);
+            Assert.Equal(ResxReader.NeutralCulture, Assert.Single(read).Culture);
+            var bad = Assert.Single(unreadable);
+            Assert.EndsWith("Strings.de.resx", bad.File, StringComparison.Ordinal);
+            Assert.Equal("de", bad.Culture);
+        }
+        finally { Kit.Cleanup(dir); }
+    }
 }
 
 public class PseudoTests

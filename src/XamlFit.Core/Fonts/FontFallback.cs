@@ -49,6 +49,23 @@ public static class FontFallback
     public static IReadOnlyList<string> Families =>
         Maps.Value.SelectMany(m => m.Targets).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
+    /// <summary>
+    /// 「量不到的字要匯出哪支字型」的建議：每個字照 WPF 的補字規則取第一個目標字型，去重、最多三個。
+    /// 表裡沒有的（不在任何補字範圍內）退回 Segoe UI Symbol。
+    ///
+    /// ⚠ 2026-12-24 稽核之前這句建議寫死「Segoe UI Emoji 或 Segoe UI Symbol」—— 對中日韓的字是錯的：
+    ///   WPF 拿 Yu Gothic UI／Microsoft JhengHei UI 這一類去補，匯出 Emoji 字型一個字都量不到。
+    /// </summary>
+    public static IReadOnlyList<string> SuggestFor(IEnumerable<int> codepoints, string language)
+    {
+        var families = codepoints
+            .Select(cp => For(cp, language).Targets.FirstOrDefault() ?? "Segoe UI Symbol")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .ToList();
+        return families.Count > 0 ? families : ["Segoe UI Symbol"];
+    }
+
     /// <summary>這個字在這個語言下，WPF 會依序嘗試哪些字型（以及寬度要乘的倍率）。</summary>
     public static (IReadOnlyList<string> Targets, double Scale) For(int codepoint, string language)
     {

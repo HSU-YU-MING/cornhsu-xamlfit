@@ -3,6 +3,97 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+2026-12-24 全面稽核找到的問題。多數是「以前會亮綠燈、其實沒看到」，所以退出碼會變 —— 先讀最後的 Upgrading。
+
+### Fixed
+- **讀不進來的 `.resx`／`.resw` 不再被默默丟掉。** 以前 `Strings.de.resx` 多一行 `<!DOCTYPE …>` 或一段合併衝突標記，
+  整個德文就從 `check` 裡消失，退出碼從 1 變成 0／PASS，stderr 一個字都沒有。現在 `check` 與 `budget` 點名那些檔
+  （主控台、Markdown 的「Parse failed」、JSON 的 `summary.unreadableStringTables`），而且會改變這一次答案的那些擋成 exit 3：
+  來源語言的一定算；譯文只在這一次真的要檢查那個語言時算（`--source-only`、`--pseudo`、`budget` 不看譯文，
+  `--culture` 只看點名的）。`--culture de` 而德文那份讀不進來，以前是 exit 2「沒有那個語言」，現在是 exit 3。
+- **XAML 大多讀不進來時不再 exit 0。** 讀不進來的檔一個文字位置都沒有，所以可解析率對它是瞎的：
+  1 個正常的檔加 20 個讀不進來的，以前是 `resolution 100%`、exit 0。現在剖析成功的檔佔全部 XAML 不到
+  `--min-coverage`（`check` 預設 60）就是 exit 3，門檻與說法跟 XamlKeys 同一道門。`budget` 的下限預設 0，所以只在設了下限時開火。
+- **`screen` 會檢查 `requiredControls`。** 以前讀了這一格卻沒有用：清單要 `save` 與 `cancel`、紀錄只交 `save`，
+  照判、可能 exit 0 —— 少交控制項只會讓「判定了」的比例上升。現在少一個就是 exit 3，點名少了哪些。
+- **`singleLine` 真的會判。** 以前這一格一定要寫、讀進來之後沒有任何地方用，單行的控制項排成兩行照樣通過。
+  現在 `singleLine: true` 而匯出端排成不只一行（觀測到的 `lineCount`，或字串本身帶換行）是新的違規
+  `text-wrapped`；紀錄一行都沒排出來（`lineCount` 0）說不出是不是單行，計成 `unknown-line-count`、不算判過。
+- **情境清單照上游 `scenario.schema.json` 讀。** `scenarioFormatVersion` 必填、只收 1（以前不看）；
+  `requiredRules.XamlFit` 讀進來，點名這個版本沒有的規則是 exit 2（以前不看）；`controls` 底下省略的欄位取
+  最嚴的預設，只寫了別支工具欄位（例如 `textContrast`）的控制項不再讓整份 exit 2 —— 一份清單四支共用。
+- **`screen` 的情境對不上改成 exit 2**（以前 3）：給錯檔是用法錯誤，不是量測不可信，四支同一個答案。
+  畫面資料、指紋、情境清單讀不了時，訊息現在說得出是哪一份。
+- **`check --write-baseline` 不再把沒看到的結果記成 baseline。** 以前在任何「不可信」的閘門之前就寫檔、exit 0；
+  現在結果不可信時不寫檔、exit 3，說「baseline not written」。配 `--baseline`（以前舊的被默默忽略）或
+  `--json`／`--md`／`--sarif`／`--msbuild`（以前報告一份都沒寫）是用法錯誤 exit 2，在讀任何東西之前就擋。
+- **`--pseudo` 真的永遠不擋 build。** 以前 `--fail-on warn` 讓它 exit 1、`--msbuild` 印 `error XF0001`；
+  現在永遠不是 1、MSBuild 只有 warning，並說一句 `--fail-on` 對它沒有作用。
+- **`check --source-only --culture X` 是 exit 2。** 以前 `--culture` 被默默忽略，看起來像檢查了那個語言。
+  設定檔的 `cultures` 不受影響（命令列的 `--source-only` 本來就蓋過它）。
+- **`fonts export --out` 寫不進去是 exit 2 加一句話。** 以前資料夾不在就默默建一整棵目錄樹；路徑上卡著一個檔案
+  是未處理例外、印堆疊追蹤。現在資料夾要先存在（在掃字型之前就檢查），寫入失敗也是 exit 2。
+- **`fonts export --family` 沒對到的會點名。** 以前部分對到時 exit 0、一個字都沒說少了哪一套；
+  現在列出沒對到的名字，一個都沒對到時也點名、exit 2。
+- **`resources` 用設定檔的 `exclude`，也收 `--exclude`。** 以前設定檔的 `exclude` 讀進來卻沒有傳下去，
+  命令列的 `--exclude` 是 exit 2 —— 不出貨的舊資料夾裡一個壞掉的 `.resx` 就擋死整個指令。
+- **SARIF 的頂層鍵改成 `"$schema"`**（以前是 `"schema"`，驗證器與編輯器認不出這是 SARIF）。
+- **`--lang zh-Hant` 還剩的三句英文翻了**：「找不到度量檔」、`--only` 的說明行、「只有 X% 是 WPF」。
+  三句都改成寫在 `Note(…)` 裡，ChineseTests 查得到（以前查不到，所以沒人發現）。
+- **量不到的字，建議匯出的字型照 WPF 的補字規則講**：以前一律說「Segoe UI Emoji 或 Segoe UI Symbol」，
+  對中日韓的字是錯的（WPF 拿 Yu Gothic UI、Microsoft JhengHei UI 這一類補）。只改建議那一句，判定不變。
+- `--help`：`resources` 與 `screen` 的 `--lang` 不再說它管 Markdown／JSON／SARIF／MSBuild／CSV（這兩個指令不寫報告檔）；
+  `xamlfit --rules` 那一行補上 `[--lang en|zh-Hant]`。README 寫明 `--rules` 只收 `--lang`。
+- `THIRD-PARTY-NOTICES.md` 補上六份內嵌量測表（Avalonia SimpleTheme／SemiTheme、WinUI 3、UWP 三份）的來源與授權；
+  測試會檢查 XamlFit.Core 內嵌的每一份資料檔都有一段。微軟那四份量的是元件的授權條款還沒審過，照實寫。
+- Action 的 `fail-on` 說明改成實話：設定檔沒有這一項，省略就是 `fail`（以前說「省略就用設定檔的值」）。
+- README 改成實話：「應用程式從 45% 到 100%」跟表對不上（最後加的五個是 0%～38%）；「同一種 baseline 形狀」
+  改成「同一套退出碼、同一種棘輪做法，但每支的 baseline 檔是自己的」。
+- CI：「壞的 input 被拒」「Linux 上 export-fonts 被拒」兩條以前只看步驟有沒有失敗（任何原因都綠），
+  現在斷言是被那個 input 擋下、而且什麼都還沒裝；另外加一份指向不存在來源的 workspace `nuget.config`，
+  Action 照樣裝得起來。
+- README 與 `--help` 的 `check` exit 3 清單補齊：以前漏了「幾乎不是 WPF」「一個可在地化的位置都沒有」
+  「有譯文卻一筆都沒量到」三種（加上這一版新加的兩種）。
+
+### Security
+- **`resources` 印出來的 `.resx` 內容會先逃掉。** 檔名、鍵、語言碼與訊息以前原樣印到主控台：一個叫
+  `##vso[task.setvariable …]` 的鍵就能改 Azure Pipelines 後面步驟的變數。現在跟 `check` 一樣拆開 `##vso[`／`##[`、
+  逃掉換行；開頭（空白之後）的 `::` 也拆開，GitHub Actions 的 `::指令::` 不再成立。
+- **檔案的符號連結不跟。** 目錄的連結本來就不進去，檔案的卻照讀：一個叫 `Strings.resx`、指向 repo 外面任何
+  XML 的連結，內容會被讀進來、印到 CI 的 log 上。現在 `.xaml`／`.axaml`／`.resx`／`.resw` 的檔案連結一律跳過
+  （OneDrive 的雲端檔不是連結，照讀）。
+- **設定檔的 `metrics`／`resx` 不收網路（UNC）路徑**（`\\server\share`、`//server/share`，exit 2）。設定檔在 CI 上
+  是 PR 的一部分，Windows runner 打開 UNC 路徑會先拿自己的身分去跟那台機器驗證。NT 裝置前綴（`\\?\UNC\…`、
+  `\\.\…`、`\??\UNC\…`）也算：開頭是斜線或反斜線、第二個字是斜線、反斜線或 `?` 就擋，每個 OS 都擋；
+  相對路徑組合上設定檔的資料夾之後再檢查一次（設定檔本身放在網路磁碟上的情況）。本機絕對路徑與 `../` 照收。
+- **壓縮的度量檔解開超過 256 MB 就拒讀**（exit 2）。以前沒有上限：幾 KB 的 gzip 可以解成好幾 GB、吃光 runner 的記憶體。
+  量過最大的真實度量檔約 38 MB。
+- **設定檔問題清單與度量檔的 `generatedOn` 逃掉再印**（`check`／`budget` 的 `metrics:` 那一行、`fonts list`）。
+  以前一個叫 `##vso[…]` 的屬性名或日期欄位原樣印到 CI 的 log。
+- **GitHub Action 不在 workspace 裡裝工具。** `dotnet tool install` 會讀目前資料夾往上每一層的 `nuget.config`，
+  而 workspace 裡那份是 pull request 的一部分 —— 一行設定就能讓 runner 從別人的 feed 裝一個同名套件來跑。
+  現在在 `$RUNNER_TEMP` 底下的空資料夾裡裝；私有 feed 請放在 runner 的使用者層級 NuGet 設定。
+- **Action 的 `version` 以 `-` 開頭會被拒收**（以前會被 `dotnet tool install` 當成旗標）。
+- **發版流程的版本號經 env 進 shell**，不再在 `run:` 裡展開 `${{ … }}`；tag 不是 `v<SemVer>` 就在第一步停。
+  （tag 的 glob 只管開頭，`v1.2.3$(…)` 這種名字照樣觸發，而那個 job 拿得到發版金鑰。）
+
+### Upgrading
+- **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。
+  `requiredControls` 列的每一個控制項，紀錄裡都要有，不然 exit 3。`singleLine: true` 的控制項排成兩行
+  現在是 exit 1（`text-wrapped`）—— 以前那一格沒有作用，如果它其實可以換行，改成 `false`。
+  情境對不上從 exit 3 改成 exit 2。
+- **`check --write-baseline`** 在不可信的專案上從 exit 0 變成 3、不寫檔；配 `--baseline` 或報告旗標從 0 變成 2。
+  CI 裡如果有「先 `--write-baseline` 再看報告」寫在同一行的，拆成兩次執行。
+- **`fonts export --out`** 指向不存在的資料夾從 0（自動建）變成 2：先 `mkdir`。
+- **GitHub Action**：私有 feed 寫在 repo 的 `nuget.config` 裡、靠它裝 XamlFit 的，改寫到 runner 的使用者層級
+  NuGet 設定（`~/.nuget/NuGet/NuGet.Config`、`%APPDATA%\NuGet\NuGet.Config`）。
+- **`check --pseudo --fail-on warn`** 從 1 變成 0；**`check --source-only --culture X`** 從 0 變成 2。
+- 設定檔的 `metrics`／`resx` 寫成網路路徑的，從「照讀」變成 exit 2：改成本機路徑。
+- **`check`／`budget` 可能從 0 或 1 變成 3**：專案裡有讀不進來的 `.resx`／`.resw`（以前那些語言根本沒檢查），
+  或讀不進來的 XAML 多到剖析成功的不到 `--min-coverage`。修好那些檔，或用 `--exclude` 把它們排出掃描範圍。
+
 ## [0.16.0] - 2026-12-23
 
 ### Added

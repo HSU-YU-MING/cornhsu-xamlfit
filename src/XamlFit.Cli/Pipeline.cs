@@ -7,7 +7,11 @@ using XamlFit.Core.Xaml;
 namespace XamlFit.Cli;
 
 /// <summary>budget 與 check 共用的前半段：載入度量、套用宣告的內距、掃描。</summary>
-internal sealed record Prepared(ChromeTable Chrome, FontResolver Fonts, XamlScanner Scanner, ScanResult Scan);
+internal sealed record Prepared(ChromeTable Chrome, FontResolver Fonts, XamlScanner Scanner, ScanResult Scan)
+{
+    /// <summary>剖析失敗的 XAML 檔數，<c>--only</c> 縮小報告之前的（<see cref="CommonOptions.MostlyUnparsed"/> 用）。</summary>
+    public int ParseErrorsBeforeOnly { get; init; }
+}
 
 internal static class Pipeline
 {
@@ -142,6 +146,7 @@ internal static class Pipeline
         };
 
         var scan = scanner.Scan(opts.Root!);
+        var parseErrorsBeforeOnly = scan.ParseErrors;
 
         // --only：全專案掃完之後才篩，不是只掃那幾個檔 —— 樣式、字型、字串表與兄弟元素的
         // 寬度都在別的檔案裡，只掃一個檔會量錯（而且是靜默量錯，比沒有這個旗標糟）。
@@ -161,12 +166,12 @@ internal static class Pipeline
             // ⚠ 這一行是必要的，不是裝飾：摘要的 files 寫的是**掃過**幾個檔（照舊是全專案），
             //   而 findings 只來自 --only 的那幾個。兩個數字擺在一起會看起來自相矛盾，
             //   不說的話使用者會以為「2 個檔都報過了」。--exclude 不需要這行：它讓 files 自己就少。
-            Console.Error.WriteLine($"only: {string.Join(", ", opts.Only)} " +
+            Console.Error.WriteLine(opts.Lang.Note($"only: {CheckDiagnostics.ConsoleSafe(string.Join(", ", opts.Only))} " +
                                     "(the whole project is still scanned for styles, fonts and strings; " +
-                                    "summary.files counts what was scanned)");
+                                    "summary.files counts what was scanned)"));
         }
 
-        return new Prepared(chrome, fonts, scanner, scan);
+        return new Prepared(chrome, fonts, scanner, scan) { ParseErrorsBeforeOnly = parseErrorsBeforeOnly };
     }
 
 
@@ -253,6 +258,57 @@ internal static class Pipeline
             Console.Error.WriteLine(
                 L.Note($"  !! {s.InvalidIgnores} xamlfit-ignore comment(s) have no reason, or a commented-out element or text after them, and were NOT applied"));
     }
+
+    /// <summary>
+    /// 讀不進來的字串表（.resx 與 .resw）—— 跟 XAML 的剖析失敗是同一件事，一定要講。
+    /// ⚠ 2026-12-24 稽核之前它們被默默丟掉：Strings.de.resx 多一行 DOCTYPE，德文整批從檢查裡消失，exit 0。
+    /// </summary>
+    public static void PrintUnreadableStringTables(IReadOnlyList<UnreadableStringTable> tables, Lang? lang = null)
+    {
+        var L = lang ?? Lang.En;
+        if (tables.Count == 0) return;
+        Console.Error.WriteLine(L.Note($"  !! {tables.Count} string table(s) (.resx/.resw) failed to parse and were not read:"));
+        foreach (var t in tables.Take(5)) Console.Error.WriteLine($"       {CheckDiagnostics.ConsoleSafe(t.File)}");
+        if (tables.Count > 5) Console.Error.WriteLine(L.Note($"       … and {tables.Count - 5} more"));
+    }
+
+    /// <summary>
+    /// 讀不進來的字串表裡，會改變這一次答案的那些（要拿它擋成不可信的）。
+    /// 來源語言的一定算（資源字串「目前有多寬」與 --pseudo 都靠它）；譯文只在這一次真的要檢查那個語言時才算
+    /// （--source-only／--pseudo 不看譯文、--culture 只看點名的那幾個）。
+    /// </summary>
+    public static List<UnreadableStringTable> UnreadableThatMatter(
+        IEnumerable<UnreadableStringTable> tables, CommonOptions opts, bool translationsMatter) =>
+        [.. tables.Where(t => t.Culture == ResxReader.NeutralCulture
+            || (translationsMatter && !opts.SourceOnly && !opts.Pseudo
+                && (opts.Cultures.Count == 0 || opts.Cultures.Contains(t.Culture, StringComparer.OrdinalIgnoreCase))))];
+
+    /// <summary>
+    /// 讀 --resx 的資料夾。讀不進來的檔加進 <paramref name="unreadable"/>，路徑換成掃描根相對（掃描根外面的照原樣、完整路徑），
+    /// 跟 .resw 與 XAML 的位置同一種寫法。回傳讀到的表。
+    /// </summary>
+    public static IReadOnlyList<CultureStrings> ReadResx(string dir, string root, List<UnreadableStringTable> unreadable)
+    {
+        var broken = new List<UnreadableStringTable>();
+        var found = ResxReader.ReadDirectory(dir, broken);
+        unreadable.AddRange(broken.Select(t => t with { File = RootRelative(t.File, root) }));
+        return found;
+    }
+
+    private static string RootRelative(string file, string root)
+    {
+        try
+        {
+            var full = Path.GetFullPath(file);
+            var rel = Path.GetRelativePath(Path.GetFullPath(root), full);
+            return (rel.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(rel) ? full : rel).Replace('\\', '/');
+        }
+        catch (Exception) { return file.Replace('\\', '/'); }
+    }
+
+    /// <summary>check 與 budget 共用同一句話。⚠ 字面值要留在 <c>L.Note(…)</c> 裡面：漏翻測試掃的是原始碼裡的呼叫。</summary>
+    public static string UnreadableStringTablesReason(int count, Lang L) =>
+        L.Note($"{count} string table(s) (.resx/.resw) could not be parsed, so the strings in them were not checked — result is not trustworthy");
 
     public static void PrintBlockedReasons(BudgetSummary s, int take = 10, Lang? lang = null)
     {

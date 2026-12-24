@@ -10,6 +10,9 @@ public sealed record CultureStrings(string Culture, IReadOnlyDictionary<string, 
     public IReadOnlyDictionary<string, (string File, int Line)>? Origins { get; init; }
 }
 
+/// <summary>一份讀不進來的字串表：檔案（.resx 原樣路徑，.resw 掃描根相對）與它的語言（從檔名判的）。</summary>
+public sealed record UnreadableStringTable(string File, string Culture);
+
 /// <summary>
 /// 讀 .resx。只取 &lt;data name="K"&gt;&lt;value&gt;V&lt;/value&gt;&lt;/data&gt;，不碰二進位資源。
 ///
@@ -19,7 +22,11 @@ public static class ResxReader
 {
     public const string NeutralCulture = "(neutral)";
 
-    public static IReadOnlyList<CultureStrings> ReadDirectory(string dir)
+    /// <param name="unreadable">讀不進來的檔（路徑原樣）加在這裡。⚠ 呼叫端一定要拿它說話：
+    /// 2026-12-24 稽核實跑 —— Strings.de.resx 多一行 <c>&lt;!DOCTYPE root&gt;</c> 或一段合併衝突標記，
+    /// 整份德文就從檢查裡消失，<c>check</c> 從 exit 1（3 筆 fail）變成 exit 0／PASS，stderr 一個字都沒有。
+    /// 譯文讀不進來跟 XAML 讀不進來是同一件事：沒看到不等於沒問題。</param>
+    public static IReadOnlyList<CultureStrings> ReadDirectory(string dir, ICollection<UnreadableStringTable>? unreadable = null)
     {
         var result = new List<CultureStrings>();
         if (!Directory.Exists(dir)) return result;
@@ -30,6 +37,7 @@ public static class ResxReader
         {
             var one = ReadFile(file);
             if (one is not null) result.Add(one);
+            else unreadable?.Add(new UnreadableStringTable(file, CultureOf(file)));
         }
 
         return result;
@@ -49,6 +57,8 @@ public static class ResxReader
 
     internal static CultureStrings? ReadFile(string file, string? culture)
     {
+        // null = 讀不進來（壞掉的 XML、DTD、合併衝突標記…）。⚠ 呼叫端要把它當成剖析失敗講出來，
+        //   不能當成「這個語言沒有字串」靜靜略過（見 ReadDirectory 的 unreadable）。
         XDocument doc;
         try { doc = Xaml.SafeXml.Load(file, lineInfo: true); }
         catch { return null; }

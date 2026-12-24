@@ -16,7 +16,7 @@ internal static class Usage
               xamlfit check  <root> [options]     Measure real translations, gate CI (after translation)
               xamlfit resources <root> [options]  Check .resx translations without XAML or font metrics
               xamlfit screen [options]            Judge text in screen data an app export recorded
-              xamlfit --rules                     Print what it reports: every kind with its severity,
+              xamlfit --rules [--lang en|zh-Hant] Print what it reports: every kind with its severity,
                                                   consequence and whether code scanning sees it
                                                   `--` ends the options: the next argument is <root> even if it starts with -
 
@@ -24,7 +24,8 @@ internal static class Usage
               --from <path>        A font file (.ttf/.otf/.ttc) or a directory of them.
                                    Repeatable. Defaults to the system font directory.
               --out <path>         Output file (default: xamlfit.fonts.json.gz; a name not ending in .gz writes plain JSON)
-              --family <name>      Only export these families. Repeatable.
+              --family <name>      Only export these families. Repeatable. A name no font file
+                                   declares is named; if none matches, exit 2.
               --merge              Merge into an existing output file instead of replacing it.
               --hinted             Windows only: add GDI's hinted widths for 8–48 px, used for
                                    TextFormattingMode="Display" where the font has no hdmx entry.
@@ -81,13 +82,17 @@ internal static class Usage
                                    dictionaries (<sys:String x:Key=...>) under <root> are found
                                    on their own.
               --culture <name>     Only check these cultures. Repeatable. Default: all found.
+                                   Not with --source-only (exit 2).
               --source-only        Check only the source language (hard-coded text and neutral
                                    resources). Needs no translations.
-              --pseudo             No translations: simulate expansion instead (reports only)
+              --pseudo             No translations: simulate expansion instead (reports only:
+                                   never exits 1, whatever --fail-on says)
               --margin <n>         Safety margin percent before calling it tight (default 5)
               --fail-on <level>    'fail' (default) or 'warn'
               --baseline <path>    Only report findings not in this baseline
-              --write-baseline <p> Write current findings as a baseline and exit 0
+              --write-baseline <p> Write current findings as a baseline and exit 0. A result that
+                                   is not trustworthy writes nothing and exits 3. Not with
+                                   --baseline, --json, --md, --sarif or --msbuild (exit 2).
               --sarif <path>       Write SARIF 2.1.0 (GitHub code scanning)
               --md <path>          Write a Markdown report (for a PR comment)
               --msbuild            Also print MSBuild diagnostics on stdout, so Visual Studio
@@ -100,9 +105,10 @@ internal static class Usage
                                    Default: config's "cultures", or existing translations per family.
               --config <path>      Config file (default: xamlfit.config.json in <root>).
               --fail-on <level>    'fail' (default) or 'warn' to also gate missing files or keys.
-              --lang <id>          Language of the console output and the Markdown report:
-                                   en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
-                                   outputs stay English: programs read those.
+              --exclude <fragment> Skip .resx whose path contains this. Repeatable. The config's
+                                   "exclude" adds to it, as for check.
+              --lang <id>          Language of the console output: en (default) or zh-Hant.
+                                   (This command writes no report files.)
 
               Files pair by directory and base name, with neutral, en-US or en as the source.
               Invalid .resx input exits 2; missing inputs or unpaired families can exit 3.
@@ -110,15 +116,15 @@ internal static class Usage
               Two spellings, both supported: `xamlfit screen --screen <f> …` and
               `xamlfit --screen <f> …`. The second is the shape all four tools share.
               --screen <path>      One screen recording (shared screen format). Repeatable; required.
-              --expectations <f>   The scenario list: which controls may be ellipsised. Required.
+              --expectations <f>   The scenario list: which controls may be ellipsised or must stay
+                                   on one line, and which controls a recording must contain. Required.
               --expect-fingerprint <f>
                                    The fingerprint the recordings must carry. Required.
               --tolerance <px>     How far this tool's own recomputed width may differ from the
                                    exporter's before the result is called untrustworthy (default 0.5).
               --metrics <path>     Font metrics, to recompute widths (default: xamlfit.fonts.json.gz).
-              --lang <id>          Language of the console output and the Markdown report:
-                                   en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
-                                   outputs stay English: programs read those.
+              --lang <id>          Language of the console output: en (default) or zh-Hant.
+                                   (This command writes no report files.)
 
               This does NOT run your app. It reads what some other run recorded, and recomputes every
               width itself: believing the exporter's numbers would make this tool a subtraction machine,
@@ -127,8 +133,10 @@ internal static class Usage
 
               Policy comes only from --expectations, never from the screen data: the shared format
               forbids ellipsisAllowed and singleLine in a recording, so data cannot open the gate.
-              A fingerprint mismatch, nothing decided, or disagreeing measurements all exit 3 —
-              untrustworthy, which is not the same as clean. --fail-on does not apply here: every
+              A fingerprint mismatch, a recording missing a required control, nothing decided, or
+              disagreeing measurements all exit 3 — untrustworthy, which is not the same as clean.
+              A scenario list for another scenario, of a scenarioFormatVersion other than 1, or naming
+              a rule this version does not have in requiredRules.XamlFit exits 2. --fail-on does not apply here: every
               finding is an observed fact, so there is no warn level to move.
 
             WHAT THE TOOL CANNOT SEE, AND HOW TO TELL IT (xamlfit.config.json)
@@ -154,8 +162,10 @@ internal static class Usage
               0  pass
               1  findings at or above the gate
               2  usage, config or input error
-              3  result not trustworthy (resolution below the floor, nothing measured, or a
-                 whole culture that could not be measured)
+              3  result not trustworthy: under 10% of the XAML is WPF, too few XAML files
+                 parsed, a string table that could not be parsed, no localizable text,
+                 resolution below the floor, nothing measured, translations present but none
+                 measured, or a whole culture that could not be measured
             """);
     }
 }

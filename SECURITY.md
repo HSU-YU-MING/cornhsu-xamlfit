@@ -8,8 +8,9 @@ XAML, execute anything from the project it scans, or read credentials. There is 
 daemon.
 
 **It makes no network requests at all** — not for statistics, not for updates, not for anything.
-The only files it writes are the ones you name with `--json`, `--sarif`, `--csv`, `--sites`,
-`--write-baseline` and, for `fonts export`, `--out`. It does not create directories for them.
+The only files it writes are the ones you name with `--json`, `--md`, `--sarif`, `--csv`, `--sites`,
+`--write-baseline` and, for `fonts export`, `--out`. It does not create directories for them (a
+folder that does not exist is exit 2; before the 2026-12-24 audit `fonts export --out` did create one).
 
 That narrows the realistic threat surface to one thing: **it parses input it does not trust.**
 People run it in CI, on pull requests, on branches pushed by strangers. A crafted `.xaml` or
@@ -35,9 +36,12 @@ covers this.
 ### Symlinks and directory junctions
 
 **Skipped.** Recursive enumeration does not follow reparse points. A link that points at one of its
-own ancestors would otherwise make a scan run forever. The cost — source reached only through a
-link is not scanned. `SymlinkTests` covers this (on Windows it needs permission to create links,
-and says so when it cannot).
+own ancestors would otherwise make a scan run forever. **File** links named `*.xaml`, `*.axaml`,
+`*.resx` or `*.resw` are skipped too: a `Strings.resx` that links to any XML file outside the
+repository would otherwise be read and its strings printed into the CI log (until the 2026-12-24
+audit, only directory links were skipped). OneDrive's cloud files carry a reparse point but are not
+links, and are read. The cost — source reached only through a link is not scanned. `SymlinkTests`
+covers this (on Windows it needs permission to create links, and says so when it cannot).
 
 ### Text a scanned file could inject into a CI log
 
@@ -46,8 +50,11 @@ could otherwise start its own line in the console or `--msbuild` output and forg
 Everything scanned that reaches plain-text output is printed with control characters and the
 Unicode line and paragraph separators escaped. Azure Pipelines (`##vso[`) and the old GitHub
 Actions format (`##[`) act on a command **anywhere** in a line — `##vso[task.setvariable ...]` can
-change a later step's variables — so both are defused. JSON and SARIF keep the original value;
-their serialisers escape it. `DiagnosticsTests` covers this.
+change a later step's variables — so both are defused. GitHub Actions' `::command::` works only at
+the start of a line, so a scanned value that would begin a line (after indentation) has its second
+colon escaped. This covers `resources` too, which printed `.resx` keys, file names and cultures
+unescaped until the 2026-12-24 audit. JSON and SARIF keep the original value; their serialisers
+escape it. `DiagnosticsTests` and `scripts/verify-cli.sh` cover this.
 
 ### Text that ends up in a spreadsheet
 
@@ -61,6 +68,19 @@ with `=`, `+`, `-` or `@` would be run as a formula, so it is prefixed with `'` 
 **On CI, both are part of the pull request.** The config can lower `minCoverage`, raise
 `marginPercent`, exclude folders or declare fonts absent; the metrics file decides how wide every
 character is. Either can turn the gate off from inside the change being reviewed.
+
+Two things in them are refused outright (exit 2), because nothing legitimate needs them: a network
+(UNC) path in the config's `metrics` or `resx` (`\\server\share`, `//server/share`, and device
+paths such as `\\?\UNC\…`, `\\.\…` and `\??\UNC\…` — anything that starts with a slash or
+backslash followed by another one or by `?`, on every OS; a relative path is checked again after it
+is joined to the config file's folder) — opening one
+makes a Windows runner authenticate to that machine with its own identity — and a gzipped metrics
+file that decompresses to more than 256 MB (the largest real export measured is about 38 MB of JSON;
+a few kilobytes of gzip can otherwise expand to gigabytes and exhaust the runner's memory). Local
+absolute paths and `../` are still accepted: a shared metrics file one folder up is a normal
+monorepo layout. Text from either file that reaches the console (property names in a config error,
+the metrics file's `generatedOn`) is escaped like scanned text. All of this is from the 2026-12-24
+audit.
 
 This is not forbidden, because it is also how people configure the tool. Treat changes to these
 two files like changes to the CI workflow itself, and **in CI pass `--config` and `--metrics`

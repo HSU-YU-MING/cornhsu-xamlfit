@@ -88,7 +88,8 @@ from 1,277 to 1,555 localizable sites, QuillNest from 685 to 746, still 45.2% an
 
 Read that table as two groups.
 
-**Applications** range from 45% to 100%. What blocks the rest is concrete and printed:
+**Applications** range from 0% to 100%: the first five from 45% to 100%, the five added last from
+0% to 38%. What blocks the rest is concrete and printed:
 a custom panel the tool has never heard of (Playnite's `GridEx`), controls whose width only
 exists at run time (ScreenToGif's number boxes, colour pickers and drop-downs filled from code —
 declare them with `controlWidths`), a row whose neighbour is data-bound, `SharedSizeGroup` columns.
@@ -434,7 +435,9 @@ git add xamlfit.fonts.json.gz
 
 The file is gzipped JSON: with many families it is large (37 families with complex-script fonts:
 about 38 MB of JSON, 6 MB gzipped). `--out xamlfit.fonts.json` writes it uncompressed; every command
-reads either, and when a folder has both, the newer one.
+reads either, and when a folder has both, the newer one. The folder `--out` points into has to
+exist already (exit 2 otherwise — it is not created for you). A `--family` that no font file
+declares is named; when none of them matches, nothing is written and the run exits 2.
 
 The metrics file contains **numbers only** — advance widths, kerning adjustments, and the widths
 of Arabic letter forms worked out from the font's own rules, and with `--hinted` (Windows) the
@@ -637,7 +640,15 @@ could be measured makes the run exit 3** — "not checked" must not look like "p
 `--source-only` checks just the source language and needs no translations. `--pseudo`
 simulates expansion from a length-bucketed table (`< 10` chars → 200%, `11–20` → 180%,
 `21–30` → 160%, `31–50` → 130%, `50+` → 120%); its findings are downgraded one level and never
-fail a build, because a guess should not block someone's pull request.
+fail a build, because a guess should not block someone's pull request — `--fail-on warn` does not
+change that (the run says so), and `--msbuild` lists them as warnings only.
+`--culture` picks translations, so it cannot be combined with `--source-only` (exit 2).
+
+`--write-baseline <file>` records every current finding and exits 0 — unless the result is not
+trustworthy: then nothing is written and the run exits 3 with "baseline not written", because a
+baseline taken from a run that did not see the project would record "no known problems". It does one
+thing only, so combining it with `--baseline`, `--json`, `--md`, `--sarif` or `--msbuild` is a usage
+error (exit 2).
 
 ### Exit codes
 
@@ -646,7 +657,7 @@ fail a build, because a guess should not block someone's pull request.
 | 0 | pass |
 | 1 | findings at or above the gate (`--fail-on fail` by default) |
 | 2 | usage, config or input error |
-| 3 | **result not trustworthy** — resolution below `--min-coverage`, nothing measured, or a whole culture that could not be measured |
+| 3 | **result not trustworthy** — almost none of the XAML is WPF (under 10% of the files), the share of XAML files that parsed is below `--min-coverage`, a `.resx`/`.resw` this run needed could not be parsed, no localizable text sites at all, resolution below `--min-coverage`, nothing measured, translations present but not one translated string measured, or a whole culture that could not be measured |
 
 ## `resources` — string tables on their own
 
@@ -688,6 +699,10 @@ Declare the languages you expect with `--culture` (repeatable) or `cultures` in 
 Without them, each family is checked against the translations it actually has — which finds missing
 keys but cannot find a missing file, because nothing says the file should exist. **With them, only
 the declared languages are compared**; the summary line says how many tables that was.
+
+`--exclude <fragment>` and the config's `"exclude"` work as they do for `check`: a `.resx` whose
+path (relative to the folder being scanned) contains the fragment is not read — so a broken file
+in an old folder you do not ship no longer stops the command.
 
 The default gate (`--fail-on fail`) blocks only the placeholder mismatch that crashes at run time.
 `--fail-on warn` also blocks missing keys and missing files. The default is deliberate: a missing
@@ -750,15 +765,33 @@ verify costs a release where the German build is cut off. Those are not the same
 
 ### Policy comes from the scenario list, never from the data
 
-`--expectations` is a version-controlled file that says which controls may be ellipsised:
+`--expectations` is a version-controlled file that says which controls may be ellipsised and which
+must stay on one line. It is the [shared scenario list](schemas/scenario.schema.json), one file for
+all four tools:
 
 ```json
-{ "scenario": "preferences", "requiredControls": ["save"],
-  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } } }
+{ "scenarioFormatVersion": 1, "scenario": "preferences", "requiredControls": ["save"],
+  "controls": { "save": { "ellipsisAllowed": false, "singleLine": true } },
+  "requiredRules": { "XamlFit": ["text-fits"] } }
 ```
 
-A control the list does not declare is `no-policy` — counted, not passed. "Nobody said" cannot get a
-default, because either default is wrong in one direction.
+- **`requiredControls`** is checked: a recording that is missing one of them exits **3**. The exporter
+  decides how many controls it hands over, and handing over fewer would otherwise only make the
+  decided share go *up*.
+- **`singleLine: true`** is judged: a control the exporter laid out on more than one line (its
+  observed `lineCount`, or a line break in the string itself) is a `text-wrapped` finding. A
+  recording that laid out no line at all (`lineCount` 0) cannot say, and is counted as
+  `unknown-line-count` — never guessed as one line.
+- A field left out takes the strict answer the format defines (`ellipsisAllowed` false, `singleLine`
+  false), so a control that only carries another tool's field (say XamlContrast's `textContrast`)
+  reads fine.
+- `requiredRules.XamlFit` may name `text-fits`, the one rule this command has; anything else exits 2.
+  The other tools' entries are theirs, and are not read.
+- `scenarioFormatVersion` must be 1, and the recordings must be of the list's `scenario`; otherwise
+  exit 2 — the wrong file was passed, which is a usage error, not an untrustworthy measurement.
+
+A control the list does not declare at all is `no-policy` — counted, not passed. "Nobody said" cannot
+get a default, because either default is wrong in one direction.
 
 The screen data has no say in this, and not because this command politely ignores it: the shared
 format declares `ellipsisAllowed` and `singleLine` as properties that **may not appear** in a
@@ -775,6 +808,7 @@ an absence of a problem — the count is how you see how many places you signed 
 | `no-text-section` | this exporter does not measure text here (shared format §1.9: an absent section means "not measured", never "measured and fine") |
 | `no-policy` | the scenario list does not declare this control |
 | `unverified-fit` | the exporter says it fits and this tool could not cross-check the width |
+| `unknown-line-count` | the list says single-line, and the recording laid out no line (`lineCount` 0), so whether it is single-line cannot be told |
 | `clipped-elsewhere` | really cut off, but the control itself is wide enough — something outside it did the cutting, and the recording does not say what. Blaming this control would send someone to widen a button that is already wide enough |
 
 The last one is the only place this command knowingly lets a real clipping through the gate. Naming
@@ -787,8 +821,8 @@ own roadmap wants a parent chain.
 |---|---|
 | 0 | every declared control with a text measurement fits |
 | 1 | findings |
-| 2 | usage error, or screen data that could not be read or does not match the format |
-| 3 | **result not trustworthy** — the fingerprint does not match, the scenario list is for another scenario, the measurements disagree, or nothing was decided at all |
+| 2 | usage error, screen data or a scenario list that could not be read or does not match its format (including a `scenarioFormatVersion` other than 1, or `requiredRules.XamlFit` naming a rule this version does not have), or a scenario list for another scenario |
+| 3 | **result not trustworthy** — the fingerprint does not match, a recording is missing a control the list requires, the measurements disagree, or nothing was decided at all |
 
 `--fail-on` has no effect here, on purpose: every finding is an observed fact, so there is no warn
 level to move the gate to.
@@ -1034,7 +1068,8 @@ pixel values:
 `--rules --lang zh-Hant` prints the catalogue in Traditional Chinese. The slugs, severities,
 `[json only]`, option names and framework names stay English: they are identifiers, and the columns
 are aligned around them. SARIF's `fullDescription` stays English in every language — it is read by
-machines, not people.
+machines, not people. `--lang` is the only option `--rules` takes; anything else, `--config`
+included, is exit 2 — the catalogue measures nothing, so there is no project setting for it to read.
 
 `[json only]` marks the three kinds **SARIF never carries**: `reflow` and `hard-coded-text` are info
 (not defects, and noise in a Security tab), and `missing-resource-file` is a project setting rather
@@ -1103,7 +1138,10 @@ path wrong".
 }
 ```
 
-Comments and trailing commas are allowed. Relative paths are relative to the config file.
+Comments and trailing commas are allowed. Relative paths are relative to the config file. `metrics`
+and `resx` may be relative (`../` included) or local absolute paths, but not network (UNC) paths
+such as `\\server\share`, `//server/share` or `\??\UNC\server\share` — that is exit 2, because on CI
+the config file is part of the pull request.
 **Command-line flags always win over the file.** A misspelled property is an **error**, not a
 silent skip: the run exits 2 and names it.
 
@@ -1175,7 +1213,7 @@ it prints are untrusted input).
 | `config` | next to `root` | `xamlfit.config.json` |
 | `baseline` | none | ratchet file: only new findings fail |
 | `pseudo` | `false` | simulate expansion instead of real translations (never fails the job) |
-| `fail-on` | config, else `fail` | `fail` or `warn` |
+| `fail-on` | `fail` | `fail` or `warn` (the config file has no setting for this) |
 | `min-coverage` | config, else 60 | resolution floor; below it the job exits 3 |
 | `sarif` | `false` | upload SARIF to code scanning (needs `security-events: write`) |
 | `comment` | `true` | post the report as a PR comment (needs `pull-requests: write`; without it the comment is skipped, the gate still works) |
@@ -1183,6 +1221,10 @@ it prints are untrusted input).
 | `artifact-name` | `xamlfit-report` | artifact name, and the code-scanning category when the action runs twice in one run |
 
 The path is passed after `--`, so a folder named like a flag is still scanned as a folder.
+
+The tool is installed from an empty folder under `$RUNNER_TEMP`, not from your workspace, so a
+`nuget.config` in the repository (which is part of every pull request) does not decide where the
+package comes from. A private feed belongs in the runner's user-level NuGet config.
 
 Suppress a single slot with a reason — the reason is required, and suppressed slots are counted:
 
@@ -1199,7 +1241,9 @@ between, so it can be stacked with `xamlcontrast-ignore` and the like; a comment
 [XamlContrast](https://www.nuget.org/packages/Cornhsu.XamlContrast) audits WCAG contrast in the
 same XAML, [XamlKeys](https://www.nuget.org/packages/Cornhsu.XamlKeys) audits resource-key
 scope, and [XamlA11y](https://www.nuget.org/packages/Cornhsu.XamlA11y) finds controls a screen reader
-cannot name or a keyboard cannot reach. Same exit-code contract, same baseline shape, same mental model.
+cannot name or a keyboard cannot reach. Same exit codes (0 pass, 1 findings, 2 usage error, 3 not
+trustworthy) and the same ratchet — a committed baseline of known findings — though each tool's
+baseline file is its own, and one tool does not read another's.
 [All four in one job](https://github.com/HSU-YU-MING/cornhsu-xamla11y/blob/main/docs/four-tools.md).
 
 ## Licence

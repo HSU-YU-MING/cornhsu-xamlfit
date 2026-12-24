@@ -57,12 +57,23 @@ public class DataFileTests
     ///   一個接到 PR 作者控制的值的輸入就能在 runner 上執行任意指令。
     /// </summary>
     [Fact]
-    public void The_action_never_interpolates_an_input_into_a_shell_script()
+    public void The_action_never_interpolates_an_input_into_a_shell_script() => NoExpressionInRun("action.yml");
+
+    /// <summary>
+    /// 發版流程的版本號來自 tag 名稱 —— 推 tag 的人決定的字串。2026-12-24 稽核之前直接
+    /// <c>${{ steps.version.outputs.version }}</c> 展開在 <c>run:</c> 裡：tag 的 glob 只管開頭，
+    /// <c>v1.2.3$(…)</c> 這種名字照樣觸發，而那一段會被 shell 執行，旁邊就是 OIDC 換來的發版金鑰。
+    /// </summary>
+    [Fact]
+    public void The_release_workflow_never_interpolates_into_a_shell_script() => NoExpressionInRun(".github/workflows/release.yml");
+
+    private static void NoExpressionInRun(string relative)
     {
         if (RepoRoot() is not { } root) return;
         // 只看 run: 腳本的內容：if:、with:、working-directory: 是 runner 的表達式與參數，不經過 shell（XamlContrast 的 Action 也這樣用）。
-        // run: | 的區塊從那一行起，到縮排回到 run: 的層級為止
-        var lines = File.ReadAllLines(Path.Combine(root, "action.yml"));
+        // run: | 的區塊從那一行起，到縮排回到 run: 的層級為止；工作流程檔的步驟是 `- run:`
+        var file = Path.GetFileName(relative);
+        var lines = File.ReadAllLines(Path.Combine(root, relative));
         var offenders = new List<string>();
         var runIndent = -1;
         for (var i = 0; i < lines.Length; i++)
@@ -72,15 +83,34 @@ public class DataFileTests
             if (runIndent >= 0 && line.Trim().Length > 0 && indent <= runIndent) runIndent = -1;
             if (runIndent < 0)
             {
-                var m = Regex.Match(line, @"^(\s+)run:\s*(\|?)\s*(.*)$");
+                var m = Regex.Match(line, @"^(\s+)(?:-\s+)?run:\s*(\|?)\s*(.*)$");
                 if (!m.Success) continue;
                 if (m.Groups[2].Value == "|") { runIndent = m.Groups[1].Length; continue; }
-                if (m.Groups[3].Value.Contains("${{", StringComparison.Ordinal)) offenders.Add($"action.yml:{i + 1}: {line.Trim()}");
+                if (m.Groups[3].Value.Contains("${{", StringComparison.Ordinal)) offenders.Add($"{file}:{i + 1}: {line.Trim()}");
                 continue;
             }
             if (line.Contains("${{", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'))
-                offenders.Add($"action.yml:{i + 1}: {line.Trim()}");
+                offenders.Add($"{file}:{i + 1}: {line.Trim()}");
         }
         Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
+    }
+    /// <summary>
+    /// 包進 XamlFit.Core 的每一份量測表都要在 THIRD-PARTY-NOTICES.md 有一段（2026-12-24 稽核：六份沒寫）。
+    /// 綱要是自己的，不算。
+    /// </summary>
+    [Fact]
+    public void Every_embedded_data_file_has_a_third_party_notice()
+    {
+        if (RepoRoot() is not { } root) return;
+        var csproj = File.ReadAllText(Path.Combine(root, "src", "XamlFit.Core", "XamlFit.Core.csproj"));
+        var notices = File.ReadAllText(Path.Combine(root, "THIRD-PARTY-NOTICES.md"));
+        var embedded = Regex.Matches(csproj, "<EmbeddedResource Include=\"([^\"]+)\"")
+            .Select(m => Path.GetFileName(m.Groups[1].Value))
+            .Where(f => !f.EndsWith(".schema.json", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(embedded.Count >= 10, $"read only {embedded.Count} embedded files from the csproj");
+        var missing = embedded.Where(f => !notices.Contains("`" + f + "`", StringComparison.Ordinal)
+                                          && !notices.Contains("/" + f + "`", StringComparison.Ordinal)).ToList();
+        Assert.True(missing.Count == 0, "THIRD-PARTY-NOTICES.md has no section for: " + string.Join(", ", missing));
     }
 }

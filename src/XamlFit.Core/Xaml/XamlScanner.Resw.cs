@@ -86,7 +86,7 @@ public sealed partial class XamlScanner
     [GeneratedRegex(@"[^\w./-]")]
     private static partial Regex UnsafeScopeChar();
 
-    private static (string Rel, string Culture, Dictionary<string, string> Values)? ReadResw(
+    private (string Rel, string Culture, Dictionary<string, string> Values)? ReadResw(
         string fullRoot, string file, string scope, string defaultLanguage)
     {
         // ⚠ 被掃的 repo 可能是陌生人的 PR：連結（junction、符號連結）指到哪裡都不讀
@@ -94,7 +94,12 @@ public sealed partial class XamlScanner
         if (ReswIdentity(file) is not { } id || !id.Map.Equals("Resources", StringComparison.OrdinalIgnoreCase)) return null;
         var culture = id.Culture is null || id.Culture.Equals(defaultLanguage, StringComparison.OrdinalIgnoreCase)
             ? ResxReader.NeutralCulture : id.Culture;
-        if (ResxReader.ReadFile(file, culture) is not { } table) return null;
+        // 讀不進來（不是 <root>、壞掉的 XML、DTD）：記下來，呼叫端當成不可信 —— 不能當成那個語言沒有字
+        if (ResxReader.ReadFile(file, culture) is not { } table)
+        {
+            _unreadableStringTables.Add(new UnreadableStringTable(Rel(fullRoot, file), culture));
+            return null;
+        }
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in table.Values) values[scope + UidScopeSeparator + key] = value;

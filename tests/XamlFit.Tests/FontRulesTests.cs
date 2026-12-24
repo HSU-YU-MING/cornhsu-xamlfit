@@ -166,6 +166,23 @@ public class StrictFontResolutionTests
         Assert.Equal(expected, FontFallback.LanguageMatches(map, element));
     }
 
+    [Theory]
+    [InlineData(0x4E2D, "en-US", "Yu Gothic UI")]           // 中：WPF 預設 en-US，漢字拿日文字型補
+    [InlineData(0x4E2D, "zh-TW", "Microsoft JhengHei UI")]  // 元素語言是繁中時換成正黑
+    [InlineData(0xAC00, "en-US", "Malgun Gothic")]          // 가
+    public void The_hint_for_unmeasurable_characters_names_the_font_WPF_falls_back_to(int codepoint, string language, string family)
+    {
+        // 2026-12-24 稽核：以前一律建議「Segoe UI Emoji 或 Segoe UI Symbol」，對中日韓的字匯出它們一個字都量不到
+        Assert.Equal([family], FontFallback.SuggestFor([codepoint], language));
+    }
+
+    [Fact]
+    public void The_hint_names_at_most_three_fonts_and_never_none()
+    {
+        Assert.Equal(3, FontFallback.SuggestFor([0x4E2D, 0xAC00, 0x0E01, 0x0627], "en-US").Count);
+        Assert.NotEmpty(FontFallback.SuggestFor([], "en-US"));
+    }
+
     [Fact]
     public void Without_WPFs_fallback_font_the_character_is_unmeasurable()
     {
