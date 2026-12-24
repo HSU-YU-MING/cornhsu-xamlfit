@@ -758,6 +758,24 @@ node -e '
   console.log("ok: SARIF has $schema");
 ' "$TMP/schema.sarif" || fail=1
 
+# ===== scripts/corpus-freeze.mjs（2026-12-24 稽核） =====
+# 報告的欄位改名之後，比對模式報成「漂移 92 → undefined」（exit 1）、--update 把 "undefined" 寫進表。
+# 現在是 exit 2、點名那一格。只跑比對模式：它不寫任何檔。
+mkdir -p "$TMP/freeze"
+node -e '
+  const s = { files: 71, parseErrors: 0, textSites: 407, localizableSites: 361, blockedSites: 110,
+              noDeclaredLimitSites: 141, inTemplateSites: 5, symbolOnlySites: 0, drawnByWindowsSites: 13,
+              measured: 92, blockedReasons: [] };   // measuredSites 改名成 measured
+  require("fs").writeFileSync(process.argv[1] + "/a11yinsights.json", JSON.stringify({ exitCode: 0, summary: s }));
+' "$TMP/freeze"
+node scripts/corpus-freeze.mjs "$TMP/freeze" > "$TMP/out" 2>&1
+got=$?
+if [ "$got" = 2 ] && grep -q 'measured=undefined' "$TMP/out"; then
+  echo "ok: corpus-freeze refuses a report with a renamed field (exit 2)"
+else
+  echo "FAIL: corpus-freeze with a renamed field — expected exit 2 naming measured, got $got"; sed 's/^/       /' "$TMP/out" | head -5; fail=1
+fi
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

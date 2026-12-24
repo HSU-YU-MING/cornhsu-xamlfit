@@ -53,12 +53,22 @@ const measure = name => {
     console.error(`${f} 沒有 exitCode —— 它是 0.14 之後的報告才有的欄位，用新版重跑一次`);
     process.exit(2);
   }
-  return {
+  const m = {
     files: s.files, parseErrors: s.parseErrors, textSites: s.textSites,
     localizable: s.localizableSites, measured: s.measuredSites, blocked: s.blockedSites,
     noLimit: s.noDeclaredLimitSites, inTemplate: s.inTemplateSites,
     symbolOnly: s.symbolOnlySites, drawnByWindows: s.drawnByWindowsSites, exit: j.exitCode,
   };
+  // ⚠ 每一格都要是數字（2026-12-24 稽核）。報告的欄位改名之後這裡拿到 undefined，
+  //   比對模式報成「漂移 92 → undefined」、--update 把字串 "undefined" 寫進版控的表 —— 兩種都不會擋。
+  //   跟上面少 exitCode 同一類：是「跑不起來」，exit 2，點名是哪一格。
+  const bad = Object.entries(m).filter(([, v]) => !Number.isInteger(v));
+  if (bad.length) {
+    console.error(`${f} 的 summary 少了數字欄或不是整數：${bad.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')}` +
+      ' —— 報告的欄位改名了的話，連這支腳本的對照一起改');
+    process.exit(2);
+  }
+  return m;
 };
 
 // ---- 第一張表 ----
@@ -99,6 +109,10 @@ for (const r of rows) {
   const f = path.join(dir, r[0] + '.json');
   if (!fs.existsSync(f)) continue;
   for (const x of JSON.parse(fs.readFileSync(f, 'utf8')).summary.blockedReasons ?? []) {
+    if (typeof x.reason !== 'string' || !Number.isInteger(x.sites)) {
+      console.error(`${f} 的 blockedReasons 有一筆不是 {reason: 字串, sites: 整數}：${JSON.stringify(x)}`);
+      process.exit(2);
+    }
     // ⚠ 理由裡有 tab 的話整張表會錯位。現在沒有，但這是資料不是常數 —— 擋在這裡。
     const reason = x.reason.replace(/\t/g, ' ');
     reasonSites.set(reason, (reasonSites.get(reason) ?? 0) + x.sites);
