@@ -41,6 +41,11 @@ public class FitConfigTests : IDisposable
     [InlineData("""{ "metrics": "//evil/share/m.fonts.json" }""", "metrics")]
     [InlineData("""{ "resx": ["Resources", "\\\\?\\UNC\\evil\\share"] }""", "resx[1]")]
     [InlineData("""{ "resx": ["\\/evil/share"] }""", "resx[0]")]
+    // NT 裝置前綴：開頭只有一個分隔符，第二個字是 ?（\??\UNC\… 在 Windows 上照樣連到那台機器）
+    [InlineData("""{ "resx": ["\\??\\UNC\\xf-test.invalid\\share\\a.resx"] }""", "resx[0]")]
+    [InlineData("""{ "metrics": "//?/UNC/xf-test.invalid/share/m.fonts.json" }""", "metrics")]
+    [InlineData("""{ "metrics": "\\\\.\\UNC\\xf-test.invalid\\share\\m.fonts.json" }""", "metrics")]
+    [InlineData("""{ "metrics": "/??/UNC/xf-test.invalid/share/m.fonts.json" }""", "metrics")]
     public void A_network_path_in_the_config_is_refused(string json, string field)
     {
         // 2026-12-24 稽核：設定檔在 CI 上是 PR 的一部分，Windows runner 打開 UNC 路徑會先拿 runner 的身分去驗證
@@ -49,6 +54,20 @@ public class FitConfigTests : IDisposable
         var problem = Assert.Single(problems);
         Assert.Equal(field, problem.Field);
         Assert.Contains("network (UNC) path", problem.Message);
+    }
+
+    [Fact]
+    public void A_relative_config_path_that_resolves_to_a_network_share_is_refused()
+    {
+        // 設定檔本身在網路磁碟上時，裡面的相對路徑組合出來就是 UNC —— 組合後的結果要再擋一次
+        Assert.Null(FitConfig.ResolvePath("C:\\repo", "\\??\\UNC\\xf-test.invalid\\share\\a.resx"));
+        Assert.Null(FitConfig.ResolvePath("C:\\repo", "//?/UNC/xf-test.invalid/share/a.resx"));
+        if (OperatingSystem.IsWindows())
+            Assert.Null(FitConfig.ResolvePath(@"\\xf-test.invalid\share\repo", "Resources"));
+
+        var local = Path.Combine(Path.GetTempPath(), "repo");
+        Assert.Equal(Path.GetFullPath(Path.Combine(local, "..", "shared", "m.json")),
+                     FitConfig.ResolvePath(local, "../shared/m.json"));
     }
 
     [Theory]

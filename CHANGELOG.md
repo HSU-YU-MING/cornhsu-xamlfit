@@ -63,7 +63,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   XML 的連結，內容會被讀進來、印到 CI 的 log 上。現在 `.xaml`／`.axaml`／`.resx`／`.resw` 的檔案連結一律跳過
   （OneDrive 的雲端檔不是連結，照讀）。
 - **設定檔的 `metrics`／`resx` 不收網路（UNC）路徑**（`\\server\share`、`//server/share`，exit 2）。設定檔在 CI 上
-  是 PR 的一部分，Windows runner 打開 UNC 路徑會先拿自己的身分去跟那台機器驗證。本機絕對路徑與 `../` 照收。
+  是 PR 的一部分，Windows runner 打開 UNC 路徑會先拿自己的身分去跟那台機器驗證。NT 裝置前綴（`\\?\UNC\…`、
+  `\\.\…`、`\??\UNC\…`）也算：開頭是斜線或反斜線、第二個字是斜線、反斜線或 `?` 就擋，每個 OS 都擋；
+  相對路徑組合上設定檔的資料夾之後再檢查一次（設定檔本身放在網路磁碟上的情況）。本機絕對路徑與 `../` 照收。
 - **壓縮的度量檔解開超過 256 MB 就拒讀**（exit 2）。以前沒有上限：幾 KB 的 gzip 可以解成好幾 GB、吃光 runner 的記憶體。
   量過最大的真實度量檔約 38 MB。
 - **設定檔問題清單與度量檔的 `generatedOn` 逃掉再印**（`check`／`budget` 的 `metrics:` 那一行、`fonts list`）。

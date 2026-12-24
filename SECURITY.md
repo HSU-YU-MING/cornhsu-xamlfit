@@ -70,7 +70,10 @@ with `=`, `+`, `-` or `@` would be run as a formula, so it is prefixed with `'` 
 character is. Either can turn the gate off from inside the change being reviewed.
 
 Two things in them are refused outright (exit 2), because nothing legitimate needs them: a network
-(UNC) path in the config's `metrics` or `resx` (`\\server\share`, `//server/share`) — opening one
+(UNC) path in the config's `metrics` or `resx` (`\\server\share`, `//server/share`, and device
+paths such as `\\?\UNC\…`, `\\.\…` and `\??\UNC\…` — anything that starts with a slash or
+backslash followed by another one or by `?`, on every OS; a relative path is checked again after it
+is joined to the config file's folder) — opening one
 makes a Windows runner authenticate to that machine with its own identity — and a gzipped metrics
 file that decompresses to more than 256 MB (the largest real export measured is about 38 MB of JSON;
 a few kilobytes of gzip can otherwise expand to gigabytes and exhaust the runner's memory). Local

@@ -1140,8 +1140,8 @@ path wrong".
 
 Comments and trailing commas are allowed. Relative paths are relative to the config file. `metrics`
 and `resx` may be relative (`../` included) or local absolute paths, but not network (UNC) paths
-such as `\\server\share` or `//server/share` — that is exit 2, because on CI the config file is part
-of the pull request.
+such as `\\server\share`, `//server/share` or `\??\UNC\server\share` — that is exit 2, because on CI
+the config file is part of the pull request.
 **Command-line flags always win over the file.** A misspelled property is an **error**, not a
 silent skip: the run exits 2 and names it.
 

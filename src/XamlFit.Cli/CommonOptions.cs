@@ -315,7 +315,10 @@ internal sealed class CommonOptions
         // ⚠ 設定檔裡的相對路徑是**相對於設定檔**的，不是相對於目前的工作目錄 ——
         //   否則同一份設定檔在本機（從 repo 根跑）與 CI（從別的目錄跑）會指到不同的地方。
         var baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
-        string Resolve(string p) => Path.IsPathRooted(p) ? p : Path.GetFullPath(Path.Combine(baseDir, p));
+        // ⚠ 組合之後的結果再擋一次網路路徑：設定檔在網路磁碟上時，相對路徑解析出來就是 UNC（2026-12-24 資安審查）
+        var networkPaths = new List<string>();
+        string Resolve(string p) => FitConfig.ResolvePath(baseDir, p) ?? Remember(p);
+        string Remember(string p) { networkPaths.Add(p); return p; }
 
         if (!o.WasGiven("--default-font") && config.DefaultFontFamily is { } fam) { o.DefaultFont = fam; o._defaultFontPinned = true; }
         if (!o.WasGiven("--default-size") && config.DefaultFontSize is { } size) o.DefaultSize = size;
@@ -353,6 +356,13 @@ internal sealed class CommonOptions
         if (o.ResxDirs.Count == 0 && config.Resx is { Count: > 0 } resx) o.ResxDirs.AddRange(resx.Select(Resolve));
         if (o.Cultures.Count == 0 && config.Cultures is { Count: > 0 } cultures) o.Cultures.AddRange(cultures);
 
+        if (networkPaths.Count > 0)
+        {
+            foreach (var p in networkPaths)
+                Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(p)} resolves to a network (UNC) path — " +
+                                       "point it at a local file (the config file's own folder is on a network share)");
+            return 2;
+        }
         return 0;
     }
 

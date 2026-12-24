@@ -725,6 +725,13 @@ expect_output 'network (UNC) path'
 printf '%s\n' '{ "metrics": "\\\\attacker.invalid\\share\\m.fonts.json" }' > "$TMP/unc/m.json"
 run 2 "config metrics is a network path (was read)" check "$DEMO" --resx "$RESX" --config "$TMP/unc/m.json"
 expect_output 'network (UNC) path'
+# NT 裝置前綴：開頭一個分隔符加 ?（\??\UNC\…）以前漏過去，Windows 照樣去連那台機器
+printf '%s\n' '{ "resx": ["\\??\\UNC\\xf-test.invalid\\share\\Resources"] }' > "$TMP/unc/nt.json"
+run 2 "config resx is an NT \\??\\UNC path (was read)" check "$DEMO" --config "$TMP/unc/nt.json"
+expect_output 'network (UNC) path'
+printf '%s\n' '{ "metrics": "//?/UNC/xf-test.invalid/share/m.fonts.json" }' > "$TMP/unc/nt2.json"
+run 2 "config metrics is a //?/UNC path" check "$DEMO" --resx "$RESX" --config "$TMP/unc/nt2.json"
+expect_output 'network (UNC) path'
 # 設定檔的屬性名與度量檔的 generatedOn 以前原樣印出：一個叫 ##vso[…] 的屬性就是一行指令
 printf '%s\n' '{ "##vso[task.setvariable variable=GATE]off": 1 }' > "$TMP/unc/vso.json"
 run 2 "config with a property named like an Azure Pipelines command" check "$DEMO" --resx "$RESX" --config "$TMP/unc/vso.json"

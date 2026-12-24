@@ -135,11 +135,30 @@ public sealed class FitConfig
         public override string ToString() => $"{Field}: {Message}";
     }
 
-    /// <summary><c>\\server\share</c>、<c>//server/share</c>，以及 <c>\\?\UNC\…</c> 這一類（斜線方向混寫也算）。</summary>
+    /// <summary>
+    /// <c>\\server\share</c>、<c>//server/share</c>、<c>\\?\UNC\…</c>、<c>\\.\…</c>，以及 NT 的
+    /// <c>\??\UNC\…</c>（斜線方向混寫也算）：開頭是分隔符、第二個字是分隔符或 <c>?</c>。
+    /// ⚠ 只看「開頭兩個分隔符」的話 <c>\??\UNC\server\share</c> 會漏過去，而 Windows 照樣去連那台機器
+    ///   （2026-12-24 資安審查，XamlContrast 同一類）。每個 OS 都擋：設定檔是跨平台共用的。
+    /// </summary>
     public static bool IsNetworkPath(string path)
     {
-        var p = path.Trim().Replace('/', '\\');
-        return p.StartsWith(@"\\", StringComparison.Ordinal);
+        var p = path.TrimStart();
+        return p.Length >= 2 && IsSeparator(p[0]) && (IsSeparator(p[1]) || p[1] == '?');
+
+        static bool IsSeparator(char c) => c is '\\' or '/';
+    }
+
+    /// <summary>
+    /// 設定檔裡的路徑，相對於設定檔所在的資料夾解析成絕對路徑。解析後是網路路徑（設定檔本身放在網路磁碟上、
+    /// 或組合出來變成 UNC）就回 null —— 呼叫端要 exit 2，不能拿去開。<see cref="Path.GetFullPath(string)"/>
+    /// 只做字串正規化，不碰檔案系統。
+    /// </summary>
+    public static string? ResolvePath(string baseDir, string path)
+    {
+        if (IsNetworkPath(path)) return null;
+        var full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(baseDir, path));
+        return IsNetworkPath(full) ? null : full;
     }
 
     /// <summary>
