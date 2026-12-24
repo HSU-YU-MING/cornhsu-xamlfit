@@ -668,6 +668,33 @@ if grep -q 'error XF0001' "$TMP/out"; then echo "FAIL: --pseudo printed an MSBui
 run 2 "check --source-only --culture de (was ignored)" check "$DEMO" --source-only --culture de
 expect_output '--culture and --source-only cannot be combined'
 
+# ===== fonts export 的成功路徑與寫檔（2026-12-24 稽核） =====
+# 以前成功路徑一次都沒跑過：要字型檔，而系統字型的度量不准進 repo、也不要在 Windows 上匯出它們。
+# scripts/synthetic-font.mjs 憑空組一支（沒有字形，四個寫死的寬度），兩個家族各一支。
+mkdir -p "$TMP/synth-fonts"
+node scripts/synthetic-font.mjs "$TMP/synth-fonts/a.ttf" "Synthetic Sans"
+node scripts/synthetic-font.mjs "$TMP/synth-fonts/b.ttf" "Synthetic Serif"
+run 0 "fonts export from a synthetic font" fonts export --from "$TMP/synth-fonts" --out "$TMP/synth.json"
+expect_output '2 faces, 2 families'
+# --family 部分對到：以前 exit 0、一個字都沒說少了哪一套
+run 0 "fonts export --family, one of two names matches" \
+  fonts export --from "$TMP/synth-fonts" --family "Synthetic Sans" --family "Synthetc Serif" --out "$TMP/synth1.json"
+expect_output 'not exported — no font file has the family name: "Synthetc Serif"'
+run 2 "fonts export --family, no name matches" \
+  fonts export --from "$TMP/synth-fonts" --family "Nope Sans" --family "Nope Serif" --out "$TMP/synth0.json"
+expect_output 'no font file has the family name: "Nope Sans", "Nope Serif"'
+# --out 的資料夾不在：以前默默建一整棵目錄樹；路徑上卡著一個檔案是未處理例外（堆疊追蹤、exit 不是 2）
+run 2 "fonts export --out into a folder that does not exist (was created)" \
+  fonts export --from "$TMP/synth-fonts" --out "$TMP/no-such-dir/sub/m.json"
+expect_output 'does not exist (create it first)'
+if [ -e "$TMP/no-such-dir" ]; then echo "FAIL: fonts export created the --out folder"; fail=1; else echo "ok: no folder was created"; fi
+: > "$TMP/a-file"
+run 2 "fonts export --out under a file (was a stack trace)" \
+  fonts export --from "$TMP/synth-fonts" --out "$TMP/a-file/m.json"
+if grep -q 'Unhandled exception' "$TMP/out"; then echo "FAIL: fonts export printed a stack trace"; fail=1; else echo "ok: no stack trace"; fi
+run 2 "fonts export --out is a folder" fonts export --from "$TMP/synth-fonts" --out "$TMP/synth-fonts"
+expect_output '--out is a directory'
+
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi
 exit "$fail"

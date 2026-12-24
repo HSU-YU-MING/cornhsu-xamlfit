@@ -434,7 +434,9 @@ git add xamlfit.fonts.json.gz
 
 The file is gzipped JSON: with many families it is large (37 families with complex-script fonts:
 about 38 MB of JSON, 6 MB gzipped). `--out xamlfit.fonts.json` writes it uncompressed; every command
-reads either, and when a folder has both, the newer one.
+reads either, and when a folder has both, the newer one. The folder `--out` points into has to
+exist already (exit 2 otherwise — it is not created for you). A `--family` that no font file
+declares is named; when none of them matches, nothing is written and the run exits 2.
 
 The metrics file contains **numbers only** — advance widths, kerning adjustments, and the widths
 of Arabic letter forms worked out from the font's own rules, and with `--hinted` (Windows) the

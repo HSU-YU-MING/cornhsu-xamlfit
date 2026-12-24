@@ -33,6 +33,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   現在永遠不是 1、MSBuild 只有 warning，並說一句 `--fail-on` 對它沒有作用。
 - **`check --source-only --culture X` 是 exit 2。** 以前 `--culture` 被默默忽略，看起來像檢查了那個語言。
   設定檔的 `cultures` 不受影響（命令列的 `--source-only` 本來就蓋過它）。
+- **`fonts export --out` 寫不進去是 exit 2 加一句話。** 以前資料夾不在就默默建一整棵目錄樹；路徑上卡著一個檔案
+  是未處理例外、印堆疊追蹤。現在資料夾要先存在（在掃字型之前就檢查），寫入失敗也是 exit 2。
+- **`fonts export --family` 沒對到的會點名。** 以前部分對到時 exit 0、一個字都沒說少了哪一套；
+  現在列出沒對到的名字，一個都沒對到時也點名、exit 2。
 - README 與 `--help` 的 `check` exit 3 清單補齊：以前漏了「幾乎不是 WPF」「一個可在地化的位置都沒有」
   「有譯文卻一筆都沒量到」三種（加上這一版新加的兩種）。
 
@@ -43,6 +47,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   情境對不上從 exit 3 改成 exit 2。
 - **`check --write-baseline`** 在不可信的專案上從 exit 0 變成 3、不寫檔；配 `--baseline` 或報告旗標從 0 變成 2。
   CI 裡如果有「先 `--write-baseline` 再看報告」寫在同一行的，拆成兩次執行。
+- **`fonts export --out`** 指向不存在的資料夾從 0（自動建）變成 2：先 `mkdir`。
 - **`check --pseudo --fail-on warn`** 從 1 變成 0；**`check --source-only --culture X`** 從 0 變成 2。
 - **`check`／`budget` 可能從 0 或 1 變成 3**：專案裡有讀不進來的 `.resx`／`.resw`（以前那些語言根本沒檢查），
   或讀不進來的 XAML 多到剖析成功的不到 `--min-coverage`。修好那些檔，或用 `--exclude` 把它們排出掃描範圍。

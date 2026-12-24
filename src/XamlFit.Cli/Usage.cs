@@ -24,7 +24,8 @@ internal static class Usage
               --from <path>        A font file (.ttf/.otf/.ttc) or a directory of them.
                                    Repeatable. Defaults to the system font directory.
               --out <path>         Output file (default: xamlfit.fonts.json.gz; a name not ending in .gz writes plain JSON)
-              --family <name>      Only export these families. Repeatable.
+              --family <name>      Only export these families. Repeatable. A name no font file
+                                   declares is named; if none matches, exit 2.
               --merge              Merge into an existing output file instead of replacing it.
               --hinted             Windows only: add GDI's hinted widths for 8–48 px, used for
                                    TextFormattingMode="Display" where the font has no hdmx entry.
