@@ -166,9 +166,9 @@ internal static class Pipeline
             // ⚠ 這一行是必要的，不是裝飾：摘要的 files 寫的是**掃過**幾個檔（照舊是全專案），
             //   而 findings 只來自 --only 的那幾個。兩個數字擺在一起會看起來自相矛盾，
             //   不說的話使用者會以為「2 個檔都報過了」。--exclude 不需要這行：它讓 files 自己就少。
-            Console.Error.WriteLine($"only: {string.Join(", ", opts.Only)} " +
+            Console.Error.WriteLine(opts.Lang.Note($"only: {CheckDiagnostics.ConsoleSafe(string.Join(", ", opts.Only))} " +
                                     "(the whole project is still scanned for styles, fonts and strings; " +
-                                    "summary.files counts what was scanned)");
+                                    "summary.files counts what was scanned)"));
         }
 
         return new Prepared(chrome, fonts, scanner, scan) { ParseErrorsBeforeOnly = parseErrorsBeforeOnly };

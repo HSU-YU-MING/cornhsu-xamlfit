@@ -232,7 +232,8 @@ internal static class CheckCommand
                     L.Note("       characters with no metrics: ") +
                     string.Join(", ", s.UncoveredCodepoints.Take(10).Select(u => $"U+{u.Codepoint:X4} ×{u.Count}")) +
                     (s.UncoveredCodepoints.Count > 10 ? ", …" : "") +
-                    L.Note("  (export a font that has them, e.g. Segoe UI Emoji or Segoe UI Symbol)"));
+                    L.Note($"  (export the font WPF falls back to for them: {string.Join(", ", XamlFit.Core.Fonts.FontFallback.SuggestFor(
+                        s.UncoveredCodepoints.Take(10).Select(u => u.Codepoint), opts.SourceElementLanguage))})"));
         }
         if (s.Placeholders > 0)
             Console.WriteLine(L.Note($"  not judged       {s.Placeholders}  (format placeholders like {{0}}: the displayed length depends on run-time values)"));
@@ -362,7 +363,7 @@ internal static class CheckCommand
         //   理由與那個 10% 怎麼來的寫在 BudgetCommand 的閘門那一段。
         if (s.Budget.Files > 0 && s.Budget.AnalysedShare < CommonOptions.MinAnalysedShare)
         {
-            Console.Error.WriteLine("\n" + L.Note(CommonOptions.MostlyForeign(s.Budget.AnalysedShare, s.Budget.Files)));
+            Console.Error.WriteLine("\n" + CommonOptions.MostlyForeign(s.Budget.AnalysedShare, s.Budget.Files, L));
             return 3;
         }
 

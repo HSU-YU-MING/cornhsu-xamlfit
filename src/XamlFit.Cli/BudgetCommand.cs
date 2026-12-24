@@ -123,8 +123,7 @@ internal static class BudgetCommand
         }
 
         if (mostlyForeign)
-            Console.Error.WriteLine("\n" + opts.Lang.Note(
-                CommonOptions.MostlyForeign(s.AnalysedShare, s.Files)));
+            Console.Error.WriteLine("\n" + CommonOptions.MostlyForeign(s.AnalysedShare, s.Files, opts.Lang));
         else if (unparsed is not null)
             Console.Error.WriteLine("\n" + unparsed);
         else if (unreadable)

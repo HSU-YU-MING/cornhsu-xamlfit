@@ -39,6 +39,13 @@ This project follows [Semantic Versioning](https://semver.org/).
   現在列出沒對到的名字，一個都沒對到時也點名、exit 2。
 - **`resources` 用設定檔的 `exclude`，也收 `--exclude`。** 以前設定檔的 `exclude` 讀進來卻沒有傳下去，
   命令列的 `--exclude` 是 exit 2 —— 不出貨的舊資料夾裡一個壞掉的 `.resx` 就擋死整個指令。
+- **SARIF 的頂層鍵改成 `"$schema"`**（以前是 `"schema"`，驗證器與編輯器認不出這是 SARIF）。
+- **`--lang zh-Hant` 還剩的三句英文翻了**：「找不到度量檔」、`--only` 的說明行、「只有 X% 是 WPF」。
+  三句都改成寫在 `Note(…)` 裡，ChineseTests 查得到（以前查不到，所以沒人發現）。
+- **量不到的字，建議匯出的字型照 WPF 的補字規則講**：以前一律說「Segoe UI Emoji 或 Segoe UI Symbol」，
+  對中日韓的字是錯的（WPF 拿 Yu Gothic UI、Microsoft JhengHei UI 這一類補）。只改建議那一句，判定不變。
+- `--help`：`resources` 與 `screen` 的 `--lang` 不再說它管 Markdown／JSON／SARIF／MSBuild／CSV（這兩個指令不寫報告檔）；
+  `xamlfit --rules` 那一行補上 `[--lang en|zh-Hant]`。README 寫明 `--rules` 只收 `--lang`。
 - README 與 `--help` 的 `check` exit 3 清單補齊：以前漏了「幾乎不是 WPF」「一個可在地化的位置都沒有」
   「有譯文卻一筆都沒量到」三種（加上這一版新加的兩種）。
 

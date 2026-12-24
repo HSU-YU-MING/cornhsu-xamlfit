@@ -506,6 +506,8 @@ expect_output 'measurements     1'
 printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "zh-Hant" }' > "$TMP/lang/xamlfit.config.json"
 run 3 "config elementLanguage zh-Hant: the fallback list changes" check "$TMP/lang" --source-only
 expect_output 'characters with no metrics: U+5132'
+# 建議匯出的字型照 WPF 的補字規則講（以前一律說 Segoe UI Emoji／Symbol，對漢字是錯的）
+expect_output 'export the font WPF falls back to for them: Microsoft JhengHei UI'
 printf '{ "defaultFontFamily": "Latin Only", "elementLanguage": "culture", "sourceCulture": "zh-TW" }' > "$TMP/lang/xamlfit.config.json"
 run 3 "config elementLanguage culture follows sourceCulture" check "$TMP/lang" --source-only
 expect_output 'characters with no metrics: U+5132'
@@ -737,6 +739,24 @@ run 1 "metrics file whose generatedOn is an Azure Pipelines command" check "$DEM
 if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: the metrics file's generatedOn was printed raw"; fail=1; else echo "ok: generatedOn was defused"; fi
 run 0 "fonts list of the same file" fonts list --metrics "$TMP/unc/vso.fonts.json"
 if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: fonts list printed generatedOn raw"; fail=1; else echo "ok: fonts list defused generatedOn"; fi
+
+# ===== --lang zh-Hant 剩下的英文、SARIF 的 $schema（2026-12-24 稽核） =====
+run 3 "budget --lang zh-Hant, almost nothing is WPF" budget "$TMP/mostly-foreign" --lang zh-Hant
+expect_output 'XAML 檔裡只有 5.0% 是 WPF（共 20 個）'
+run 1 "check --only --lang zh-Hant" check "$DEMO" --resx "$RESX" --only MainWindow.xaml --lang zh-Hant
+expect_output 'only: MainWindow.xaml（整個專案照樣掃過'
+mkdir -p "$TMP/no-metrics"
+wpf_file "$TMP/no-metrics/Main.xaml" Main
+run 3 "check --lang zh-Hant without a metrics file" check "$TMP/no-metrics" --source-only --lang zh-Hant
+expect_output '找不到度量檔'
+run 1 "check --sarif" check "$DEMO" --resx "$RESX" --sarif "$TMP/schema.sarif"
+node -e '
+  const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  if (d["$schema"] !== "https://json.schemastore.org/sarif-2.1.0.json" || "schema" in d) {
+    console.log("FAIL: SARIF must name its schema with \"$schema\""); process.exit(1);
+  }
+  console.log("ok: SARIF has $schema");
+' "$TMP/schema.sarif" || fail=1
 
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi

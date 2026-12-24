@@ -16,7 +16,7 @@ internal static class Usage
               xamlfit check  <root> [options]     Measure real translations, gate CI (after translation)
               xamlfit resources <root> [options]  Check .resx translations without XAML or font metrics
               xamlfit screen [options]            Judge text in screen data an app export recorded
-              xamlfit --rules                     Print what it reports: every kind with its severity,
+              xamlfit --rules [--lang en|zh-Hant] Print what it reports: every kind with its severity,
                                                   consequence and whether code scanning sees it
                                                   `--` ends the options: the next argument is <root> even if it starts with -
 
@@ -107,9 +107,8 @@ internal static class Usage
               --fail-on <level>    'fail' (default) or 'warn' to also gate missing files or keys.
               --exclude <fragment> Skip .resx whose path contains this. Repeatable. The config's
                                    "exclude" adds to it, as for check.
-              --lang <id>          Language of the console output and the Markdown report:
-                                   en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
-                                   outputs stay English: programs read those.
+              --lang <id>          Language of the console output: en (default) or zh-Hant.
+                                   (This command writes no report files.)
 
               Files pair by directory and base name, with neutral, en-US or en as the source.
               Invalid .resx input exits 2; missing inputs or unpaired families can exit 3.
@@ -124,9 +123,8 @@ internal static class Usage
               --tolerance <px>     How far this tool's own recomputed width may differ from the
                                    exporter's before the result is called untrustworthy (default 0.5).
               --metrics <path>     Font metrics, to recompute widths (default: xamlfit.fonts.json.gz).
-              --lang <id>          Language of the console output and the Markdown report:
-                                   en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
-                                   outputs stay English: programs read those.
+              --lang <id>          Language of the console output: en (default) or zh-Hant.
+                                   (This command writes no report files.)
 
               This does NOT run your app. It reads what some other run recorded, and recomputes every
               width itself: believing the exporter's numbers would make this tool a subtraction machine,

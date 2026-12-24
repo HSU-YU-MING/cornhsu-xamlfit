@@ -46,9 +46,11 @@ internal sealed class CommonOptions
     public const double MinAnalysedShare = 10;
 
     /// <summary>兩個入口（budget／check）共用同一句話，不然同一件事會有兩種講法。</summary>
-    public static string MostlyForeign(double share, int files) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"only {share:F1}% of the {files} XAML file(s) is WPF — result is not trustworthy");
+    /// <remarks>⚠ 句子要寫在 <c>L.Note(…)</c> 裡面：ChineseTests 只查得到字面值在 Note 呼叫裡的句子。
+    /// 以前呼叫端是 <c>L.Note(MostlyForeign(…))</c>，傳進去的是組好的字串，表裡也沒有這一句 —— <c>--lang zh-Hant</c> 照印英文（2026-12-24 稽核）。</remarks>
+    public static string MostlyForeign(double share, int files, Lang L) =>
+        L.Note(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"only {share:F1}% of the {files} XAML file(s) is WPF — result is not trustworthy"));
 
     /// <summary>
     /// 讀不進來的 XAML 太多 → 不可信（exit 3）。剖析成功的檔佔全部 XAML 檔不到 <paramref name="minCoverage"/>%
@@ -395,8 +397,8 @@ internal sealed class CommonOptions
         {
             // 沒有度量檔不是致命錯誤 —— 所有位置會變成 unmeasurable，
             // 可解析率歸零，然後 exit 3。使用者看到的是「結果不可信」而不是一堆假的零。
-            Console.Error.WriteLine(
-                "no metrics file found (looked for xamlfit.fonts.json.gz and xamlfit.fonts.json); run 'xamlfit fonts export' first");
+            Console.Error.WriteLine(o.Lang.Note(
+                "no metrics file found (looked for xamlfit.fonts.json.gz and xamlfit.fonts.json); run 'xamlfit fonts export' first"));
             return new FontResolver([], o.AbsentFonts);
         }
 

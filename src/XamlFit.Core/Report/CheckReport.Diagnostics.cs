@@ -164,11 +164,14 @@ public static partial class CheckDiagnostics
                 };
             });
 
-        var payload = new
+        // ⚠ 頂層的鍵是 "$schema"，不是 "schema"（SARIF 2.1.0 §3.13.3）。匿名型別寫不出 $ 開頭的名字，
+        //   所以頂層用字典；2026-12-24 稽核之前寫成 "schema"，驗證器與編輯器都認不出這是 SARIF。
+        //   Dictionary 照加入的順序輸出：$schema、version、runs。
+        var payload = new Dictionary<string, object>
         {
-            version = "2.1.0",
-            schema = "https://json.schemastore.org/sarif-2.1.0.json",
-            runs = new[]
+            ["$schema"] = "https://json.schemastore.org/sarif-2.1.0.json",
+            ["version"] = "2.1.0",
+            ["runs"] = new[]
             {
                 new
                 {

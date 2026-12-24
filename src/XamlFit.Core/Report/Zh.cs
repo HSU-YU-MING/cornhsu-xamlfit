@@ -213,8 +213,14 @@ public static class Zh
 
         // ---- 2026-12-10 漏翻測試抓到的四處（表是從實際輸出建的，這些句子只在某個計數器非零時才印）
         ("       characters with no metrics: ", "       度量檔裡沒有的字："),
-        ("  (export a font that has them, e.g. Segoe UI Emoji or Segoe UI Symbol)",
-         "  （匯出一支有這些字的字型，例如 Segoe UI Emoji 或 Segoe UI Symbol）"),
+        ("  (export the font WPF falls back to for them: @)",
+         "  （匯出 WPF 拿來補這些字的字型：@）"),
+        ("only @% of the @ XAML file(s) is WPF — result is not trustworthy",
+         "XAML 檔裡只有 @% 是 WPF（共 @ 個）—— 結果不能信"),
+        ("no metrics file found (looked for xamlfit.fonts.json.gz and xamlfit.fonts.json); run 'xamlfit fonts export' first",
+         "找不到度量檔（找過 xamlfit.fonts.json.gz 與 xamlfit.fonts.json）；先跑 'xamlfit fonts export'"),
+        ("only: @ (the whole project is still scanned for styles, fonts and strings; summary.files counts what was scanned)",
+         "only: @（整個專案照樣掃過：樣式、字型與字串在別的檔裡；summary.files 算的是掃過的檔）"),
         ("    @ @  (@ new, @ already in the baseline)", "    @ @（@ 筆新的、@ 筆已經在 baseline 裡）"),
         ("@: NOT checked. Text without an explicit FontFamily is drawn with '@' on that language's Windows, " +
          "and the metrics file has no such font. Export it (xamlfit fonts export --family \u0022@\u0022 --merge), " +

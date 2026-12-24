@@ -219,6 +219,18 @@ public class DiagnosticsTests
     }
 
     [Fact]
+    public void Sarif_names_its_schema_with_the_dollar_key()
+    {
+        // SARIF 2.1.0 §3.13.3：頂層是 "$schema"。以前寫成 "schema"，驗證器與編輯器認不出這是 SARIF（2026-12-24 稽核）
+        using var doc = System.Text.Json.JsonDocument.Parse(CheckDiagnostics.ToSarif([Finding()], "0.0.0-test"));
+        var root = doc.RootElement;
+        Assert.Equal("https://json.schemastore.org/sarif-2.1.0.json", root.GetProperty("$schema").GetString());
+        Assert.False(root.TryGetProperty("schema", out _));
+        Assert.Equal("2.1.0", root.GetProperty("version").GetString());
+        Assert.Equal(["$schema", "version", "runs"], root.EnumerateObject().Select(p => p.Name).ToArray());
+    }
+
+    [Fact]
     public void Sarif_declares_one_rule_per_kind_with_a_description()
     {
         var sarif = CheckDiagnostics.ToSarif([Finding()], "0.0.0-test");
