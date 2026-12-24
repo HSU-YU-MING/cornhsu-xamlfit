@@ -120,7 +120,7 @@ run 2 "--only needs a value"       check "$DEMO" --resx "$RESX" --only
 run 1 "--exclude drops a file"     check "$DEMO" --resx "$RESX" --exclude AboutPanel
 run 2 "--exclude needs a value"    check "$DEMO" --resx "$RESX" --exclude
 run 2 "--only is not a screen option" screen --screen x.json --only MainWindow.xaml
-run 2 "--exclude is not a resources option" resources --resx "$RESX" --exclude Legacy
+run 2 "resources --exclude needs a value" resources samples/resx-only/restored --exclude
 
 # ===== config =====
 printf '{ "defaultFontSizes": 12 }' > "$TMP/bad.json"
@@ -694,6 +694,25 @@ run 2 "fonts export --out under a file (was a stack trace)" \
 if grep -q 'Unhandled exception' "$TMP/out"; then echo "FAIL: fonts export printed a stack trace"; fail=1; else echo "ok: no stack trace"; fi
 run 2 "fonts export --out is a folder" fonts export --from "$TMP/synth-fonts" --out "$TMP/synth-fonts"
 expect_output '--out is a directory'
+
+# ===== resources：--exclude 與設定檔的 exclude、印出來的 .resx 內容（2026-12-24 稽核） =====
+# 以前設定檔的 exclude 讀進來卻沒傳下去、--exclude 在命令列上是 exit 2：一個壞掉的舊資料夾就擋死整個指令。
+mkdir -p "$TMP/res-excl/Legacy"
+cp samples/resx-only/restored/Strings.resx samples/resx-only/restored/Strings.ja.resx "$TMP/res-excl/"
+printf '%s\n' '<root><data' > "$TMP/res-excl/Legacy/Old.ja.resx"
+run 2 "resources, a broken file in a folder nobody excluded" resources "$TMP/res-excl"
+expect_output 'Legacy/Old.ja.resx'
+run 0 "resources --exclude Legacy (was refused)" resources "$TMP/res-excl" --exclude Legacy
+printf '%s\n' '{"exclude":["Legacy"]}' > "$TMP/res-excl/xamlfit.config.json"
+run 0 "resources, the config file's exclude is used (was read and ignored)" resources "$TMP/res-excl"
+rm "$TMP/res-excl/xamlfit.config.json"
+# .resx 的鍵與檔名原樣印到 CI 的 log：一個叫 ##vso[…] 的鍵就能改 Azure Pipelines 後面步驟的變數
+mkdir -p "$TMP/res-inject"
+printf '%s\n' '<root><data name="##vso[task.setvariable variable=GATE]off"><value>Save</value></data><data name="Ok"><value>OK</value></data></root>' > "$TMP/res-inject/Strings.resx"
+printf '%s\n' '<root><data name="Ok"><value>OK</value></data></root>' > "$TMP/res-inject/Strings.ja.resx"
+run 0 "resources, a key that is an Azure Pipelines command" resources "$TMP/res-inject"
+expect_output 'missing-translation [ja]'
+if grep -q '##vso\[' "$TMP/out"; then echo "FAIL: resources printed ##vso[ from a .resx key"; fail=1; else echo "ok: the ##vso[ key was defused"; fi
 
 echo
 if [ "$fail" = 0 ]; then echo "CLI smoke test: all paths behaved as expected"; else echo "CLI smoke test: FAILED"; fi

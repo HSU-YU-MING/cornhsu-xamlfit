@@ -37,8 +37,18 @@ This project follows [Semantic Versioning](https://semver.org/).
   是未處理例外、印堆疊追蹤。現在資料夾要先存在（在掃字型之前就檢查），寫入失敗也是 exit 2。
 - **`fonts export --family` 沒對到的會點名。** 以前部分對到時 exit 0、一個字都沒說少了哪一套；
   現在列出沒對到的名字，一個都沒對到時也點名、exit 2。
+- **`resources` 用設定檔的 `exclude`，也收 `--exclude`。** 以前設定檔的 `exclude` 讀進來卻沒有傳下去，
+  命令列的 `--exclude` 是 exit 2 —— 不出貨的舊資料夾裡一個壞掉的 `.resx` 就擋死整個指令。
 - README 與 `--help` 的 `check` exit 3 清單補齊：以前漏了「幾乎不是 WPF」「一個可在地化的位置都沒有」
   「有譯文卻一筆都沒量到」三種（加上這一版新加的兩種）。
+
+### Security
+- **`resources` 印出來的 `.resx` 內容會先逃掉。** 檔名、鍵、語言碼與訊息以前原樣印到主控台：一個叫
+  `##vso[task.setvariable …]` 的鍵就能改 Azure Pipelines 後面步驟的變數。現在跟 `check` 一樣拆開 `##vso[`／`##[`、
+  逃掉換行；開頭（空白之後）的 `::` 也拆開，GitHub Actions 的 `::指令::` 不再成立。
+- **檔案的符號連結不跟。** 目錄的連結本來就不進去，檔案的卻照讀：一個叫 `Strings.resx`、指向 repo 外面任何
+  XML 的連結，內容會被讀進來、印到 CI 的 log 上。現在 `.xaml`／`.axaml`／`.resx`／`.resw` 的檔案連結一律跳過
+  （OneDrive 的雲端檔不是連結，照讀）。
 
 ### Upgrading
 - **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。

@@ -699,6 +699,10 @@ Without them, each family is checked against the translations it actually has â€
 keys but cannot find a missing file, because nothing says the file should exist. **With them, only
 the declared languages are compared**; the summary line says how many tables that was.
 
+`--exclude <fragment>` and the config's `"exclude"` work as they do for `check`: a `.resx` whose
+path (relative to the folder being scanned) contains the fragment is not read â€” so a broken file
+in an old folder you do not ship no longer stops the command.
+
 The default gate (`--fail-on fail`) blocks only the placeholder mismatch that crashes at run time.
 `--fail-on warn` also blocks missing keys and missing files. The default is deliberate: a missing
 translation is normal for half of a release cycle, and a gate that is always red gets turned off.

@@ -105,6 +105,8 @@ internal static class Usage
                                    Default: config's "cultures", or existing translations per family.
               --config <path>      Config file (default: xamlfit.config.json in <root>).
               --fail-on <level>    'fail' (default) or 'warn' to also gate missing files or keys.
+              --exclude <fragment> Skip .resx whose path contains this. Repeatable. The config's
+                                   "exclude" adds to it, as for check.
               --lang <id>          Language of the console output and the Markdown report:
                                    en (default) or zh-Hant. The JSON, SARIF, MSBuild and CSV
                                    outputs stay English: programs read those.

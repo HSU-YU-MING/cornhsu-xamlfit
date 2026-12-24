@@ -15,8 +15,15 @@ public static class ResourceAudit
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    /// <param name="exclude">
+    /// 跟 check 的 <c>--exclude</c>／設定檔 <c>exclude</c> 同一個語意：相對於 <paramref name="directories"/>
+    /// 裡那一個資料夾、前面加 <c>/</c> 的路徑包含這段字（不分大小寫）就不讀。
+    /// ⚠ 2026-12-24 稽核之前這裡寫死 <c>[]</c>：設定檔的 exclude 讀進來了、卻沒有傳到這裡，
+    ///   <c>--exclude</c> 在命令列上則是 exit 2。
+    /// </param>
     public static ResourceAuditResult Analyze(
-        string root, IReadOnlyList<string> directories, IReadOnlyList<string> expectedCultures)
+        string root, IReadOnlyList<string> directories, IReadOnlyList<string> expectedCultures,
+        IReadOnlyList<string>? exclude = null)
     {
         string Relative(string file) => Path.GetRelativePath(root, file).Replace('\\', '/');
 
@@ -32,7 +39,7 @@ public static class ResourceAudit
                 continue;
             }
 
-            var discovered = XamlScanner.EnumerateFiltered(directory, ".resx", [],
+            var discovered = XamlScanner.EnumerateFiltered(directory, ".resx", exclude ?? [],
                 dir => incomplete.Add($"{Relative(dir)}: cannot list resource directory")).ToArray();
             if (discovered.Length == 0)
                 incomplete.Add($"{Relative(directory)}: no .resx files found");

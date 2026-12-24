@@ -149,6 +149,19 @@ public class DiagnosticsTests
         Assert.Contains(@"#\u0023", output);
     }
 
+    [Theory]
+    [InlineData("::error::forged")]
+    [InlineData("   ::add-mask::secret")]
+    public void A_workflow_command_at_the_start_of_a_line_is_defused(string text)
+    {
+        // GitHub Actions 的 ::指令:: 只在行首成立；resources 的第二行只有縮排加一段來自 .resx 的文字
+        var safe = CheckDiagnostics.ConsoleSafe(text);
+        Assert.False(safe.TrimStart().StartsWith("::", StringComparison.Ordinal));
+        Assert.Contains(@":\u003a", safe);
+        // 行中間的 :: 不是指令，不動（C++ 的 std::string、XAML 的 x:Static 都會出現）
+        Assert.Equal("std::string", CheckDiagnostics.ConsoleSafe("std::string"));
+    }
+
     [Fact]
     public void Gated_findings_are_errors_and_the_rest_are_warnings()
     {

@@ -47,6 +47,31 @@ public class SymlinkTests : IDisposable
     }
 
     [Fact]
+    public void A_file_symlink_is_not_read()
+    {
+        // 2026-12-24 稽核：目錄的連結不進去，檔案的連結卻照讀 —— 指向 repo 外面任何 XML 的 Strings.resx，
+        // 內容會被印到 CI 的 log 上。建不起來時照實說（跟上面那一案同一個理由）。
+        Write("Resources/Strings.resx");
+        var outside = Path.Combine(Path.GetTempPath(), $"xamlfit-outside-{Guid.NewGuid():N}.xml");
+        File.WriteAllText(outside, "<root/>");
+        try
+        {
+            try { File.CreateSymbolicLink(Path.Combine(_root, "Resources", "Strings.de.resx"), outside); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+            {
+                Console.Error.WriteLine(
+                    $"SymlinkTests: 這台機器建不了符號連結（{ex.GetType().Name}），檔案連結的防線沒有被真的驗證到。要驗請在 Linux CI 上跑。");
+                return;
+            }
+
+            var found = XamlScanner.EnumerateFiltered(_root, ".resx", []).Select(Path.GetFileName).ToList();
+
+            Assert.Equal(["Strings.resx"], found);
+        }
+        finally { File.Delete(outside); }
+    }
+
+    [Fact]
     public void The_scan_survives_a_directory_it_cannot_read()
     {
         // 權限不足或斷線的網路磁碟不該讓整個掃描失敗，只該跳過那一個目錄

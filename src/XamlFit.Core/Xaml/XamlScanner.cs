@@ -1631,6 +1631,10 @@ public sealed partial class XamlScanner
                 if (!extensions.Any(e => ext.Equals(e, StringComparison.OrdinalIgnoreCase))) continue;
                 var rel = "/" + Path.GetRelativePath(root, f).Replace('\\', '/');
                 if (excludeGlobs.Any(g => rel.Contains(g, StringComparison.OrdinalIgnoreCase))) continue;
+                // ⚠ 檔案的符號連結也不跟（2026-12-24 稽核）。目錄的連結早就不進去，檔案的卻照讀：
+                //   一個叫 Strings.resx、指向 repo 外面任何 XML 的連結，內容就會被印到 CI 的 log 上。
+                //   只看 LinkTarget，不看 ReparsePoint：OneDrive 的雲端檔也帶 ReparsePoint，那是真的檔案。
+                if (IsFileLink(f)) continue;
                 found.Add(f);
             }
 
@@ -1667,6 +1671,13 @@ public sealed partial class XamlScanner
                 || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
         }
         catch (IOException) { return true; }                  // 讀不到屬性就不要進去
+        catch (UnauthorizedAccessException) { return true; }
+    }
+
+    private static bool IsFileLink(string file)
+    {
+        try { return new FileInfo(file).LinkTarget is not null; }
+        catch (IOException) { return true; }                  // 讀不到屬性就不要讀
         catch (UnauthorizedAccessException) { return true; }
     }
 
