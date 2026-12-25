@@ -87,6 +87,22 @@ two files like changes to the CI workflow itself, and **in CI pass `--config` an
 explicitly**, pointing at files outside the pull request's reach, if you want the gate to be beyond
 the author's control.
 
+### Network paths: what is refused and what is not
+
+**Refused (exit 2):** a network or device path in `metrics` or `resx` of `xamlfit.config.json` (see above); a relative path is checked again after it is joined to the config file's folder. Such a value is refused if it starts with a slash or backslash
+followed by another slash, backslash or `?` (`\\server\share`, `//server/share`, `\\?\…`, `\\.\…`,
+`\??\…`), on every OS, before anything touches the file system. On CI that file is part of the pull
+request, and merely opening such a path makes a Windows runner connect to that host and offer its
+credentials.
+
+**Not refused:** a path you give on the command line or as an Action input — the folder to scan,
+`--config`, `--metrics`, `--resx`, `--baseline`, `--screen`, `--expect-fingerprint`, `--expectations`,
+`fonts export --out`, and the report outputs (`--json`, `--sarif`, `--md`, `--csv`, `--sites`). Those come from whoever runs the tool, not from the branch being scanned: a pull request that
+can change them can already change the workflow itself. Scanning a project on a network share is a
+normal thing to do, so refusing them would only get in the way. If your workflow builds one of these
+paths from something an outside contributor controls (a branch name, a pull request title), check it
+there.
+
 ### Font files
 
 `xamlfit fonts export` parses binary font files. It is meant to run on a machine whose fonts you
