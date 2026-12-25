@@ -295,7 +295,31 @@ public class PathLinksTests : IDisposable
             [F("a", "b", "mid", "x")] = Path.Combine("..", "share"),
         };
         Assert.Null(FakeWalk(links, t => t.StartsWith(share, StringComparison.Ordinal)).Physical(F("hop", "x", "r.json")));
-        Assert.Equal(F("a", "b", "share", "r.json"), FakeWalk(links, _ => false).Physical(F("hop", "x", "r.json")));
+        // 第七輪審查：Windows 可能照寫出來的資料夾解（Fs/hop/../share = Fs/share）。兩種走到不同的地方 → 當成會連出去
+        Assert.Null(FakeWalk(links, _ => false).Physical(F("hop", "x", "r.json")));
+    }
+
+    [Fact]
+    public void A_relative_target_without_dot_dot_through_a_link_resolves_the_same_both_ways()
+    {
+        var links = new Dictionary<string, string>
+        {
+            [F("hop")] = F("a", "b", "mid"),
+            [F("a", "b", "mid", "x")] = "sibling",
+        };
+        Assert.Equal(F("a", "b", "mid", "sibling", "r.json"), FakeWalk(links, _ => false).Physical(F("hop", "x", "r.json")));
+    }
+
+    [Fact]
+    public void A_relative_target_is_also_resolved_from_the_folder_as_written()
+    {
+        // 實體的資料夾解出來是本機、寫出來的那個解出來是網路上：照樣拒絕
+        var links = new Dictionary<string, string>
+        {
+            [F("hop")] = F("a", "b", "mid"),
+            [F("a", "b", "mid", "x")] = Path.Combine("..", "s"),
+        };
+        Assert.Null(FakeWalk(links, t => t.StartsWith(F("s"), StringComparison.Ordinal)).Physical(F("hop", "x", "r.json")));
     }
 
     [Fact]
@@ -333,6 +357,37 @@ public class PathLinksTests : IDisposable
         var links = new Dictionary<string, string>();
         for (var i = 0; i <= PathLinks.LinkWalk.MaxLinks; i++) links[F("L" + i)] = F("L" + (i + 1));
         Assert.Null(FakeWalk(links, _ => false).Physical(F("L0", "r.json")));
+    }
+
+    [Theory]
+    [InlineData(@"\??\C:\work", @"C:\work")]
+    [InlineData(@"\??\c:", @"c:\")]
+    [InlineData(@"\??\unc\server\share", @"\??\unc\server\share")]
+    [InlineData(@"\??\Global\Z:\x", @"\??\Global\Z:\x")]
+    [InlineData(@"\??\Volume{01234567-89ab-cdef-0123-456789abcdef}\x", @"\??\Volume{01234567-89ab-cdef-0123-456789abcdef}\x")]
+    [InlineData(@"\Device\Mup\server\share", @"\Device\Mup\server\share")]
+    public void Only_drive_letter_nt_targets_are_turned_into_win32_paths(string nt, string expected) =>
+        Assert.Equal(expected, PathLinks.FromNtTarget(nt));
+
+    [Theory]
+    [InlineData(@"\??\unc\server\share")]
+    [InlineData(@"\??\Global\Z:\x")]
+    [InlineData(@"\??\Volume{01234567-89ab-cdef-0123-456789abcdef}\x")]
+    [InlineData(@"\Device\Mup\server\share")]
+    public void Nt_targets_that_are_not_a_local_drive_are_remote(string nt) =>
+        Assert.True(PathLinks.IsRemoteTarget(PathLinks.FromNtTarget(nt)));
+
+    [Fact]
+    public void A_real_junction_is_read_from_its_raw_reparse_data()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var target = Directory.CreateDirectory(Path.Combine(_root, "real-target")).FullName;
+        var link = Path.Combine(_root, "real-junction");
+        if (!TryDirLink(link, target, "真的 junction")) return;
+        Assert.Equal(target, PathLinks.ReadLink(link), StringComparer.OrdinalIgnoreCase);
+        Assert.Null(PathLinks.ReadLink(target));
+        Assert.Null(PathLinks.ReadLink(Path.Combine(_root, "does-not-exist")));
+        Assert.False(PathLinks.IsRemoteLink(link));
     }
 
     [Fact]

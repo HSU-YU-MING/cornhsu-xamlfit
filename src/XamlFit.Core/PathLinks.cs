@@ -1,3 +1,7 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
 namespace XamlFit.Core;
 
 /// <summary>
@@ -169,7 +173,65 @@ public static class PathLinks
     internal static bool IsRemoteLink(string link, Func<string, bool>? isRemoteTarget = null) =>
         new LinkWalk(ReadLink, isRemoteTarget ?? IsRemoteTarget, null).Physical(link) is null;
 
-    private static string? ReadLink(string path) => new FileInfo(path).LinkTarget;
+    /// <summary>
+    /// 連結裡存的目標。Windows 上讀原始的 reparse 資料，不用 <see cref="FileSystemInfo.LinkTarget"/>
+    /// （第七輪審查：.NET 會把 NT 路徑「整理」成 Win32 的樣子，<c>\??\unc\server\share</c> 這種小寫的、<c>\??\Global\Z:</c>
+    /// 這種別名，整理完看起來像相對路徑或本機路徑，作業系統卻照樣連到網路上）。
+    /// </summary>
+    internal static string? ReadLink(string path) => OperatingSystem.IsWindows() ? WindowsLinkTarget(path) : new FileInfo(path).LinkTarget;
+
+    /// <summary>
+    /// 把 reparse 資料裡的絕對目標（NT 路徑）換成這裡判得動的寫法：只有 <c>\??\X:\…</c> 換成 <c>X:\…</c>
+    /// （之後再問那顆磁碟是不是本機的），其他一律原樣交回去 —— <see cref="IsRemoteTarget"/> 把它們都當成網路上。
+    /// </summary>
+    internal static string FromNtTarget(string substitute)
+    {
+        if (substitute.StartsWith(@"\??\", StringComparison.Ordinal))
+        {
+            var rest = substitute[4..];
+            if (rest.Length >= 2 && char.IsAsciiLetter(rest[0]) && rest[1] == ':' && (rest.Length == 2 || rest[2] == '\\'))
+                return rest.Length == 2 ? rest + @"\" : rest;
+        }
+        return substitute;
+    }
+
+    private const uint ReparseTagSymlink = 0xA000000C, ReparseTagMountPoint = 0xA0000003;
+
+    private static string? WindowsLinkTarget(string path)
+    {
+        var attrs = new FileInfo(path).Attributes;   // 不存在時是 -1；不跟最後一層的連結
+        if ((int)attrs == -1 || !attrs.HasFlag(FileAttributes.ReparsePoint)) return null;
+        using var handle = CreateFileW(path, 0, 7 /* 讀、寫、刪都共用 */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
+                                       0x00200000 /* OPEN_REPARSE_POINT */ | 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            if (error is 2 or 3) return null;   // 找不到
+            throw new IOException($"cannot open {path} (Win32 error {error})");
+        }
+        var buffer = new byte[16 * 1024];
+        if (!DeviceIoControl(handle, 0x000900A8 /* FSCTL_GET_REPARSE_POINT */, IntPtr.Zero, 0, buffer, buffer.Length, out var got, IntPtr.Zero))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            if (error == 4390) return null;   // 不是 reparse point
+            throw new IOException($"cannot read the reparse data of {path} (Win32 error {error})");
+        }
+        var tag = BitConverter.ToUInt32(buffer, 0);
+        if (tag != ReparseTagSymlink && tag != ReparseTagMountPoint) return null;   // 跟 LinkTarget 一樣：只有符號連結與 junction 算連結
+        var start = tag == ReparseTagSymlink ? 20 : 16;
+        int offset = BitConverter.ToUInt16(buffer, 8), length = BitConverter.ToUInt16(buffer, 10);
+        if (got < start || start + offset + length > got) throw new IOException($"malformed reparse data in {path}");
+        var substitute = Encoding.Unicode.GetString(buffer, start + offset, length);
+        var relative = tag == ReparseTagSymlink && (BitConverter.ToUInt32(buffer, 16) & 1) != 0;   // SYMLINK_FLAG_RELATIVE
+        return relative ? substitute : FromNtTarget(substitute);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeviceIoControl(SafeFileHandle device, uint code, IntPtr input, int inputSize, byte[] output, int outputSize, out int returned, IntPtr overlapped);
 
     /// <summary>
     /// 照作業系統的方式把一個路徑一段一段走成實體路徑，途中每一個連結的目標都先問過才往下走。
@@ -184,6 +246,9 @@ public static class PathLinks
     ///   兩種都要不連出去；兩種走到不同的地方時不知道作業系統會用哪一個，當成會連出去。</item>
     /// <item>**限的是總工作量，不是深度**：每個連結只問一次（快取），整條路最多 <see cref="MaxLinks"/> 個不同的連結。
     ///   只限深度的話，每一層的目標都經過下一層兩次，32 層就是 2^32 次。</item>
+    /// <item>**相對的目標也對著寫出來的那個資料夾解**（第七輪審查）：Windows 處理相對的符號連結時，可能用的是開檔時寫的路徑
+    ///   （junction 留著沒換），而不是實體的。所以實體、寫出來的兩個資料夾，各配兩種 <c>..</c> 的解法，四個答案都要不連出去、
+    ///   而且要一樣。代價：Linux 不會用寫出來的那個，所以「經過連結之後，相對的目標用 <c>..</c> 爬出那個連結」在 Linux 上也會被拒。</item>
     /// </list>
     /// <paramref name="trustedUnder"/>：在這個資料夾上面（含它自己）的連結是機器層級的（作業系統本來就穿過它才到得了目前的資料夾），
     /// 照走、不問它連不連出去。
@@ -206,26 +271,34 @@ public static class PathLinks
             if (depth > MaxLinks || !Path.IsPathFullyQualified(abs)) return null;
             var root = Path.GetPathRoot(abs);
             if (string.IsNullOrEmpty(root)) return null;
-            var cur = root;
+            string cur = root, written = root;
             foreach (var seg in abs[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
                                                           StringSplitOptions.RemoveEmptyEntries))
             {
                 if (seg == ".") continue;
-                if (seg == "..") { cur = Path.GetDirectoryName(cur) ?? cur; continue; }
-                var next = Path.Join(cur, seg);
-                if (!_seen.TryGetValue(next, out var physical))
+                if (seg == "..")
                 {
-                    physical = Follow(next, depth);
-                    _seen[next] = physical;
+                    cur = Path.GetDirectoryName(cur) ?? cur;
+                    written = Path.GetDirectoryName(written) ?? written;
+                    continue;
+                }
+                var next = Path.Join(cur, seg);
+                var writtenNext = Path.Join(written, seg);
+                var key = next + "\0" + writtenNext;
+                if (!_seen.TryGetValue(key, out var physical))
+                {
+                    physical = Follow(next, writtenNext, depth);
+                    _seen[key] = physical;
                 }
                 if (physical is null) return null;
                 cur = physical;
+                written = writtenNext;
             }
             return cur;
         }
 
         /// <summary><paramref name="next"/> 不是連結就是它自己；是連結就是它指到的實體路徑；會連出去或不知道 → null。</summary>
-        private string? Follow(string next, int depth)
+        private string? Follow(string next, string writtenNext, int depth)
         {
             string? target;
             try
@@ -244,22 +317,27 @@ public static class PathLinks
             var trusted = trustedUnder is not null && IsUnder(next, trustedUnder);
             if (!trusted && isRemoteTarget(target)) return null;
             if (Path.IsPathRooted(target) && !Path.IsPathFullyQualified(target)) return null;   // 磁碟相對（\x、C:x）：不知道是哪一顆
-            var joined = Path.IsPathFullyQualified(target) ? target : Path.Join(Path.GetDirectoryName(next) ?? next, target);
-            string? physical, lexical;
+            // 每一種解法的答案：絕對的目標一個起點；相對的對著實體、寫出來的兩個資料夾，各配實體、字面兩種 `..`
+            var starts = Path.IsPathFullyQualified(target)
+                ? new[] { target }
+                : new[] { Path.Join(Path.GetDirectoryName(next) ?? next, target), Path.Join(Path.GetDirectoryName(writtenNext) ?? writtenNext, target) };
+            var answers = new List<string?>();
             try
             {
-                physical = Walk(joined, depth + 1);
-                lexical = Walk(Path.GetFullPath(joined), depth + 1);
+                foreach (var joined in starts.Distinct())
+                {
+                    answers.Add(Walk(joined, depth + 1));
+                    answers.Add(Walk(Path.GetFullPath(joined), depth + 1));
+                }
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 return null;
             }
-            if (trusted) return physical ?? lexical ?? joined;   // 機器層級的：照走，答案以作業系統實際用的為準
-            if (physical is null || lexical is null) return null;
-            if (isRemoteTarget(physical) || isRemoteTarget(lexical)) return null;
-            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            return string.Equals(Trim(physical), Trim(lexical), cmp) ? physical : null;
+            if (trusted) return answers.FirstOrDefault(a => a is not null) ?? starts[0];   // 機器層級的：照走，答案以作業系統實際用的為準
+            if (answers.Any(a => a is null || isRemoteTarget(a))) return null;
+            var cmp = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            return answers.Select(a => Trim(a!)).Distinct(cmp).Count() == 1 ? answers[0] : null;
         }
     }
 
@@ -279,6 +357,7 @@ public static class PathLinks
             return !(OperatingSystem.IsWindows() && IsDrivePath(rest) && IsLocalDrive(rest[0]));
         }
         if (t.StartsWith(@"\\", StringComparison.Ordinal)
+            || t.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)
             || t.Contains(@"\UNC\", StringComparison.OrdinalIgnoreCase)
             || t.Contains("GLOBALROOT", StringComparison.OrdinalIgnoreCase)) return true;
         return OperatingSystem.IsWindows() && IsDrivePath(t) && !IsLocalDrive(t[0]);
