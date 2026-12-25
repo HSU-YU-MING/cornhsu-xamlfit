@@ -77,6 +77,15 @@ public sealed class ChromeTable
     private readonly Dictionary<string, double> _headers;
     private readonly Dictionary<string, double> _overrides;
     private readonly HashSet<string> _namespaces;
+
+    /// <summary>
+    /// 表裡最長的命名空間。比它長的一定不在表裡 —— 先比長度，不去雜湊整個字串。
+    /// ⚠ 2026-12-25 稽核 F47 的殘留：命名空間 URI 是 XAML 寫的，一個 1 MB 的 xmlns 讓每個元素的查表都雜湊 1 MB
+    ///   （每個元素查好幾次）。答案不變：長度不同的字串本來就不相等。
+    /// </summary>
+    private readonly int _longestNamespace;
+
+    private bool HasNamespace(string ns) => ns.Length <= _longestNamespace && _namespaces.Contains(ns);
     private readonly HashSet<string> _noTemplate;
 
     /// <summary>這份表描述哪個框架的內建控制項（"WPF"、"Avalonia"）。表裡沒寫就是 WPF。</summary>
@@ -113,6 +122,9 @@ public sealed class ChromeTable
         "http://schemas.microsoft.com/netfx/2009/xaml/presentation",
     };
 
+    /// <summary>比它長的一定不在 <see cref="WpfNamespaces"/> 裡（見 <see cref="_longestNamespace"/>）。⚠ 要排在 WpfNamespaces 後面：靜態欄位照文字順序初始化。</summary>
+    private static readonly int LongestWpfNamespace = WpfNamespaces.Max(n => n.Length);
+
     private ChromeTable(
         Dictionary<string, Entry> controls, Dictionary<string, double> headers, Dictionary<string, double> overrides,
         string theme, string on, double scrollBarWidth, double windowFrame, double windowFrameThreeD,
@@ -120,6 +132,7 @@ public sealed class ChromeTable
     {
         Platform = platform;
         _namespaces = namespaces;
+        _longestNamespace = namespaces.Count == 0 ? 0 : namespaces.Max(n => n.Length);
         _noTemplate = noTemplate;
         _controls = controls;
         _headers = headers;
@@ -227,7 +240,7 @@ public sealed class ChromeTable
         };
     }
 
-    public static bool IsWpfNamespace(string ns) => WpfNamespaces.Contains(ns);
+    public static bool IsWpfNamespace(string ns) => ns.Length <= LongestWpfNamespace && WpfNamespaces.Contains(ns);
 
     public static bool IsWpf(XElement el) => IsWpfNamespace(el.Name.NamespaceName);
 
@@ -244,7 +257,7 @@ public sealed class ChromeTable
         if (_overrides.TryGetValue(local, out var declared))
             return new ChromeInfo(ChromeKind.Control, declared, "");
 
-        if (!_namespaces.Contains(name.NamespaceName))
+        if (!HasNamespace(name.NamespaceName))
             return ChromeInfo.NotKnown(Xaml.AvaloniaRewrite.UnmodelledReason(name.NamespaceName) ?? Xaml.WinUiRewrite.UnmodelledReason(name.NamespaceName) ?? $"it is not a built-in {Platform} element");
 
         if (_noTemplate.Contains(local)) return ChromeInfo.None;
@@ -338,7 +351,7 @@ public sealed class ChromeTable
     /// 自訂範本裡的 <c>{TemplateBinding Padding}</c> 在專案沒設定時拿到的就是這個。不知道回 null。
     /// </summary>
     public (double Padding, double Border)? DefaultsOf(XName name) =>
-        _namespaces.Contains(name.NamespaceName)
+        HasNamespace(name.NamespaceName)
         && _controls.TryGetValue(name.LocalName, out var e) && (e.StylePadding ?? e.Padding) is { } p && e.Border is { } b
             ? (p, b)
             : null;

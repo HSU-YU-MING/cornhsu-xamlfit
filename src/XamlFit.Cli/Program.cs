@@ -50,7 +50,7 @@ switch (args[0])
             if (args.Length > 1 && args[1] != "--lang")
             {
                 // 悄悄忽略更糟：打 `--rules check x` 的人會以為順便檢查了
-                Console.Error.WriteLine($"--rules prints the rule catalogue and measures nothing -- drop {string.Join(" ", args[1..])}");
+                Console.Error.WriteLine($"--rules prints the rule catalogue and measures nothing -- drop {XamlFit.Core.Report.CheckDiagnostics.ConsoleSafe(string.Join(" ", args[1..]))}");
                 return 2;
             }
             // 認不得的代號是用法錯誤，不是默默退回英文 —— 那會讓使用者以為翻譯沒做
@@ -94,7 +94,7 @@ switch (args[0])
         return ScreenCommand.Run(args);
 
     default:
-        Console.Error.WriteLine($"unknown command: {args[0]}");
+        Console.Error.WriteLine($"unknown command: {XamlFit.Core.Report.CheckDiagnostics.ConsoleSafe(args[0])}");
         Console.Error.WriteLine("run 'xamlfit --help' for usage");
         return 2;
 }

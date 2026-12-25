@@ -62,14 +62,37 @@ public sealed partial class AvaloniaProject
         return _apps[app] ?? _everywhere;
     }
 
-    /// <summary>最近的、在這個檔案之上（或同一層）的 App 資料夾。</summary>
+    /// <summary>App 資料夾（跟 <see cref="_apps"/> 的鍵同一份、同樣的大小寫）：<see cref="AppOf"/> 用它拿回存著的那個字串。</summary>
+    private readonly HashSet<string> _appDirs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary><see cref="AppOf"/> 的答案，以相對路徑為鍵。</summary>
+    private readonly Dictionary<string, string?> _appOf = new(StringComparer.Ordinal);
+
+    private void AddApp(string dir)
+    {
+        _apps.TryAdd(dir, null);
+        _appDirs.Add(dir);
+        _appOf.Clear();
+    }
+
+    /// <summary>
+    /// 最近的、在這個檔案之上（或同一層）的 App 資料夾。
+    /// ⚠ 不逐一比對每個 App（那是 元素數 × App 數：改寫時每個元素問兩次，資安掃描 F52）：App 資料夾都是 <see cref="Dir"/>
+    ///   給的（"" 或以 / 結尾），所以「dir 以它開頭」等於「它是 dir 在某個 / 之後切開的前綴」—— 從 dir 自己往上一層一層查，
+    ///   第一個查到的就是最長的那個，跟逐一比、取最長的答案相同（大小寫一樣不分，回傳的是存著的那個字串）。
+    ///   答案只跟路徑與 App 清單有關，記在 <see cref="_appOf"/>；清單一改（<see cref="AddApp"/>）就清掉。
+    /// </summary>
     private string? AppOf(string rel)
     {
+        if (_appOf.TryGetValue(rel, out var cached)) return cached;
         var dir = Dir(rel);
         string? best = null;
-        foreach (var app in _apps.Keys)
-            if ((app.Length == 0 || dir.StartsWith(app, StringComparison.OrdinalIgnoreCase)) && (best is null || app.Length > best.Length))
-                best = app;
+        for (var end = dir.Length; ; end = end <= 1 ? 0 : dir.LastIndexOf('/', end - 2) + 1)
+        {
+            if (_appDirs.TryGetValue(dir[..end], out var app)) { best = app; break; }
+            if (end == 0) break;
+        }
+        _appOf[rel] = best;
         return best;
     }
 
@@ -151,13 +174,13 @@ public sealed partial class AvaloniaProject
         string theme = FluentTheme, string? themeFontReason = null)
     {
         var project = new AvaloniaProject();
-        var rels = docs.Select(d => d.Rel.Replace('\\', '/')).ToList();
+        var rels = PathSuffixes(docs.Select(d => d.Rel.Replace('\\', '/')));
         XNamespace ava = AvaloniaNs;
         XNamespace x = XamlNs;
         XNamespace semi = SemiNamespace;
 
         var apps = docs.Where(d => d.Doc.Root?.Name == ava + "Application").ToList();
-        foreach (var (_, rel) in apps) project._apps[Dir(rel)] = null;
+        foreach (var (_, rel) in apps) project.AddApp(Dir(rel));
 
         foreach (var (doc, rel) in apps)
         {
@@ -298,7 +321,8 @@ public sealed partial class AvaloniaProject
     /// 樣式引用的路徑對得上掃描範圍裡的某個檔嗎。<c>avares://Assembly/Styles/A.axaml</c> 與 <c>/Styles/A.axaml</c>
     /// 都只比後面的路徑 —— 組件名稱靜態對不起來，所以同名的路徑就算數（掃描範圍裡有那個檔，它的樣式本來就會被收進來）。
     /// </summary>
-    private static bool Inside(string? source, List<string> rels)
+    /// <param name="rels">掃描範圍裡每個路徑本身與它每一個 / 之後的尾段（<see cref="PathSuffixes"/>）。</param>
+    private static bool Inside(string? source, HashSet<string> rels)
     {
         if (string.IsNullOrWhiteSpace(source)) return false;
         var s = source.Trim();
@@ -313,7 +337,23 @@ public sealed partial class AvaloniaProject
         }
         s = s.TrimStart('/');
         if (s.Length == 0) return false;
-        return rels.Any(r => r.EndsWith("/" + s, StringComparison.OrdinalIgnoreCase) || r.Equals(s, StringComparison.OrdinalIgnoreCase));
+        return rels.Contains(s);
+    }
+
+    /// <summary>
+    /// 每個路徑本身、加上它每一個 / 之後的尾段（"a/b/C.axaml" → 它自己、"b/C.axaml"、"C.axaml"），大小寫不分。
+    /// ⚠ 「某個路徑等於 s，或以 "/" + s 結尾」就是「s 在這一組裡」—— 跟逐一比每個路徑的答案相同，
+    ///   但每個引用只查一次，不是 引用數 × 檔案數（資安掃描 F36）。
+    /// </summary>
+    private static HashSet<string> PathSuffixes(IEnumerable<string> rels)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in rels)
+        {
+            set.Add(r);
+            for (var i = r.IndexOf('/'); i >= 0; i = r.IndexOf('/', i + 1)) set.Add(r[(i + 1)..]);
+        }
+        return set;
     }
 
     /// <summary>
@@ -375,6 +415,7 @@ public sealed partial class AvaloniaProject
         if (!_byType.TryGetValue(key, out var bucket)) _byType[key] = bucket = [];
         bucket.Add(_rules.Count);
         _rules.Add(rule);
+        _index = null;
         return true;
     }
 
@@ -395,7 +436,8 @@ public sealed partial class AvaloniaProject
 
         var noParens = Parens().Replace(last, "");
         var type = TypeHead().Match(noParens) is { Success: true } m ? m.Groups[1].Value : null;
-        var classes = ClassToken().Matches(noParens).Select(c => c.Groups[1].Value).ToArray();
+        // ⚠ 重複的類別（.a.a.a…）去掉：比的是「元素有沒有這些類別」，重複的不改答案，卻讓每次比對多查幾百次（資安掃描 F15）
+        var classes = ClassToken().Matches(noParens).Select(c => c.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray();
         var name = NameToken().Match(noParens) is { Success: true } n ? n.Groups[1].Value : null;
         return new Rule(type, classes, name, inherits, reason, null);
     }
@@ -428,9 +470,29 @@ public sealed partial class AvaloniaProject
     {
         var local = el.Name.LocalName;
         var app = AppOf(rel);
-        if (!inheritedOnly && app is not null && _ursaApps.Contains(app) && UrsaRestyled.Contains(local)
-            && el.Ancestors().FirstOrDefault(a => a.Name.NamespaceName == UrsaNamespace && UrsaContainers.Contains(a.Name.LocalName)) is { } container)
-            return $"UrsaSemiTheme restyles the {local} inside Ursa's {container.Name.LocalName}";
+        if (UrsaReason(el, local, app, inheritedOnly) is { } ursa) return ursa;
+        var classes = ClassesOf(el, out var boundClasses);
+        var elName = (string?)el.Attribute("Name") ?? (string?)el.Attribute(XName.Get("Name", XamlNs));
+
+        var index = _index ??= BuildIndex();
+        var best = int.MaxValue;
+        foreach (var type in new[] { local, "*" })
+        {
+            if (!index[inheritedOnly ? 1 : 0].TryGetValue(type, out var byScope)) continue;
+            if (byScope.Unscoped is { } unscoped) best = unscoped.First(best, _rules, local, app, classes, boundClasses, elName, inheritedOnly);
+            if (app is not null && byScope.Scoped.TryGetValue(app, out var scoped)) best = scoped.First(best, _rules, local, app, classes, boundClasses, elName, inheritedOnly);
+        }
+        return best == int.MaxValue ? null : _rules[best].Reason;
+    }
+
+    /// <summary>
+    /// <see cref="ReasonFor"/> 不靠索引、逐條比的版本（索引之前的寫法）。只給測試拿來對答案：兩個在任何輸入都要一樣。
+    /// </summary>
+    internal string? ReasonForByScan(XElement el, string rel, bool inheritedOnly = false)
+    {
+        var local = el.Name.LocalName;
+        var app = AppOf(rel);
+        if (UrsaReason(el, local, app, inheritedOnly) is { } ursa) return ursa;
         var classes = ClassesOf(el, out var boundClasses);
         var elName = (string?)el.Attribute("Name") ?? (string?)el.Attribute(XName.Get("Name", XamlNs));
         var best = int.MaxValue;
@@ -444,6 +506,140 @@ public sealed partial class AvaloniaProject
             }
         }
         return best == int.MaxValue ? null : _rules[best].Reason;
+    }
+
+    private string? UrsaReason(XElement el, string local, string? app, bool inheritedOnly) =>
+        !inheritedOnly && app is not null && _ursaApps.Contains(app) && UrsaRestyled.Contains(local)
+            && el.Ancestors().FirstOrDefault(a => a.Name.NamespaceName == UrsaNamespace && UrsaContainers.Contains(a.Name.LocalName)) is { } container
+            ? $"UrsaSemiTheme restyles the {local} inside Ursa's {container.Name.LocalName}"
+            : null;
+
+    // ── 規則的索引（資安掃描 F51）──
+    // 逐條比是 元素數 × 規則數：沒有型別的規則（.c1,.c2,…）全在 "*" 那一桶，一個沒有類別的 <Border/> 也要跟幾千條比過兩次。
+    // ⚠ 索引只**剔除不可能比到的規則**，留下來的照樣用 Matches 判、照位置取最前面那條 —— 答案跟逐條比一模一樣：
+    //   1. 先依「型別、所屬 App、只問會繼承的嗎」分桶：桶裡每一條在這三項都已經過關（Matches 的前三個條件）。
+    //   2. 同一桶裡名字與類別集合都一樣的規則，對任何元素的答案都一樣 —— 只有最前面那條可能是答案，後面的不放進索引。
+    //   3. 剩下的規則掛在它的一個「條件」底下（#名字 或 .類別，挑桶裡最少規則共用的那個）：元素沒有那個名字／類別，
+    //      Matches 一定是 false（名字要相等、類別要全有）。所以元素只需要看「它有的名字與類別」底下的那幾串。
+    //   4. 元素的 Classes 是綁定時類別不算條件（Matches 的 boundClasses）：只剩名字，答案是沒有名字的第一條、
+    //      或名字相同的第一條。
+    // 索引在第一次比對時建，加了規則（AddRule）就作廢。
+
+    private Dictionary<string, ScopeBuckets>[]? _index;
+
+    /// <summary>同一個型別（或 "*"）底下，依規則所屬的 App 分桶。</summary>
+    private sealed class ScopeBuckets
+    {
+        public Bucket? Unscoped;
+        public readonly Dictionary<string, Bucket> Scoped = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <returns>[0] 全部的規則（問一般的元素），[1] 只有會繼承的（問子孫，<c>inheritedOnly</c>）。</returns>
+    private Dictionary<string, ScopeBuckets>[] BuildIndex()
+    {
+        var index = new[] { new Dictionary<string, ScopeBuckets>(StringComparer.Ordinal), new Dictionary<string, ScopeBuckets>(StringComparer.Ordinal) };
+        var buckets = new List<Bucket>();
+        for (var i = 0; i < _rules.Count; i++)
+        {
+            var r = _rules[i];
+            foreach (var family in r.Inherits ? new[] { 0, 1 } : new[] { 0 })
+            {
+                var type = r.Type ?? "*";
+                if (!index[family].TryGetValue(type, out var byScope)) index[family][type] = byScope = new ScopeBuckets();
+                Bucket? bucket;
+                if (r.Scope is null) bucket = byScope.Unscoped ??= Track(new Bucket(), buckets);
+                else if (!byScope.Scoped.TryGetValue(r.Scope, out bucket)) byScope.Scoped[r.Scope] = bucket = Track(new Bucket(), buckets);
+                bucket.Add(i, r);
+            }
+        }
+        foreach (var bucket in buckets) bucket.Build(_rules);
+        return index;
+    }
+
+    private static Bucket Track(Bucket bucket, List<Bucket> all)
+    {
+        all.Add(bucket);
+        return bucket;
+    }
+
+    /// <summary>型別、App、會不會繼承都相同的一群規則。位置由小到大加進來。</summary>
+    private sealed class Bucket
+    {
+        private readonly List<int> _ids = [];
+        private readonly HashSet<string> _signatures = new(StringComparer.Ordinal);
+
+        /// <summary>沒有名字也沒有類別的第一條：這一桶的每個元素都比得到它。</summary>
+        private int _plain = int.MaxValue;
+
+        private readonly Dictionary<string, List<int>> _byName = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<int>> _byClass = new(StringComparer.Ordinal);
+
+        /// <summary>元素的類別是綁定時：沒有名字的第一條、各個名字的第一條。</summary>
+        private int _nameless = int.MaxValue;
+        private readonly Dictionary<string, int> _firstByName = new(StringComparer.Ordinal);
+
+        public void Add(int id, Rule rule)
+        {
+            if (rule.Name is null) _nameless = Math.Min(_nameless, id);
+            else _firstByName.TryAdd(rule.Name, id);
+            // 名字與類別集合一樣的後來者永遠不會是最前面那條（第 2 點）。'#'、'.' 不會出現在名字與類別裡（[\w-]+），拼起來不會撞
+            var signature = (rule.Name is null ? "" : "#" + rule.Name) + string.Concat(rule.Classes.Order(StringComparer.Ordinal).Select(c => "." + c));
+            if (_signatures.Add(signature)) _ids.Add(id);
+        }
+
+        public void Build(List<Rule> rules)
+        {
+            var shared = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var id in _ids)
+                foreach (var atom in Atoms(rules[id]))
+                    shared[atom] = shared.GetValueOrDefault(atom) + 1;
+            foreach (var id in _ids)
+            {
+                string? pick = null;
+                foreach (var atom in Atoms(rules[id]))
+                    if (pick is null || shared[atom] < shared[pick]) pick = atom;
+                if (pick is null) _plain = Math.Min(_plain, id);
+                else
+                {
+                    var map = pick[0] == '#' ? _byName : _byClass;
+                    if (!map.TryGetValue(pick[1..], out var list)) map[pick[1..]] = list = [];
+                    list.Add(id);
+                }
+            }
+            _signatures.Clear();
+        }
+
+        private static IEnumerable<string> Atoms(Rule r)
+        {
+            if (r.Name is not null) yield return "#" + r.Name;
+            foreach (var c in r.Classes) yield return "." + c;
+        }
+
+        /// <summary>這一桶裡比得到這個元素、位置在 <paramref name="best"/> 之前的第一條；沒有就回 <paramref name="best"/>。</summary>
+        public int First(int best, List<Rule> rules, string local, string? app, HashSet<string> classes, bool boundClasses, string? elName, bool inheritedOnly)
+        {
+            if (boundClasses)
+            {
+                best = Math.Min(best, _nameless);
+                if (elName is not null && _firstByName.TryGetValue(elName, out var named)) best = Math.Min(best, named);
+                return best;
+            }
+            best = Math.Min(best, _plain);
+            if (elName is not null && _byName.TryGetValue(elName, out var byName)) best = Scan(byName);
+            foreach (var c in classes)
+                if (_byClass.TryGetValue(c, out var byClass)) best = Scan(byClass);
+            return best;
+
+            int Scan(List<int> ids)
+            {
+                foreach (var i in ids)
+                {
+                    if (i >= best) break;   // 照位置排好的，後面不會更前面
+                    if (Matches(rules[i], local, app, classes, boundClasses, elName, inheritedOnly)) return i;
+                }
+                return best;
+            }
+        }
     }
 
     private static bool Matches(Rule r, string local, string? app, HashSet<string> classes, bool boundClasses, string? elName, bool inheritedOnly)

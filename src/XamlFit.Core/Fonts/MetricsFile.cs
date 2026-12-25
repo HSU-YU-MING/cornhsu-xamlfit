@@ -210,7 +210,7 @@ public sealed class MetricsFile
             : r[1] < 0 ? IndicClusters.ConjunctPrefix + string.Join(",", r.Skip(1).Select(x => -x)) : IndicClusters.Key(r.Skip(1)), r => r[0], StringComparer.Ordinal);
 
     // schemaVersion 2 起，語言系統的表是跟預設的差異：合回去
-    private Dictionary<string, IReadOnlyDictionary<string, int>> DecodeIndic(Dictionary<string, List<int[]>> entries)
+    private Dictionary<string, IReadOnlyDictionary<string, int>> DecodeIndic(Dictionary<string, List<int[]>> entries, ExpansionBudget budget)
     {
         var decoded = entries.ToDictionary(kv => kv.Key, kv => DecodeIndic(kv.Value));
         if (SchemaVersion < 2) return decoded.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<string, int>)kv.Value);
@@ -218,6 +218,8 @@ public sealed class MetricsFile
         foreach (var (key, table) in decoded)
         {
             if (!key.Contains('/') || !decoded.TryGetValue(key[..key.IndexOf('/')], out var baseTable)) { result[key] = table; continue; }
+            // 每個語言系統複製一份預設的表：幾個字的鍵（「deva/X1」…）就是整張表的複本，算進展開的總數
+            budget.Spend(baseTable.Count + (long)table.Count);
             var merged = new Dictionary<string, int>(baseTable, StringComparer.Ordinal);
             foreach (var (k, v) in table)
                 if (v == Removed) merged.Remove(k); else merged[k] = v;
@@ -359,7 +361,7 @@ public sealed class MetricsFile
 
     internal static string ReadText(string path, long maxDecompressedBytes)
     {
-        var bytes = File.ReadAllBytes(path);
+        var bytes = ReadBounded(path, maxDecompressedBytes);
         if (bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B)
         {
             using var gz = new System.IO.Compression.GZipStream(new MemoryStream(bytes), System.IO.Compression.CompressionMode.Decompress);
@@ -379,6 +381,30 @@ public sealed class MetricsFile
         }
         using var text = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return text.ReadToEnd();
+    }
+
+    /// <summary>
+    /// 讀檔本身（壓縮前）也有上限，而且只讀一般的檔。
+    /// ⚠ 2026-12-25 稽核 F33：設定檔的 <c>metrics</c> 可以是本機的絕對路徑（刻意的），而設定檔是 PR 的一部分。
+    ///   File.ReadAllBytes 對 <c>/dev/stdout</c>（工具自己握著寫端的管線）會一直等到 CI 逾時，對 <c>/dev/zero</c> 會長到 2 GB 才丟例外 ——
+    ///   256 MiB 的上限原本只管解壓縮之後。不能 seek 的（管線、終端機）直接拒絕；能 seek 但長度不可信的（/dev/zero 回報 0）靠讀的時候數。
+    /// </summary>
+    private static byte[] ReadBounded(string path, long max)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.SequentialScan);
+        if (!stream.CanSeek)
+            throw new InvalidDataException("it is not a regular file (a pipe or a device) — refusing to read it");
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int n;
+        while ((n = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            if (buffer.Length + n > max)
+                throw new InvalidDataException(
+                    $"it is larger than {max / (1024 * 1024)} MB, which no metrics file comes near — refusing to read it");
+            buffer.Write(chunk, 0, n);
+        }
+        return buffer.ToArray();
     }
 
     /// <summary>
@@ -459,12 +485,20 @@ public sealed class MetricsFile
         return f;
     }
 
-    public IReadOnlyList<FontMetrics> ToMetrics()
+    public IReadOnlyList<FontMetrics> ToMetrics() => ToMetrics(MaxExpandedEntries);
+
+    /// <param name="maxExpandedEntries">展開的總數上限（見 <see cref="MaxExpandedEntries"/>）。測試用小的上限驗證拒讀，不必真的配置幾千萬項。</param>
+    internal IReadOnlyList<FontMetrics> ToMetrics(long maxExpandedEntries)
     {
         var list = new List<FontMetrics>(Fonts.Count);
+        var budget = new ExpansionBudget(maxExpandedEntries);
         foreach (var e in Fonts)
         {
             if (e.UnitsPerEm <= 0) continue;
+            // 字距：量的時候每一對字都要走過掛這個系統的每個子表（見 CompiledKerning），子表數不能沒有上限
+            if (e.Kerning is { } kerningEntries && kerningEntries.Sum(l => (long)(l?.Count ?? 0)) > MaxKerningSubtables)
+                throw new InvalidDataException(
+                    $"a face has more than {MaxKerningSubtables:N0} kerning subtables, which no exported font comes near — refusing to read it");
             var ranges = new List<AdvanceRange>(e.Ranges.Count);
             foreach (var r in e.Ranges)
                 if (r.Length >= 3) ranges.Add(new AdvanceRange(r[0], r[1], r[2]));
@@ -490,20 +524,63 @@ public sealed class MetricsFile
                 LanguageGlyphs = e.LanguageGlyphs is { Count: > 0 } lge
                     ? lge.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.Where(x => x.Length >= 2).ToDictionary(x => x[0], x => x[1]))
                     : null,
-                Arabic = FromArabicEntries(e.Arabic),
-                Indic = e.Indic is { Count: > 0 } indicEntries ? DecodeIndic(indicEntries) : null,
+                Arabic = FromArabicEntries(e.Arabic, budget),
+                Indic = e.Indic is { Count: > 0 } indicEntries ? DecodeIndic(indicEntries, budget) : null,
                 Hinted = e.Hinted is { Count: > 0 } hinted
                     ? hinted.Where(r => r.Length >= 1).ToDictionary(r => r[0], r =>
                         {
                             var map = new Dictionary<int, int>();
                             for (var i = 1; i + 2 < r.Length; i += 3)
-                                for (var cp = r[i]; cp <= r[i + 1] && cp - r[i] < 0x10000; cp++) map[cp] = r[i + 2];
+                                for (var cp = r[i]; cp <= r[i + 1] && cp - r[i] < 0x10000; cp++)
+                                {
+                                    budget.Spend(1);
+                                    map[cp] = r[i + 2];
+                                }
                             return (IReadOnlyDictionary<int, int>)map;
                         })
                     : null,
             });
         }
         return list;
+    }
+
+    /// <summary>
+    /// 讀進來時建出來的表項總數上限（整份檔案加起來）：hinting 的 [起, 迄, 差] 每個碼位一項（重疊的也算）、阿拉伯文 pairLetters 的 [起, 迄]
+    /// 每個碼位一項、阿拉伯文 forms／pairs／triples 每一項（formsFrom／pairsFrom／triplesFrom 指過去的，每個語言系統各算一次）、
+    /// 印度系語言系統合回預設表時複製的每一項。超過就整份拒讀（exit 2「cannot read metrics file」），不是少讀一部分、拿殘缺的表去量。
+    ///
+    /// ⚠ 2026-12-25 稽核之前沒有上限。<see cref="MaxDecompressedBytes"/> 只限位元組，不限展開：
+    ///   hinting 一個 [0,65535,1] 十個位元組就是 65,536 次寫入，256 MB 裡塞得下兩千多萬個 —— 讀度量檔就卡幾個小時（CI 上度量檔可能是 PR 帶來的）；
+    ///   ppem 各不相同的話就是幾 GB 的記憶體。
+    /// ⚠ 數字怎麼來的：2026-12-25 在 Windows 11 上匯出兩份真的度量檔數過 —— 8 個家族（Segoe UI、Arial、Tahoma、Nirmala UI 與四個中日韓 UI 字型，
+    ///   --hinted）22.5 MB 的 JSON 是 48.7 萬項（阿拉伯文佔 32 萬、Nirmala UI 的語言系統複本 12 萬、hinting 只有 4.7 萬：真的差值很稀疏）；
+    ///   29 個家族 18.5 MB 是 4.4 萬項。每 MB 不到 2.2 萬項，README 那份最大的 38 MB 約 85 萬項。
+    ///   16,777,216 是它的 20 倍左右；碰到上限之前，一份惡意的檔案最多讓讀檔花約 0.4 秒、用到約 530 MB 記憶體（4 KB 的 JSON 量到的；上限 64M 時是 2.2 GB，所以不取更大）。
+    ///   要調大之前先數一份真的比較大的檔，不要憑感覺。
+    /// </summary>
+    public const long MaxExpandedEntries = 16L * 1024 * 1024;
+
+    /// <summary>
+    /// 一支字面的字距子表（所有 lookup 加起來）上限。量的時候每一對字最多走過這麼多個子表。超過就整份拒讀（exit 2「cannot read metrics file」）。
+    /// ⚠ 2026-12-25 稽核之前沒有上限：兩百萬個 [{"pairs":[]}]（28 MB 的 JSON，gzip 後幾十 KB）讓每一對字走兩百萬次，一段長字串就是幾個小時。
+    /// ⚠ 數字怎麼來的：2026-12-25 在 Windows 11 上匯出 29 個家族、99 支字面（Calibri、Cambria、Gabriola、Sitka、Palatino、Segoe UI Variable、
+    ///   Times New Roman、Bahnschrift…，連同印度系、緬甸、蒙古文字型），最多的是 Calibri Light：9 個 lookup、56 個子表。
+    ///   2,000 是它的 35 倍；子表多到這個程度的字型沒見過。要調大之前先匯出一支真的比較多的字型量過。
+    /// </summary>
+    public const int MaxKerningSubtables = 2_000;
+
+    /// <summary>ToMetrics 展開的項數（見 <see cref="MaxExpandedEntries"/>）。超過就整份拒讀 —— 不是少讀一部分、拿殘缺的表去量。</summary>
+    private sealed class ExpansionBudget(long max)
+    {
+        private long _spent;
+
+        public void Spend(long entries)
+        {
+            _spent += entries;
+            if (_spent > max)
+                throw new InvalidDataException(
+                    $"its tables expand to more than {max:N0} entries, which no exported metrics file comes near — refusing to read it");
+        }
     }
 
     private static Dictionary<string, ArabicEntry>? ToArabicEntries(IReadOnlyDictionary<string, ArabicShapes>? arabic)
@@ -548,25 +625,49 @@ public sealed class MetricsFile
         return result;
     }
 
-    private static Dictionary<string, ArabicShapes>? FromArabicEntries(Dictionary<string, ArabicEntry>? entries)
+    private static Dictionary<string, ArabicShapes>? FromArabicEntries(Dictionary<string, ArabicEntry>? entries, ExpansionBudget budget)
     {
         if (entries is not { Count: > 0 }) return null;
-        Dictionary<int, int[]> Forms(ArabicEntry e) => e.Forms.Where(f => f.Length >= 5).ToDictionary(f => f[0], f => f[1..5]);
+        // 每個語言系統各建一份（formsFrom／pairsFrom／triplesFrom 指向同一份資料時也是各一份）：每一項都算進展開的總數
+        Dictionary<int, int[]> Forms(ArabicEntry e)
+        {
+            budget.Spend(e.Forms.Count);
+            return e.Forms.Where(f => f.Length >= 5).ToDictionary(f => f[0], f => f[1..5]);
+        }
         Dictionary<long, int> Pairs(ArabicEntry e)
         {
             var map = new Dictionary<long, int>();
             foreach (var row in e.Pairs ?? [])
+            {
+                budget.Spend(row.Length / 2);
                 for (var i = 1; i + 1 < row.Length; i += 2)
                     map[ArabicShapes.Key(row[0] >> 2, row[0] & 3, row[i] >> 2, row[i] & 3)] = row[i + 1];
+            }
             return map;
         }
         Dictionary<long, int> Triples(ArabicEntry e)
         {
             var map = new Dictionary<long, int>();
             foreach (var row in e.Triples ?? [])
+            {
+                budget.Spend(row.Length / 2);
                 for (var i = 2; i + 1 < row.Length; i += 2)
                     map[ArabicShapes.Key3(row[i] >> 2, row[i] & 3, row[0] >> 2, row[0] & 3, row[1] >> 2, row[1] & 3)] = row[i + 1];
+            }
             return map;
+        }
+        // [起, 迄] 每個碼位一項。條件與展開跟以前一模一樣（反過來的範圍照舊由 Enumerable.Range 丟例外 → 讀不了），只是先記帳
+        HashSet<int> PairLetters(ArabicEntry e)
+        {
+            var set = new HashSet<int>();
+            foreach (var r in e.PairLetters ?? [])
+            {
+                if (!(r.Length >= 2 && r[1] - r[0] < 0x10000)) continue;
+                var count = r[1] - r[0] + 1;
+                if (count > 0) budget.Spend(count);
+                set.UnionWith(Enumerable.Range(r[0], count));
+            }
+            return set;
         }
         // 「跟某個語言系統一樣」只指向自己有寫資料的那一個；找不到就當成沒有（量不到，不猜）
         ArabicEntry? Twin(string? lang) => lang is not null && entries.TryGetValue(lang, out var t) ? t : null;
@@ -576,8 +677,7 @@ public sealed class MetricsFile
             Forms = Forms(kv.Value.FormsFrom is { } f ? Twin(f) ?? new ArabicEntry() : kv.Value),
             Pairs = Pairs(kv.Value.PairsFrom is { } p ? Twin(p) ?? new ArabicEntry() : kv.Value),
             Triples = Triples(kv.Value.TriplesFrom is { } t ? Twin(t) ?? new ArabicEntry() : kv.Value),
-            PairLetters = (kv.Value.PairLetters ?? []).Where(r => r.Length >= 2 && r[1] - r[0] < 0x10000)
-                .SelectMany(r => Enumerable.Range(r[0], r[1] - r[0] + 1)).ToHashSet(),
+            PairLetters = PairLetters(kv.Value),
             TripleLetters = (kv.Value.TripleLetters ?? []).ToHashSet(),
         });
     }

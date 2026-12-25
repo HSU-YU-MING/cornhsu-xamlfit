@@ -84,6 +84,45 @@ public class ActionPathTests
         Assert.Equal([uri], UrisOf(s.Report));
     }
 
+    /// <summary>
+    /// 2026-12-25 稽核 F17：`@` 開頭的 version 會被 dotnet 的命令列剖析器當成回應檔（換成檔案裡的每一行），
+    /// 繞過「不准以 - 開頭」那一道，加進 --add-source、--configfile。Validate inputs 要在裝之前擋下來，而且講得出是哪一個 input。
+    /// </summary>
+    [Theory]
+    [InlineData("@../../App/App/x.rsp", "version must not start with '@'")]
+    [InlineData("@x", "version must not start with '@'")]
+    [InlineData("-x", "version must not start with '-'")]
+    [InlineData("0.15.0 --add-source x", "version must be a NuGet version")]
+    [InlineData("0.15.0;x", "version must be a NuGet version")]
+    [InlineData("0.15.0${IFS}x", "version must be a NuGet version")]
+    [InlineData("0.15.0", null)]
+    [InlineData("0.15.0-beta.1", null)]
+    [InlineData("0.*", null)]
+    [InlineData("[0.15,0.16)", null)]
+    [InlineData("", null)]
+    public void Validate_refuses_a_version_dotnet_would_read_as_something_else(string version, string? refusal)
+    {
+        var r = Run("Validate inputs", "/home/runner/work/App/App", ".", ".", "unused.txt", "", env: new Dictionary<string, string>
+        {
+            ["XF_VERSION"] = version,
+            ["XF_ARTIFACT_NAME"] = "xamlfit-report",
+            ["XF_PSEUDO"] = "false",
+            ["XF_COMMENT"] = "true",
+            ["XF_UPLOAD_REPORT"] = "true",
+            ["XF_SARIF"] = "false",
+        }, readBack: "xamlfit-refused.txt");
+        if (refusal is null)
+        {
+            Assert.True(r.Exit == 0, r.Output);
+            Assert.Equal("", r.Report);
+        }
+        else
+        {
+            Assert.True(r.Exit == 2, r.Output);
+            Assert.Contains(refusal, r.Report, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]   // Action 把整條 uri 一起編碼，前提是 CLI 輸出的是原樣的路徑。CLI 哪天自己編碼，Action 就要改成只編前綴
              // （不然 %20 會變成 %2520）—— 這條紅了就是在提醒你
     public void The_cli_writes_sarif_paths_unencoded() => Assert.Equal(["My Views/50% #1.xaml"], UrisOf(CliSarif("My Views/50% #1.xaml")));
@@ -131,7 +170,8 @@ public class ActionPathTests
     /// <summary>Output：stdout 接 stderr；JqArgs：stub 記到的 --arg；Report：跑完之後那個報告檔的內容。</summary>
     private sealed record StepRun(int Exit, string Output, string JqArgs, string Report);
 
-    private static StepRun Run(string step, string workspace, string workingDirectory, string root, string reportName, string report, bool stubJq = false)
+    private static StepRun Run(string step, string workspace, string workingDirectory, string root, string reportName, string report, bool stubJq = false,
+        IReadOnlyDictionary<string, string>? env = null, string? readBack = null)
     {
         var temp = Directory.CreateTempSubdirectory("xf-action").FullName;
         try
@@ -167,11 +207,12 @@ public class ActionPathTests
             psi.Environment["GITHUB_WORKSPACE"] = workspace;
             psi.Environment["XF_ROOT"] = root;
             psi.Environment["XF_WORKDIR"] = workingDirectory;
+            foreach (var (name, value) in env ?? new Dictionary<string, string>()) psi.Environment[name] = value;
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
             Assert.True(p.WaitForExit(30_000), "bash did not finish within 30 seconds");
-            return new StepRun(p.ExitCode, stdout.Result.Replace("\r\n", "\n") + stderr.Result, Text("jq-args"), Text(reportName));
+            return new StepRun(p.ExitCode, stdout.Result.Replace("\r\n", "\n") + stderr.Result, Text("jq-args"), Text(readBack ?? reportName));
         }
         finally
         {

@@ -24,7 +24,13 @@ public sealed class KerningTable
     public int Adjust(int a, int b) => Adjust(a, b, null);
 
     /// <summary>只套 <paramref name="system"/>（<see cref="SystemFor"/> 挑的）掛的 lookup；null = 全部。</summary>
-    public int Adjust(int a, int b, string? system)
+    public int Adjust(int a, int b, string? system) => Compiled(system).Adjust(a, b);
+
+    /// <summary>
+    /// 照字面規則逐個 lookup、逐個子表走的版本（<see cref="Adjust(int, int, string?)"/> 的定義）。
+    /// 只給測試拿來跟索引比對；量測走 <see cref="Compiled"/>。
+    /// </summary>
+    internal int AdjustByWalking(int a, int b, string? system)
     {
         var total = 0;
         foreach (var lookup in Lookups)
@@ -35,6 +41,18 @@ public sealed class KerningTable
         }
         return total;
     }
+
+    // ⚠ 2026-12-25 稽核：以前每一對字都把每個 lookup、每個子表走一遍，還逐個查 lookup 掛不掛這個系統。
+    //   度量檔在 CI 上可能是 PR 帶來的：兩百萬個空的 lookup（[{"pairs":[]}]，gzip 後幾十 KB）乘上一段長字串就是幾小時。
+    //   現在每個系統第一次用到時整理一次（見 CompiledKerning），之後每對字是一次查表加上「有類別子表的 lookup」數。
+    //   度量檔讀進來時另外限制子表總數（MetricsFile.MaxKerningSubtables），類別子表多到不合理的檔案直接拒讀。
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CompiledKerning> _compiled = new(StringComparer.Ordinal);
+    private CompiledKerning? _compiledAll;
+
+    private CompiledKerning Compiled(string? system) =>
+        system is null
+            ? _compiledAll ??= new CompiledKerning(Lookups, null)
+            : _compiled.GetOrAdd(system, s => new CompiledKerning(Lookups, s));
 
     /// <summary>
     /// 這段文字用哪個系統：有「文字系統/語言」用它，否則文字系統的預設，否則 DFLT；都沒有回 ""（不套任何字距）。
@@ -47,6 +65,47 @@ public sealed class KerningTable
         if (Systems.Contains(script)) return script;
         if (language is not null && Systems.Contains($"DFLT/{language}")) return $"DFLT/{language}";
         return Systems.Contains("DFLT") ? "DFLT" : "";
+    }
+}
+
+/// <summary>
+/// 一個系統（<see cref="KerningTable.SystemFor"/> 的結果，或 null = 全部）用得到的 lookup，整理好給每一對字查：
+/// 先挑掛這個系統的 lookup，拿掉永遠不適用的子表（空的格式 1、沒有涵蓋範圍的格式 2）與只會給 0 的 lookup。
+/// ⚠ 為什麼結果一樣：拿掉的子表 TryAdjust 一定回 false（逐個走時本來就會跳過，不會擋住後面的子表）；
+///   只會給 0 的 lookup 不管哪個子表適用都加 0；剩下的 lookup、子表順序不變。只存參考，不複製任何表。
+/// </summary>
+internal sealed class CompiledKerning
+{
+    private readonly KerningSubtable[][] _lookups;
+
+    public CompiledKerning(IReadOnlyList<KerningLookup> lookups, string? system)
+    {
+        var kept = new List<KerningSubtable[]>();
+        foreach (var lookup in lookups)
+        {
+            if (system is not null && lookup.Systems is { } systems && !systems.Contains(system)) continue;
+            var subs = lookup.Subtables.Where(s => !NeverApplies(s)).ToArray();
+            if (subs.Length > 0 && !subs.All(OnlyZero)) kept.Add(subs);
+        }
+        _lookups = [.. kept];
+    }
+
+    private static bool NeverApplies(KerningSubtable s) => s is KerningPairs { Pairs.Count: 0 } or KerningClasses { Coverage.Count: 0 };
+
+    private static bool OnlyZero(KerningSubtable s) => s switch
+    {
+        KerningPairs p => p.Pairs.Values.All(v => v == 0),
+        KerningClasses c => c.Cells.Values.All(v => v == 0),
+        _ => false,   // 不認得的子表：照走
+    };
+
+    public int Adjust(int a, int b)
+    {
+        var total = 0;
+        foreach (var subs in _lookups)
+            foreach (var sub in subs)
+                if (sub.TryAdjust(a, b, out var delta)) { total += delta; break; }
+        return total;
     }
 }
 

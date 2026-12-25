@@ -691,6 +691,11 @@ public sealed partial class XamlScanner
         {
             if (memo.TryGetValue((cls, property), out var known)) return known;
             if (!placements.TryGetValue((cls, property), out var list)) return null;
+            // ⚠ 資安稽核 F50：一層 UserControl 遞迴一次。沒有上限時幾千個小檔案串成一條鏈就把堆疊用完，
+            //   整支工具死掉、不出報告（StackOverflow 接不住）。visiting 就是目前這條鏈上的類別
+            if (visiting.Count >= MaxHostingDepth)
+                return Resolved.Unknown(
+                    $"<{cls}> is placed in a hosting chain more than {MaxHostingDepth} user controls deep, so the {property} it inherits is unknown");
             if (!visiting.Add(cls))
                 return Resolved.Unknown($"<{cls}> is placed inside itself (the hosting chain is circular), so the {property} it inherits is unknown");
 
@@ -740,6 +745,12 @@ public sealed partial class XamlScanner
             return (cls is not null ? FromPlacements(cls, property, []) : null) ?? ConsensusFor(file, property);
         };
     }
+
+    /// <summary>
+    /// 字型往上找宿主（UserControl 放在 UserControl 裡…放在視窗裡）最多找幾層。超過的是「不知道」（量不到，有原因）。
+    /// 真實專案是個位數（版面那一邊的 WidthResolver.ViaPlacements 只找 6 層）；這個上限只擋惡意的長鏈。
+    /// </summary>
+    internal const int MaxHostingDepth = 64;
 
     /// <summary>類別（x:Class）→ 放它的檔案（相對路徑）。ComputeHostFonts 算出來，Rescan 用。</summary>
     private Dictionary<string, List<string>> _placedIn = new(StringComparer.Ordinal);
@@ -1416,7 +1427,9 @@ public sealed partial class XamlScanner
             // 中央套件管理的檔案常在上層目錄
             for (var dir = Directory.GetParent(Path.GetFullPath(root)); dir is not null && files.Count < 10_000; dir = dir.Parent)
                 foreach (var name in (ReadOnlySpan<string>)["Directory.Packages.props", "Directory.Build.props"])
-                    if (File.Exists(Path.Combine(dir.FullName, name))) files.Add(Path.Combine(dir.FullName, name));
+                    // ⚠ 上層目錄的 props 是 PR 的檔（掃描根常是 checkout 的子資料夾）：是連結就不跟（2026-12-25 稽核 F37）。
+                    //   跟 Probe 同一個取捨：先問連結、再問存在（File.Exists 跟著連結走，指向 UNC 就在那一刻送出認證）
+                    if (PathLinks.IsPlainFile(Path.Combine(dir.FullName, name))) files.Add(Path.Combine(dir.FullName, name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
 
@@ -2253,25 +2266,10 @@ public sealed partial class XamlScanner
 
         // 這一行：父元素裡、前後兩個 LineBreak 之間的行內內容。
         // 元素之間的空白在 XAML 裡會變成一個空格（LineBreak 兩側的空白會被修掉）。
-        var segment = new List<(XNode Node, bool SpaceBefore)>();
-        var found = false;
-        var pendingSpace = false;
-        foreach (var node in parent.Nodes())
-        {
-            if (node is XComment or XProcessingInstruction) continue;
-            if (node is XText t && string.IsNullOrWhiteSpace(t.Value)) { pendingSpace = true; continue; }
-            if (node is XElement e && e.Name.LocalName.Contains('.', StringComparison.Ordinal)) continue;   // 屬性元素
-            if (node is XElement br && br.Name.LocalName == "LineBreak")
-            {
-                if (found) break;
-                segment.Clear();
-                pendingSpace = false;
-                continue;
-            }
-            segment.Add((node, pendingSpace && segment.Count > 0));
-            pendingSpace = false;
-            if (node == run) found = true;
-        }
+        // ⚠ 資安稽核 F25：每個 Run 都重切一次整個父元素、把同一行前面的 Run 全部重量一次 —— 一行三千個 Run 是三千的三次方。
+        //   切好的行與量過的前綴寬度記在父元素上（InlineLines），每個 Run 只量一次
+        var lines = parent.Annotation<InlineLines>() ?? new InlineLines(parent);
+        var (lineIndex, segment, index) = lines.LineOf(run);
 
         var hostIsTextBlock = parent.Name.LocalName.EndsWith("TextBlock", StringComparison.Ordinal);
         if (segment.Count <= 1 && hostIsTextBlock) return width;
@@ -2295,26 +2293,123 @@ public sealed partial class XamlScanner
         if (hostLookup.Chain.Count == 0 || !space.IsReliable)
             return AvailableWidth.NotKnown(WidthStatus.Unmeasurable, "shares its line with other inline content");
 
-        var lookupsBefore = _measurer.ResourceLookups;
-        double used = 0;
-        foreach (var (node, spaceBefore) in segment)
-        {
-            if (spaceBefore) used += space.WidthPx;
-            if (node == run) break;
-            if (node is XElement e && e.Name.LocalName == "Run" && _measurer.DesiredWidth(e, 0) is { } w)
-                used += w;
-            else
-                return AvailableWidth.NotKnown(WidthStatus.Unmeasurable,
-                    "follows inline content on the same line whose width is unknown");
-        }
+        // 前面的內容依序加起來（空格、Run 的寬度）。前綴記住了，加法的順序跟逐個加完全一樣
+        if (lines.Before(lineIndex, index, _measurer, space.WidthPx) is not var (before, lookedUp))
+            return AvailableWidth.NotKnown(WidthStatus.Unmeasurable,
+                "follows inline content on the same line whose width is unknown");
+        var used = index < segment.Count && segment[index].SpaceBefore ? before + space.WidthPx : before;
 
         if (used == 0) return width;
         return width with
         {
             Px = Math.Max(0, width.Px - used),
             TakenByInlineBefore = used,
-            DependsOnNeighbourText = width.DependsOnNeighbourText || _measurer.ResourceLookups > lookupsBefore,
+            DependsOnNeighbourText = width.DependsOnNeighbourText || lookedUp,
         };
+    }
+
+    /// <summary>
+    /// 一個元素（TextBlock）的行內內容切成行，以及每一行前面幾個 Run 量起來多寬（<see cref="RunOnItsLine"/> 用）。
+    /// 掛在元素上；直接子節點一變就重切（<see cref="ShallowCache"/>）。
+    /// 量過的寬度只在同一個量測器（同一次 Rescan：同一個語言的字串）、同一個空格寬度下重用。
+    /// 文件在一次 Rescan 的位置迴圈裡不會被持久地改動（TryToolTipSite 掛上去的探針馬上拿掉），所以 Run 自己的寬度不會變。
+    /// </summary>
+    private sealed class InlineLines(XElement owner) : ShallowCache(owner)
+    {
+        private readonly List<List<(XNode Node, bool SpaceBefore)>> _lines = [];
+        private readonly Dictionary<XNode, (int Line, int Index)> _where = new(ReferenceEqualityComparer.Instance);
+        private ElementMeasurer? _measuredWith;
+        private double _spaceWidth;
+        private readonly Dictionary<int, Prefix> _prefixes = [];
+
+        /// <summary>
+        /// Used[j]：前 j 個項目（含各自前面的空格）加起來多寬；LookedUp[j]：量它們的時候有沒有查到在地化字串。
+        /// Bad：第一個量不出寬度的項目（不是 Run、或 Run 量不出來），-1 = 還沒遇到。
+        /// </summary>
+        private sealed class Prefix
+        {
+            public readonly List<double> Used = [0];
+            public readonly List<bool> LookedUp = [false];
+            public int Bad = -1;
+        }
+
+        /// <summary>
+        /// 這個節點所在的那一行，以及它在行裡的位置。跟舊的切法一樣：LineBreak 分行，註解、處理指令與屬性元素跳過，
+        /// 純空白是一個空格（行首不算）。找不到這個節點時（不會發生）是最後一行、位置在行尾。
+        /// </summary>
+        public (int LineIndex, List<(XNode Node, bool SpaceBefore)> Line, int Index) LineOf(XNode node)
+        {
+            Refresh();
+            return _where.TryGetValue(node, out var at)
+                ? (at.Line, _lines[at.Line], at.Index)
+                : (_lines.Count - 1, _lines[^1], _lines[^1].Count);
+        }
+
+        /// <summary>
+        /// 一行裡前 <paramref name="count"/> 個項目加起來多寬（不含第 count 個自己前面的空格）。
+        /// 中間有量不出寬度的項目時回 null。每個 Run 只量一次：後面的位置接著前面量到的地方往下加。
+        /// </summary>
+        public (double Used, bool LookedUp)? Before(int lineIndex, int count, ElementMeasurer measurer, double spaceWidth)
+        {
+            if (!ReferenceEquals(measurer, _measuredWith) || spaceWidth != _spaceWidth)
+            {
+                _prefixes.Clear();
+                _measuredWith = measurer;
+                _spaceWidth = spaceWidth;
+            }
+
+            var line = _lines[lineIndex];
+            if (!_prefixes.TryGetValue(lineIndex, out var prefix)) _prefixes[lineIndex] = prefix = new Prefix();
+
+            while (prefix.Bad < 0 && prefix.Used.Count <= count)
+            {
+                var j = prefix.Used.Count - 1;
+                var (node, spaceBefore) = line[j];
+                var used = prefix.Used[j];
+                if (spaceBefore) used += spaceWidth;
+                var lookupsBefore = measurer.ResourceLookups;
+                if (node is XElement e && e.Name.LocalName == "Run" && measurer.DesiredWidth(e, 0) is { } w)
+                {
+                    used += w;
+                    prefix.Used.Add(used);
+                    prefix.LookedUp.Add(prefix.LookedUp[j] || measurer.ResourceLookups > lookupsBefore);
+                }
+                else
+                    prefix.Bad = j;
+            }
+
+            if (prefix.Bad >= 0 && prefix.Bad < count) return null;
+            return (prefix.Used[count], prefix.LookedUp[count]);
+        }
+
+        private void Refresh()
+        {
+            if (!ChildrenStale) return;
+            _lines.Clear();
+            _where.Clear();
+            _prefixes.Clear();
+
+            var segment = new List<(XNode Node, bool SpaceBefore)>();
+            var pendingSpace = false;
+            for (var node = Owner.FirstNode; node is not null; node = node.NextNode)
+            {
+                if (node is XComment or XProcessingInstruction) continue;
+                if (node is XText t && string.IsNullOrWhiteSpace(t.Value)) { pendingSpace = true; continue; }
+                if (node is XElement e && e.Name.LocalName.Contains('.', StringComparison.Ordinal)) continue;   // 屬性元素
+                if (node is XElement br && br.Name.LocalName == "LineBreak")
+                {
+                    _lines.Add(segment);
+                    segment = [];
+                    pendingSpace = false;
+                    continue;
+                }
+                _where[node] = (_lines.Count, segment.Count);
+                segment.Add((node, pendingSpace && segment.Count > 0));
+                pendingSpace = false;
+            }
+            _lines.Add(segment);
+            ChildrenStale = false;
+        }
     }
 
     /// <summary>元素裡唯一的內容（不算空白、註解與屬性元素）；有零個或好幾個時回 null。</summary>
@@ -2469,8 +2564,27 @@ public sealed partial class XamlScanner
     /// <returns>理由；有寫 ignore 但沒有理由、或隔了被註解掉的元素或文字是空字串（無效，呼叫端會警告）；沒寫是 null。</returns>
     internal static string? IgnoreReason(XElement el)
     {
+        // ⚠ 資安稽核 F13：XNode.PreviousNode 每一步都從父節點的第一個子節點走起（LINQ to XML 的子節點是單向串列）。
+        //   往回走過 N 個註解是 N 的平方；N 個兄弟元素各問一次也是。前面只有幾個節點時照舊往回走；
+        //   多的時候整個容器順著走一次，把每個元素的答案記在容器上（IgnoreMap，容器的子節點一變就作廢）
+        XContainer? container = (XContainer?)el.Parent ?? el.Document;
+        if (container is null) return null;
+        if (container.Annotation<IgnoreMap>() is { } map) return map.ReasonOf(el);
+
+        var position = 0;
+        for (var node = container.FirstNode; node is not null && node != el; node = node.NextNode)
+            if (++position > XmlLookup.Small) return new IgnoreMap(container).ReasonOf(el);
+
+        var before = new List<XNode>();
+        for (var node = el.PreviousNode; node is not null and not XElement; node = node.PreviousNode) before.Add(node);
+        return IgnoreReasonFrom(before);
+    }
+
+    /// <param name="before">元素前面、到上一個元素為止的節點，**由近到遠**。</param>
+    private static string? IgnoreReasonFrom(IReadOnlyList<XNode> before)
+    {
         var stranded = false;
-        for (var node = el.PreviousNode; node is not null and not XElement; node = node.PreviousNode)
+        foreach (var node in before)
         {
             if (node is XText text) stranded |= !string.IsNullOrWhiteSpace(text.Value);
             if (node is not XComment c) continue;
@@ -2478,6 +2592,34 @@ public sealed partial class XamlScanner
             stranded |= c.Value.AsSpan().TrimStart().StartsWith("<");
         }
         return null;
+    }
+
+    /// <summary>一個容器裡每個子元素的 <see cref="IgnoreReason"/>，順著子節點走一次算完。</summary>
+    private sealed class IgnoreMap(XContainer container) : ShallowCache(container)
+    {
+        private readonly Dictionary<XElement, string> _reasons = new(ReferenceEqualityComparer.Instance);
+
+        public string? ReasonOf(XElement el)
+        {
+            if (ChildrenStale)
+            {
+                _reasons.Clear();
+                var pending = new List<XNode>();
+                for (var node = Owner.FirstNode; node is not null; node = node.NextNode)
+                {
+                    if (node is not XElement e)
+                    {
+                        pending.Add(node);
+                        continue;
+                    }
+                    pending.Reverse();   // 由近到遠，跟往回走的順序一樣
+                    if (IgnoreReasonFrom(pending) is { } reason) _reasons[e] = reason;
+                    pending.Clear();
+                }
+                ChildrenStale = false;
+            }
+            return _reasons.TryGetValue(el, out var found) ? found : null;
+        }
     }
 
     /// <summary>

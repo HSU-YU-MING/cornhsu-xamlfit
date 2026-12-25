@@ -11,8 +11,11 @@ internal static class ResourcesCommand
         error ??= opts.UnsupportedFlag("resources", "--resx", "--culture", "--config", "--fail-on", "--lang", "--exclude");
         if (error is not null) { Console.Error.WriteLine(error); return 2; }
         if (opts.Root is null) { Console.Error.WriteLine("resources needs a root directory"); return 2; }
-        if (!Directory.Exists(opts.Root)) { Console.Error.WriteLine($"not a directory: {opts.Root}"); return 2; }
+        if (CommonOptions.LinkedDirectory(opts.Root, "root") is { } linkedRoot) { Console.Error.WriteLine(linkedRoot); return 2; }
+        if (!Directory.Exists(opts.Root)) { Console.Error.WriteLine($"not a directory: {CheckDiagnostics.ConsoleSafe(opts.Root)}"); return 2; }
         if (CommonOptions.ApplyConfig(opts) is var configCode and not 0) return configCode;
+        foreach (var dir in opts.ResxDirs)
+            if (CommonOptions.LinkedDirectory(dir, "--resx directory") is { } linkedResx) { Console.Error.WriteLine(linkedResx); return 2; }
 
         var audit = ResourceAudit.Analyze(opts.Root, opts.ResxDirs.Count == 0 ? [opts.Root] : opts.ResxDirs, opts.Cultures,
             opts.Exclude);

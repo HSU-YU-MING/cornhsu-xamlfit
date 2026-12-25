@@ -128,6 +128,14 @@ runs:
         case "$XF_ROOT" in -*) refuse "root must not start with '-' (write ./-name for such a directory)" ;; esac
         # version 以 - 開頭會被 dotnet tool install 當成旗標（--version --add-source …）
         case "$XF_VERSION" in -*) refuse "version must not start with '-'" ;; esac
+        # version 以 @ 開頭會被 dotnet 的命令列剖析器當成回應檔（@檔名 → 換成檔案裡的每一行），
+        # 那就繞過上一行：一個 commit 在 checkout 裡的檔可以加 --add-source、--configfile（2026-12-25 稽核 F17）。
+        # 另外只收 NuGet 版本與版本範圍會用到的字元：不合法的版本 dotnet 會原樣印回 log
+        case "$XF_VERSION" in @*) refuse "version must not start with '@' (dotnet reads @name as a response file)" ;; esac
+        version_chars='^[]0-9A-Za-z.*+(),[-]+$'
+        if [ -n "$XF_VERSION" ] && ! [[ "$XF_VERSION" =~ $version_chars ]]; then
+          refuse "version must be a NuGet version such as 0.15.0 (letters, digits and . * + ( ) , [ ] - only)"
+        fi
         for pair in "resx=$XF_RESX" "metrics=$XF_METRICS" "config=$XF_CONFIG" "baseline=$XF_BASELINE"; do
           case "${pair#*=}" in -*) refuse "${pair%%=*} must not start with '-' (write ./-name for such a path)" ;; esac
         done

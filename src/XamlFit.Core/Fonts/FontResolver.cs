@@ -91,7 +91,30 @@ public sealed class FontResolver
             .GroupBy(m => Normalize(m.LegacyFamily!), StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         _absent = new HashSet<string>((absentFamilies ?? []).Select(Normalize), StringComparer.Ordinal);
+
+        // SplitFaceName 認得的家族名（裝著的 + 度量檔裡的，都是正規化過的），以字為單位排成前綴樹
+        if (_installed is not null)
+            foreach (var name in _installed.Concat(_byFamily.Keys))
+            {
+                var node = FamilyPrefixes;
+                foreach (var word in name.Split(' '))
+                {
+                    node.Next ??= new Dictionary<string, PrefixNode>(StringComparer.Ordinal);
+                    if (!node.Next.TryGetValue(word, out var child)) node.Next[word] = child = new PrefixNode();
+                    node = child;
+                }
+                node.IsFamily = true;
+            }
     }
+
+    /// <summary>家族名的前綴樹的一個節點：從根走到這裡的字接起來是不是一個家族名、後面還能接哪些字。</summary>
+    private sealed class PrefixNode
+    {
+        public Dictionary<string, PrefixNode>? Next;
+        public bool IsFamily;
+    }
+
+    private PrefixNode FamilyPrefixes { get; } = new();
 
     /// <summary>
     /// 給 Avalonia 的文字用的解析器：同一份度量，加上內嵌的 Inter（Avalonia.Fonts.Inter 那一支，度量檔裡沒有 Inter 時才加），
@@ -269,10 +292,22 @@ public sealed class FontResolver
     {
         if (_installed is null || _installed.Contains(key)) return null;
         var words = key.Split(' ');
-        for (var k = words.Length - 1; k >= 1; k--)
+        // 最長的、是已知家族名的前綴（前 k 個字，1 ≤ k < 字數）。
+        // ⚠ 2026-12-25 稽核之前是 k 由大到小逐個 string.Join(' ', words[..k]) 再查表：FontFamily 有 w 個字就是 w² 的複製與雜湊，
+        //   一個十萬字的 FontFamily 套在幾百個 TextBlock 上就掛住 CI。改成沿著「以字為單位的前綴樹」往下走一次：
+        //   名字都是正規化過的（單一空白分隔、沒有空字），前 k 個字接起來等於某個名字 ⇔ 那個名字切開的字跟前 k 個字一模一樣，
+        //   所以找到的 k 跟原本由大到小逐個試的第一個相同。
+        var node = FamilyPrefixes;
+        var k = 0;
+        for (var i = 0; i < words.Length - 1; i++)
+        {
+            if (node.Next is null || !node.Next.TryGetValue(words[i], out var child)) break;
+            node = child;
+            if (node.IsFamily) k = i + 1;
+        }
+        if (k > 0)
         {
             var family = string.Join(' ', words[..k]);
-            if (!_installed.Contains(family) && !_byFamily.ContainsKey(family)) continue;
             if (!_byFamily.TryGetValue(family, out var faces)) return null;   // WPF 用的家族不在度量檔裡
             var rest = words[k..];
             var styleWords = rest.Count(w => WeightWords.ContainsKey(w) || w is "italic" or "oblique");

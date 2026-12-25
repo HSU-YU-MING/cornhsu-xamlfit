@@ -522,7 +522,7 @@ public sealed class StyleIndex
     private List<StyleRecord> ImplicitFor(XElement element, string file)
     {
         var type = element.Name.LocalName;
-        if (element.Attribute(XClass) is null) return ImplicitStyles(element, type, file);
+        if (XmlLookup.Attribute(element, XClass) is null) return ImplicitStyles(element, type, file);
 
         return _implicit.TryGetValue(type, out var all)
             ? SameFileFirst(all.Where(s => IsThemeStyleFile(s.File)).ToList(), s => s.File, file)
@@ -542,7 +542,7 @@ public sealed class StyleIndex
         var file = FileOf(from);
         var setterName = PropertyName.Normalize(property);
         var styles = ImplicitStyles(from, targetType, file);
-        return styles.Count == 0 ? Resolved.NotSet : Agree(styles, s => FromRecord(s, setterName, file, 0));
+        return FromStyles(styles, setterName, file);
     }
 
     /// <summary>
@@ -554,7 +554,7 @@ public sealed class StyleIndex
     {
         var setterName = PropertyName.Normalize(property);
         var styles = ImplicitStyles(null, targetType, file);
-        return styles.Count == 0 ? Resolved.NotSet : Agree(styles, s => FromRecord(s, setterName, file, 0));
+        return FromStyles(styles, setterName, file);
     }
 
     /// <summary>
@@ -595,8 +595,14 @@ public sealed class StyleIndex
     /// </summary>
     public Resolved ResolveEx(XElement element, string property, bool inheritable)
     {
+        // ⚠ 坑 175（資安稽核 F39）：屬性名可能來自 repo（{TemplateBinding 1x}、{TemplateBinding a:b}），
+        //   不是合法的 XML 名字時直接當 XName 用會丟 XmlException，整支工具當掉、不出報告。量不到，不是當掉
+        if (AttributeNameOf(property) is not { } name)
+            return Resolved.Unknown($"'{property}' is not a property name this tool can read");
+
         var file = FileOf(element);
         var setterName = PropertyName.Normalize(property);
+        var propertyElement = "." + property;
 
         for (var cur = element; cur is not null; cur = inheritable ? cur.Parent : null)
         {
@@ -616,11 +622,13 @@ public sealed class StyleIndex
             }
 
             // 1. 本地屬性
-            if (LocalAttribute(cur, property) is { } raw)
+            if (LocalAttribute(cur, property, name) is { } raw)
                 return ValueOf(raw, cur, file);
 
             // 屬性元素寫法（<Border.Padding>…）：有人設定了，但值是物件
-            if (cur.Elements().Any(e => e.Name.LocalName == $"{cur.Name.LocalName}.{property}"))
+            // ⚠ 資安稽核 F34：以前每一層都把所有子元素掃一遍、每個還組一個字串 —— 兩萬個兄弟放在同一個面板裡，
+            //   每個位置的每個字型屬性都要掃兩萬次。大元素的子元素現在有索引（XmlLookup）
+            if (XmlLookup.FirstChild(cur, cur.Name.LocalName + propertyElement) is not null)
                 return Resolved.Unknown("set through a property element");
 
             // 2. 明寫的樣式。⚠ WPF 裡明寫的 Style 會**整個取代**隱含樣式（除非它自己 BasedOn），
@@ -633,7 +641,7 @@ public sealed class StyleIndex
             }
 
             // 3. 隱含樣式（TargetType 完全相同才套用）
-            var r = Agree(ImplicitFor(cur, file), s => FromRecord(s, setterName, file, 0));
+            var r = FromStyles(ImplicitFor(cur, file), setterName, file);
             if (r.Kind != ResolveKind.NotSet) return r;
         }
 
@@ -644,26 +652,40 @@ public sealed class StyleIndex
     {
         var local = el.Name.LocalName;
 
-        var raw = el.Attribute("Style")?.Value;
+        var raw = XmlLookup.Attribute(el, StyleAttribute)?.Value;
         if (raw is not null)
         {
             var key = ResourceKeyOf(raw);
             if (key is null) return (true, Resolved.Unknown($"<{local}> has a Style this tool cannot read"));
             if (StylesByKey(el, key, file) is not { } candidates)
                 return (true, Resolved.Unknown($"<{local}> is styled by '{key}', which is not defined in the project"));
-            return (true, Agree(candidates, s => FromRecord(s, setterName, file, 0)));
+            return (true, FromStyles(candidates, setterName, file));
         }
 
         // 行內樣式：<Button.Style><Style …/></Button.Style>
         if (InlineStyle(el) is { } inline)
-            return (true, FromRecord(Lexical(inline, file), setterName, file, 0));
+            return (true, FromStyles([Lexical(inline, file)], setterName, file));
 
         return (false, Resolved.NotSet);
     }
 
     private static XElement? InlineStyle(XElement el) =>
-        el.Elements().FirstOrDefault(e => e.Name.LocalName == el.Name.LocalName + ".Style")
-            ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Style");
+        XmlLookup.FirstChild(el, el.Name.LocalName + ".Style") is { } holder ? XmlLookup.FirstChild(holder, "Style") : null;
+
+    private static readonly XName StyleAttribute = "Style";
+    private static readonly XName TemplateAttribute = "Template";
+
+    /// <summary>
+    /// 幾個候選樣式（同名的多份定義）各自沿 BasedOn 往上找，答案一致才採用（<see cref="Agree"/>）。
+    /// 每個候選都從空的路徑開始，所以共用一次 <see cref="ChainWalk{T}"/>（記住的答案、步數上限）。
+    /// </summary>
+    private Resolved FromStyles(List<StyleRecord> candidates, string setterName, string file)
+    {
+        if (candidates.Count == 0) return Resolved.NotSet;
+        var walk = new ChainWalk<Resolved>();
+        var result = Agree(candidates, s => FromRecord(s, setterName, file, 0, walk).Result);
+        return walk.Exhausted ? Resolved.Unknown(ChainWalk<Resolved>.TooManyPaths) : result;
+    }
 
     /// <summary>
     /// 沿 BasedOn 往上找。
@@ -671,31 +693,51 @@ public sealed class StyleIndex
     /// ⚠ **要記錄走過的樣式，不能只靠深度上限。** 第一版只擋深度 16：
     ///   <c>BasedOn="{StaticResource {x:Type Button}}"</c> 的隱含樣式在專案裡有 N 份時，
     ///   每一份都把其他 N−1 份當基底，查找是 N 的 16 次方 —— 實跑 MaterialDesign 直接卡死。
+    ///
+    /// ⚠ **也要記住算過的答案**（資安稽核 F9）：同一個鍵定義 k 份、一層接一層 BasedOn，每條路徑各走一次的話是
+    ///   k 的層數次方 —— 幾十行樣式就讓 CI 卡到逾時。記法與為什麼跟舊的逐條路徑走法答案一模一樣，見 <see cref="ChainWalk{T}"/>。
     /// </summary>
-    private Resolved FromRecord(StyleRecord r, string setterName, string file, int depth, HashSet<object>? seen = null)
+    /// <returns>Consulted：有沒有問過「這個樣式在不在路徑上」（深度超過上限的沒問）；Below：底下問過的樣式。</returns>
+    private (Resolved Result, bool Consulted, HashSet<object>? Below) FromRecord(StyleRecord r, string setterName, string file, int depth, ChainWalk<Resolved> walk)
     {
-        if (depth > 16) return Resolved.NotSet;
-        seen ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-        if (!seen.Add(r.Origin ?? (object)r)) return Resolved.NotSet;
+        if (walk.Exhausted || depth > ChainWalk<Resolved>.MaxDepth) return (Resolved.NotSet, false, null);
+        var id = r.Origin ?? (object)r;
+        if (walk.OnPath(id)) return (Resolved.NotSet, true, null);
 
-        if (r.Setters.TryGetValue(setterName, out var raw)) return ValueOf(raw, r.Origin, r.Origin is null ? r.File : file);
+        if (r.Setters.TryGetValue(setterName, out var raw)) return (ValueOf(raw, r.Origin, r.Origin is null ? r.File : file), true, null);
 
-        if (r.BasedOnUnreadable) return Resolved.Unknown("a style in the chain has a BasedOn this tool cannot read");
+        if (r.BasedOnUnreadable) return (Resolved.Unknown("a style in the chain has a BasedOn this tool cannot read"), true, null);
 
+        // 記住的答案只有展開過基底的樣式才有（上面幾種情形都不展開），所以可以先查，省掉找基底
+        if (walk.Recall(r, depth) is { } known) return (known.Result, true, known.Below);
+
+        List<StyleRecord> bases;
         if (r.BasedOnKey is not null)
         {
             // 基底樣式在專案外 → 它設了什麼我們看不到
-            if (StylesByKey(r.Origin, r.BasedOnKey, r.Origin is null ? r.File : file) is not { } bases)
-                return Resolved.Unknown($"based on '{r.BasedOnKey}', which is not defined in the project");
-            return Agree(bases, b => FromRecord(b, setterName, file, depth + 1, Fork(seen)));
+            if (StylesByKey(r.Origin, r.BasedOnKey, r.Origin is null ? r.File : file) is not { } byKey)
+                return (Resolved.Unknown($"based on '{r.BasedOnKey}', which is not defined in the project"), true, null);
+            bases = byKey;
         }
+        else if (r.BasedOnType is not null)
+            bases = ImplicitStyles(r.Origin, r.BasedOnType, file, self: r);
+        else
+            return (Resolved.NotSet, true, null);
 
-        if (r.BasedOnType is not null)
+        if (!walk.Enter(id)) return (Resolved.NotSet, false, null);
+
+        var below = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var result = Agree(bases, b =>
         {
-            return Agree(ImplicitStyles(r.Origin, r.BasedOnType, file, self: r), b => FromRecord(b, setterName, file, depth + 1, Fork(seen)));
-        }
+            var (value, consulted, deeper) = FromRecord(b, setterName, file, depth + 1, walk);
+            if (consulted) below.Add(b.Origin ?? (object)b);
+            if (deeper is not null) below.UnionWith(deeper);
+            return value;
+        });
 
-        return Resolved.NotSet;
+        walk.Leave(id);
+        walk.Remember(r, depth, result, below);
+        return (result, true, below);
     }
 
     /// <summary>
@@ -714,8 +756,116 @@ public sealed class StyleIndex
     private static bool BasesItselfOnItsType(StyleRecord r) =>
         r.Origin is null && r.Key is null && r.BasedOnType is not null && r.BasedOnType == r.TargetType;
 
-    /// <summary>每個候選各走各的路，但都不能回到已經走過的樣式。</summary>
-    private static HashSet<object> Fork(HashSet<object> seen) => new(seen, ReferenceEqualityComparer.Instance);
+    /// <summary>
+    /// 一次 BasedOn 查找（<see cref="FromRecord"/>、<see cref="TemplateInChain"/>）的路徑、記住的答案與步數上限。
+    ///
+    /// 舊的寫法：每個候選各帶一份「這條路徑上走過的樣式」的複本往下走，走到路徑上已有的樣式就當成「這條路沒人設定」。
+    /// 答案只取決於 (樣式, 深度, 路徑上有哪些樣式)。這裡改成一份路徑（進去加、出來減，跟各帶複本等價），
+    /// 並且記住每個 (樣式, 深度) 算出來的答案。
+    ///
+    /// ⚠ 記住的答案**不能直接拿來用**：同一個樣式從不同路徑走到，路徑上的樣式不同，底下被環切斷的地方就可能不同。
+    ///   所以同時記下「底下問過哪些樣式在不在路徑上」（Below，深度超過上限的沒問、不算），以及當時那些樣式裡
+    ///   有哪幾個在路徑上。之後只有在「Below 裡在路徑上的，恰好是同一批」時才重用 —— 那時底下每一次
+    ///   「在不在路徑上」的判斷都跟當時一樣，整個走法逐步相同，答案也就一樣。沒有環的鏈（F9、F23 的情形），
+    ///   Below 跟目前的路徑沒有交集，每個 (樣式, 深度) 只算一次。
+    ///
+    /// ⚠ 互為基底的重複定義（K0 有 k 份以 K1 為基底、K1 有 k 份以 K0 為基底）：每條路徑走過的樣式都不同，記住也沒用，
+    ///   路徑數是 k 的階乘級。這種只能設上限：一次查找超過 <see cref="MaxSteps"/> 步就放棄，答案是**不知道**
+    ///   （不是「沒設定」，不會變成預設值）。真實專案的一次查找是個位數到幾十步（語料實跑見 PR 說明）。
+    /// </summary>
+    private sealed class ChainWalk<T>
+    {
+        /// <summary>BasedOn 鏈的深度上限（舊版就有）：超過的那一層當成沒人設定（範本查找則是不知道）。</summary>
+        public const int MaxDepth = 16;
+
+        /// <summary>
+        /// 一次查找最多展開幾個樣式的基底（記住的答案不算）。語料 55 個專案實跑（2026-12-25）最多的一次是 32 步；
+        /// 上限是它的三十倍。超過的只有互為基底、又各有很多份重複定義的樣式（每多一份，路徑數乘上份數）。
+        /// </summary>
+        public const int MaxSteps = 1_000;
+
+        public const string TooManyPaths =
+            "the BasedOn chains of the styles with this key or target branch into too many combinations to follow (duplicated definitions)";
+
+        private readonly HashSet<object> _path = new(ReferenceEqualityComparer.Instance);
+        private Dictionary<(StyleRecord, int), List<Group>>? _memo;
+        private int _steps;
+
+        public bool Exhausted { get; private set; }
+
+        /// <summary>
+        /// 同一個 (樣式, 深度) 底下問過同一批樣式（Below）的答案，用「其中哪幾個在路徑上」查。
+        /// 同一個鍵通常只有一兩種 Below（底下會走到的樣式），但路徑可以有很多種 —— 所以分組，組內用雜湊查，
+        /// 不要每次都把所有記住的答案逐一比對（互為基底的重複定義裡，那會讓每一步都越來越慢）。
+        /// </summary>
+        private sealed class Group(HashSet<object> below)
+        {
+            public HashSet<object> Below { get; } = below;
+            public Dictionary<PathKey, T> Results { get; } = [];
+        }
+
+        /// <summary>一組樣式（順序不重要）。相等就是集合相等。</summary>
+        private readonly struct PathKey(object[] ids) : IEquatable<PathKey>
+        {
+            private readonly object[] _ids = ids;
+            private readonly int _hash = HashOf(ids);
+
+            private static int HashOf(object[] ids)
+            {
+                var h = ids.Length;
+                foreach (var id in ids) h = unchecked(h + (System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(id) * 16777619));
+                return h;
+            }
+
+            public bool Equals(PathKey other)
+            {
+                if (_hash != other._hash || _ids.Length != other._ids.Length) return false;
+                foreach (var id in _ids)
+                    if (Array.IndexOf(other._ids, id) < 0) return false;
+                return true;
+            }
+
+            public override bool Equals(object? obj) => obj is PathKey k && Equals(k);
+            public override int GetHashCode() => _hash;
+        }
+
+        public bool OnPath(object id) => _path.Contains(id);
+
+        /// <summary>展開一個樣式的基底：放上路徑。步數用完回 false（之後的每一步都直接放棄）。</summary>
+        public bool Enter(object id)
+        {
+            if (++_steps > MaxSteps)
+            {
+                Exhausted = true;
+                return false;
+            }
+            _path.Add(id);
+            return true;
+        }
+
+        public void Leave(object id) => _path.Remove(id);
+
+        public (T Result, HashSet<object> Below)? Recall(StyleRecord r, int depth)
+        {
+            if (_memo is null || !_memo.TryGetValue((r, depth), out var groups)) return null;
+            foreach (var g in groups)
+                if (g.Results.TryGetValue(OnPathWithin(g.Below), out var result)) return (result, g.Below);
+            return null;
+        }
+
+        public void Remember(StyleRecord r, int depth, T result, HashSet<object> below)
+        {
+            if (Exhausted) return;
+            _memo ??= [];
+            if (!_memo.TryGetValue((r, depth), out var groups)) _memo[(r, depth)] = groups = [];
+            var group = groups.Find(g => g.Below.SetEquals(below));
+            if (group is null) groups.Add(group = new Group(below));
+            group.Results[OnPathWithin(group.Below)] = result;
+        }
+
+        /// <summary>目前路徑上、屬於 <paramref name="below"/> 的那幾個樣式。</summary>
+        private PathKey OnPathWithin(HashSet<object> below) => new([.. _path.Where(below.Contains)]);
+    }
 
     /// <summary>把屬性的原始寫法變成值：字面值直接用，資源引用去查，其他標記延伸是讀不出來。</summary>
     /// <param name="from">資源引用從哪個元素的位置開始找（null = 只看全域）。</param>
@@ -784,20 +934,20 @@ public sealed class StyleIndex
         var file = FileOf(element);
 
         // 1. 本地
-        if (element.Attribute("Template")?.Value is { } rawTemplate)
+        if (XmlLookup.Attribute(element, TemplateAttribute)?.Value is { } rawTemplate)
         {
             if (ResourceKeyOf(rawTemplate) is { } key && FindTemplate(element, key, file) is { } keyed)
                 return TemplateInfo.Custom(keyed, $"Template '{key}'");
             return TemplateInfo.Unknown("has a Template this tool cannot read");
         }
 
-        if (element.Elements().FirstOrDefault(e => e.Name.LocalName == local + ".Template") is { } holder)
-            return holder.Elements().FirstOrDefault(e => e.Name.LocalName == "ControlTemplate") is { } own
+        if (XmlLookup.FirstChild(element, local + ".Template") is { } holder)
+            return XmlLookup.FirstChild(holder, "ControlTemplate") is { } own
                 ? TemplateInfo.Custom(own, "its own ControlTemplate")
                 : TemplateInfo.Unknown("has a Template this tool cannot read");
 
         // 2. 明寫的樣式
-        var styleRaw = element.Attribute("Style")?.Value;
+        var styleRaw = XmlLookup.Attribute(element, StyleAttribute)?.Value;
         if (styleRaw is not null)
         {
             var key = ResourceKeyOf(styleRaw);
@@ -814,13 +964,16 @@ public sealed class StyleIndex
         return TemplateFrom(ImplicitFor(element, file), file, $"the implicit Style for {local}");
     }
 
-    private TemplateInfo TemplateFrom(List<StyleRecord> candidates, string file, string what, HashSet<object>? seen = null)
+    private TemplateInfo TemplateFrom(List<StyleRecord> candidates, string file, string what)
     {
         if (candidates.Count == 0) return TemplateInfo.Default;
 
-        seen ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var results = candidates.Select(c => TemplateInChain(c, file, what, 0, Fork(seen))).ToList();
-        return Combine(results, what);
+        // 每個候選都從空的路徑開始：共用一次查找（記住的答案、步數上限），理由見 ChainWalk
+        var walk = new ChainWalk<TemplateInfo>();
+        var results = candidates.Select(c => TemplateInChain(c, file, what, 0, walk).Result).ToList();
+        return walk.Exhausted
+            ? TemplateInfo.Unknown($"{what}: {ChainWalk<TemplateInfo>.TooManyPaths}")
+            : Combine(results, what);
     }
 
     /// <summary>同名的多個定義（各檔一份）合成一個答案：有任何一份看不到就是不知道；
@@ -853,42 +1006,63 @@ public sealed class StyleIndex
         };
     }
 
-    private TemplateInfo TemplateInChain(StyleRecord r, string file, string what, int depth, HashSet<object> seen)
+    /// <summary>
+    /// 沿 BasedOn 找換掉範本的樣式。跟 <see cref="FromRecord"/> 同一種走法（資安稽核 F23：同名的多份定義一層接一層時，
+    /// 不記住答案就是份數的層數次方，而且 <see cref="Combine"/> 每一層都把候選串成更長的清單）。
+    /// </summary>
+    /// <returns>Consulted 與 Below 的意思見 <see cref="FromRecord"/>。</returns>
+    private (TemplateInfo Result, bool Consulted, HashSet<object>? Below) TemplateInChain(StyleRecord r, string file, string what, int depth, ChainWalk<TemplateInfo> walk)
     {
-        if (depth > 16) return TemplateInfo.Unknown($"{what} has a BasedOn chain that is too deep");
-        if (!seen.Add(r.Origin ?? (object)r)) return TemplateInfo.Default;   // 繞回來了：這條路上沒有人換範本
+        if (walk.Exhausted) return (TemplateInfo.Default, false, null);
+        if (depth > ChainWalk<TemplateInfo>.MaxDepth) return (TemplateInfo.Unknown($"{what} has a BasedOn chain that is too deep"), false, null);
+        var id = r.Origin ?? (object)r;
+        if (walk.OnPath(id)) return (TemplateInfo.Default, true, null);   // 繞回來了：這條路上沒有人換範本
 
-        if (r.Theme is { } theme) return TemplateInfo.FromTheme(theme, r.Key is { } k ? $"the theme's style '{k}'" : $"the theme's {theme.TargetType} style");
+        if (r.Theme is { } theme) return (TemplateInfo.FromTheme(theme, r.Key is { } k ? $"the theme's style '{k}'" : $"the theme's {theme.TargetType} style"), true, null);
 
         if (r.SetsTemplate)
         {
-            if (r.Template is not null) return TemplateInfo.Custom(r.Template, what);
+            if (r.Template is not null) return (TemplateInfo.Custom(r.Template, what), true, null);
             if (r.TemplateKey is not null && FindTemplate(r.Origin, r.TemplateKey, r.Origin is null ? r.File : file) is { } keyed)
-                return TemplateInfo.Custom(keyed, what);
-            return TemplateInfo.Unknown($"{what} replaces the ControlTemplate with one this tool cannot read");
+                return (TemplateInfo.Custom(keyed, what), true, null);
+            return (TemplateInfo.Unknown($"{what} replaces the ControlTemplate with one this tool cannot read"), true, null);
         }
 
-        if (r.BasedOnUnreadable) return TemplateInfo.Unknown($"{what} has a BasedOn this tool cannot read");
+        if (r.BasedOnUnreadable) return (TemplateInfo.Unknown($"{what} has a BasedOn this tool cannot read"), true, null);
 
+        // 記住的答案只有展開過基底的樣式才有，所以可以先查，省掉找基底
+        if (walk.Recall(r, depth) is { } known) return (known.Result, true, known.Below);
+
+        List<StyleRecord> bases;
         if (r.BasedOnKey is not null)
         {
-            if (StylesByKey(r.Origin, r.BasedOnKey, r.Origin is null ? r.File : file) is not { } bases)
-                return TemplateInfo.Unknown($"{what} is based on '{r.BasedOnKey}', which is not defined in the project");
-            return Deeper(bases, file, what, depth, seen);
+            if (StylesByKey(r.Origin, r.BasedOnKey, r.Origin is null ? r.File : file) is not { } byKey)
+                return (TemplateInfo.Unknown($"{what} is based on '{r.BasedOnKey}', which is not defined in the project"), true, null);
+            bases = byKey;
         }
+        else if (r.BasedOnType is not null)
+            bases = ImplicitStyles(r.Origin, r.BasedOnType, file, self: r);
+        else
+            return (TemplateInfo.Default, true, null);
 
-        if (r.BasedOnType is not null)
+        if (bases.Count == 0) return (TemplateInfo.Default, true, null);
+
+        if (!walk.Enter(id)) return (TemplateInfo.Default, false, null);
+
+        var below = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var results = new List<TemplateInfo>(bases.Count);
+        foreach (var b in bases)
         {
-            return Deeper(ImplicitStyles(r.Origin, r.BasedOnType, file, self: r), file, what, depth, seen);
+            var (info, consulted, deeper) = TemplateInChain(b, file, what, depth + 1, walk);
+            if (consulted) below.Add(b.Origin ?? (object)b);
+            if (deeper is not null) below.UnionWith(deeper);
+            results.Add(info);
         }
+        var result = Combine(results, what);
 
-        return TemplateInfo.Default;
-    }
-
-    private TemplateInfo Deeper(List<StyleRecord> bases, string file, string what, int depth, HashSet<object> seen)
-    {
-        if (bases.Count == 0) return TemplateInfo.Default;
-        return Combine(bases.Select(b => TemplateInChain(b, file, what, depth + 1, Fork(seen))).ToList(), what);
+        walk.Leave(id);
+        walk.Remember(r, depth, result, below);
+        return (result, true, below);
     }
 
     private string TokenOf(XElement template)
@@ -910,7 +1084,7 @@ public sealed class StyleIndex
     /// </summary>
     public (Resolved Result, XElement? Template) DataTemplateOf(XElement element, string property)
     {
-        var holder = element.Elements().FirstOrDefault(e => e.Name.LocalName == $"{element.Name.LocalName}.{property}");
+        var holder = XmlLookup.FirstChild(element, element.Name.LocalName + "." + property);
         if (holder is not null)
         {
             var inline = holder.Elements().ToList();
@@ -943,22 +1117,37 @@ public sealed class StyleIndex
     /// <summary>本地屬性。字型屬性另外認 TextElement.X／TextBlock.X／Control.X 這種附加寫法 ——
     /// `&lt;StackPanel TextElement.FontSize="14"&gt;` 是常見的設定繼承值的方式。
     /// 帶擁有者的查詢（IconElement.Width）另外認帶前綴的寫法（hc:IconElement.Width）。</summary>
-    private static string? LocalAttribute(XElement el, string property)
+    private static string? LocalAttribute(XElement el, string property, XName name)
     {
-        if (el.Attribute(property)?.Value is { } direct && !string.IsNullOrWhiteSpace(direct)) return direct;
+        if (XmlLookup.Attribute(el, name)?.Value is { } direct && !string.IsNullOrWhiteSpace(direct)) return direct;
 
         if (property.Contains('.', StringComparison.Ordinal)
-            && el.Attributes().FirstOrDefault(a => a.Name.LocalName == property)?.Value is { } prefixed && !string.IsNullOrWhiteSpace(prefixed))
+            && XmlLookup.FirstAttributeNamed(el, property)?.Value is { } prefixed && !string.IsNullOrWhiteSpace(prefixed))
             return prefixed;
 
-        if (FontProperties.Contains(property))
+        if (AttachedFontNames.TryGetValue(property, out var attachedNames))
         {
-            foreach (var owner in (ReadOnlySpan<string>)["TextElement.", "TextBlock.", "Control."])
-                if (el.Attribute(owner + property)?.Value is { } attached && !string.IsNullOrWhiteSpace(attached))
+            foreach (var attachedName in attachedNames)
+                if (XmlLookup.Attribute(el, attachedName)?.Value is { } attached && !string.IsNullOrWhiteSpace(attached))
                     return attached;
         }
 
         return null;
+    }
+
+    /// <summary>字型屬性的附加寫法（TextElement.X、TextBlock.X、Control.X，依序）。先建好，不用每一層每個屬性都組字串。</summary>
+    private static readonly Dictionary<string, XName[]> AttachedFontNames = FontProperties.ToDictionary(
+        p => p, p => new[] { "TextElement.", "TextBlock.", "Control." }.Select(owner => XName.Get(owner + p)).ToArray(), StringComparer.Ordinal);
+
+    /// <summary>
+    /// 屬性名當成 XName 的樣子；不是合法的名字（數字開頭、帶冒號…）回 null。
+    /// 跟以前的 <c>el.Attribute(string)</c> 用同一個轉換，所以以前查得到的名字，查法完全不變。
+    /// </summary>
+    private static XName? AttributeNameOf(string property)
+    {
+        try { return property; }
+        catch (System.Xml.XmlException) { return null; }
+        catch (ArgumentException) { return null; }
     }
 
     private static string FileOf(XElement element) =>
@@ -997,5 +1186,146 @@ public sealed class StyleIndex
         }
         var colon = t.LastIndexOf(':');
         return colon >= 0 ? t[(colon + 1)..] : t;
+    }
+}
+
+/// <summary>
+/// 掛在元素（或文件）上、只描述它**自己的屬性**與**直接子節點**的快取。
+///
+/// ⚠ 文件在掃描途中會被改：TryToolTipSite 暫時掛一個 &lt;X.ToolTip&gt; 再拿掉，改寫（別名、GridPanel、Avalonia、WinUI）
+///   改名字與屬性。所以每個快取都聽 Changing／Changed 事件：發送者是它自己的屬性、它的直接子節點（加入時在 Changed
+///   看得到父元素，移除時在 Changing 看得到），或它自己（改名字）時就作廢，下次查的時候重建。更深的節點改了不影響。
+///   LINQ to XML 的變更事件會一路往上傳，所以子孫的改動也會叫到這裡，只是不作廢。
+/// </summary>
+internal abstract class ShallowCache
+{
+    protected XContainer Owner { get; }
+
+    /// <summary>它自己的屬性（或名字）改過了。</summary>
+    protected bool AttributesStale { get; set; } = true;
+
+    /// <summary>它的直接子節點（或子元素的名字、註解與文字的內容）改過了。</summary>
+    protected bool ChildrenStale { get; set; } = true;
+
+    protected ShallowCache(XContainer owner)
+    {
+        Owner = owner;
+        owner.Changing += OnChange;
+        owner.Changed += OnChange;
+        owner.AddAnnotation(this);
+    }
+
+    private void OnChange(object? sender, XObjectChangeEventArgs e)
+    {
+        if (ReferenceEquals(sender, Owner))
+        {
+            AttributesStale = ChildrenStale = true;
+            return;
+        }
+        if (sender is XAttribute a)
+        {
+            if (ReferenceEquals(a.Parent, Owner)) AttributesStale = true;
+            return;
+        }
+        if (sender is XNode n && (ReferenceEquals(n.Parent, Owner) || (n.Parent is null && ReferenceEquals(n.Document, Owner))))
+            ChildrenStale = true;
+    }
+}
+
+/// <summary>
+/// 大元素的屬性與子元素查找（資安稽核 F34、F49）。
+///
+/// LINQ to XML 的 <c>XElement.Attribute(name)</c> 與「第一個叫這個名字的子元素」都是從頭掃。根元素有十萬個屬性、
+/// 或一個面板裡有兩萬個子元素時，每個文字位置往上找字型的每一步都要掃一遍：位置數乘以大小，再乘以七個字型屬性。
+/// 小元素照舊直接掃；掃到第 <see cref="Small"/> 個還沒結束，才建一次索引掛在元素上（<see cref="ShallowCache"/>，改了會作廢）。
+///
+/// 答案永遠跟直接掃一樣：同一個名字取第一個（屬性的 XName 本來就不會重複）。
+/// </summary>
+internal static class XmlLookup
+{
+    /// <summary>小於這個數的屬性或子節點，直接掃比查索引快。</summary>
+    internal const int Small = 32;
+
+    /// <summary>= <c>el.Attribute(name)</c>。</summary>
+    public static XAttribute? Attribute(XElement el, XName name)
+    {
+        if (el.Annotation<Index>() is { } index) return index.Attribute(name);
+        var n = 0;
+        for (var a = el.FirstAttribute; a is not null; a = a.NextAttribute)
+        {
+            if (a.Name == name) return a;
+            if (++n == Small) return new Index(el).Attribute(name);
+        }
+        return null;
+    }
+
+    /// <summary>= <c>el.Attributes().FirstOrDefault(a =&gt; a.Name.LocalName == localName)</c>（不管命名空間，hc:IconElement.Width）。</summary>
+    public static XAttribute? FirstAttributeNamed(XElement el, string localName)
+    {
+        if (el.Annotation<Index>() is { } index) return index.FirstAttributeNamed(localName);
+        var n = 0;
+        for (var a = el.FirstAttribute; a is not null; a = a.NextAttribute)
+        {
+            if (a.Name.LocalName == localName) return a;
+            if (++n == Small) return new Index(el).FirstAttributeNamed(localName);
+        }
+        return null;
+    }
+
+    /// <summary>= <c>el.Elements().FirstOrDefault(e =&gt; e.Name.LocalName == localName)</c>。</summary>
+    public static XElement? FirstChild(XElement el, string localName)
+    {
+        if (el.IsEmpty) return null;
+        if (el.Annotation<Index>() is { } index) return index.FirstChild(localName);
+        var n = 0;
+        for (var node = el.FirstNode; node is not null; node = node.NextNode)
+        {
+            if (node is XElement e && e.Name.LocalName == localName) return e;
+            if (++n == Small) return new Index(el).FirstChild(localName);
+        }
+        return null;
+    }
+
+    private sealed class Index(XElement owner) : ShallowCache(owner)
+    {
+        private readonly Dictionary<XName, XAttribute> _attributes = [];
+        private readonly Dictionary<string, XAttribute> _attributesByLocalName = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, XElement> _children = new(StringComparer.Ordinal);
+
+        public XAttribute? Attribute(XName name)
+        {
+            RefreshAttributes();
+            return _attributes.GetValueOrDefault(name);
+        }
+
+        public XAttribute? FirstAttributeNamed(string localName)
+        {
+            RefreshAttributes();
+            return _attributesByLocalName.GetValueOrDefault(localName);
+        }
+
+        public XElement? FirstChild(string localName)
+        {
+            if (ChildrenStale)
+            {
+                _children.Clear();
+                foreach (var e in ((XElement)Owner).Elements()) _children.TryAdd(e.Name.LocalName, e);
+                ChildrenStale = false;
+            }
+            return _children.GetValueOrDefault(localName);
+        }
+
+        private void RefreshAttributes()
+        {
+            if (!AttributesStale) return;
+            _attributes.Clear();
+            _attributesByLocalName.Clear();
+            foreach (var a in ((XElement)Owner).Attributes())
+            {
+                _attributes.TryAdd(a.Name, a);
+                _attributesByLocalName.TryAdd(a.Name.LocalName, a);
+            }
+            AttributesStale = false;
+        }
     }
 }

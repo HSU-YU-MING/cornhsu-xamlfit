@@ -78,6 +78,25 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Action 的 `version` 以 `-` 開頭會被拒收**（以前會被 `dotnet tool install` 當成旗標）。
 - **發版流程的版本號經 env 進 shell**，不再在 `run:` 裡展開 `${{ … }}`；tag 不是 `v<SemVer>` 就在第一步停。
   （tag 的 glob 只管開頭，`v1.2.3$(…)` 這種名字照樣觸發，而那個 job 拿得到發版金鑰。）
+- **2026-12-25 安全掃描的修正：PR 控制得到的輸入不再讓工具執行 CI 指令、跟著符號連結走到 repo 外、或卡住／吃光記憶體。**
+  量測的數字一個都沒變（55 個語料專案的 `budget` 與 `check --pseudo` 輸出逐位元組相同，Avalonia 那一趟也比過）。
+  - **印到 log 之前全部逃掉**：設定檔的 `resx`／`cultures`／`metrics`／字型名、資料夾與檔名（外部佈景的範圍、`budget`
+    「最擠的位置」、`--only`、`wrote …`）、finding 說明裡的 XAML 屬性值、讀不進來的度量檔／baseline 的剖析錯誤、
+    `fonts export --merge` 的錯誤、不認得的指令與參數。正常的輸出一個字都不變。
+  - **符號連結不跟（exit 2）**：掃描根、`--resx` 的資料夾（或目前的資料夾以下、它們上面的某一層）是連結；根目錄旁邊的
+    `xamlfit.config.json`、自動找到的度量檔是連結；設定檔的 `metrics`／`resx` 經過連結；報告（`--json`／`--md`／`--sarif`／
+    `--csv`／`--sites`／`--write-baseline`）與 `fonts export --out` 要寫的路徑是連結（以前會照連結寫過去，懸空的還會把目標建出來）。
+    上層的 `Directory.Build.props`／`Directory.Packages.props` 是連結就不讀。真的要用連結的專案，請給實際的路徑。
+  - **度量檔讀檔本身也有 256 MB 上限**，管線與裝置（設定檔寫 `/dev/stdout` 這種）直接拒讀，不再卡到 CI 逾時。
+  - **重複定義灌出來的組合有上限，超過的位置是「量不到」（說明為什麼）**：樣式的 `BasedOn` 鏈最多走 1,000 步、
+    範本巢狀求值 1,024 次、UserControl 的放置關係 64 層、`gridPanels` 最多 1,000 欄、度量檔展開 16,777,216 筆、
+    字距子表 2,000 個（後兩個超過是 exit 2）。語料裡最多分別是 32 步、6 次。另外十幾處二次方的走法改成查表或快取，答案逐位元組相同。
+  - **漏翻一個語言最多列 20,000 筆、全部最多 200,000 筆**，超過的併成那個語言的一筆（鍵 `… (more)`，同一種、同一級）；
+    `check` 要量超過 500 個語言時不量、exit 3（每個語言要重掃整個專案一次），用 `--culture` 挑。
+  - **`--lang zh-Hant` 的翻譯比對逾時不再讓工具當掉**，那一句照英文印。
+  - **CSV 裡含分號的欄位包引號**（分號地區的 Excel 照 `;` 切儲存格，第二格可以是公式）；`--csv-raw` 不變。
+  - **Action 的 `version` 以 `@` 開頭、或含 NuGet 版本以外的字元會被拒收**：`dotnet` 把 `@檔名` 當回應檔展開，
+    會繞過「不准以 `-` 開頭」那一道。
 
 ### Upgrading
 - **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。

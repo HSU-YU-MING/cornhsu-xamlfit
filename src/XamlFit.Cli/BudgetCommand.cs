@@ -11,7 +11,8 @@ internal static class BudgetCommand
         if (error is not null) { Console.Error.WriteLine(error); return 2; }
         if (opts.ForeignFlag("budget", CommonOptions.CheckOnly) is { } foreign) { Console.Error.WriteLine(foreign); return 2; }
         if (opts.Root is null) { Console.Error.WriteLine("budget needs a root directory"); return 2; }
-        if (!Directory.Exists(opts.Root)) { Console.Error.WriteLine($"not a directory: {opts.Root}"); return 2; }
+        if (CommonOptions.LinkedDirectory(opts.Root, "root") is { } linkedRoot) { Console.Error.WriteLine(linkedRoot); return 2; }
+        if (!Directory.Exists(opts.Root)) { Console.Error.WriteLine($"not a directory: {CheckDiagnostics.ConsoleSafe(opts.Root)}"); return 2; }
 
         if (CommonOptions.ApplyConfig(opts) is var cfgCode and not 0) return cfgCode;
 
@@ -23,7 +24,9 @@ internal static class BudgetCommand
         var unreadableTables = new List<UnreadableStringTable>(scan.UnreadableStringTables);
         foreach (var dir in opts.ResxDirs)
         {
-            if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {dir}"); return 2; }
+            // 設定檔的 resx 是 PR 的一部分：路徑原樣印出去就是一行 CI 指令（2026-12-25 稽核 F11）
+            if (CommonOptions.LinkedDirectory(dir, "--resx directory") is { } linkedResx) { Console.Error.WriteLine(linkedResx); return 2; }
+            if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {CheckDiagnostics.ConsoleSafe(dir)}"); return 2; }
             cultures.AddRange(Pipeline.ReadResx(dir, opts.Root!, unreadableTables));
         }
         // budget 只用來源語言的字串（「目前有多寬」）：讀不進來的譯文照樣講，只有來源語言的會改變答案
@@ -72,7 +75,7 @@ internal static class BudgetCommand
             Console.WriteLine();
             Console.WriteLine(L.Note("tightest slots (headroom before translation):"));
             foreach (var b in tight)
-                Console.WriteLine($"  {b.HeadroomPx,7:F1} px   {Pipeline.Column(b.Text, 28)}  {b.BindingSite}" +
+                Console.WriteLine($"  {b.HeadroomPx,7:F1} px   {Pipeline.Column(b.Text, 28)}  {CheckDiagnostics.ConsoleSafe(b.BindingSite ?? "")}" +
                                   (b.HeadroomPx < 0 ? L.Note("   ← does not fit even now, before translation")
                                    : b.FitsWhenExpanded == false ? L.Note("   ← will not fit when translated") : ""));
         }
@@ -106,20 +109,20 @@ internal static class BudgetCommand
         if (opts.CsvPath is not null)
         {
             if (!Pipeline.TryWrite(opts.CsvPath, BudgetReport.ToCsv(result, neutralizeFormulas: !opts.CsvRaw))) return 2;
-            Console.WriteLine($"\nwrote {opts.CsvPath}");
+            Console.WriteLine($"\nwrote {CheckDiagnostics.ConsoleSafe(opts.CsvPath)}");
         }
 
         if (opts.JsonPath is not null)
         {
             if (!Pipeline.TryWrite(opts.JsonPath, BudgetReport.ToJson(result, CommonOptions.ToolVersion(), exitCode,
                     [.. unreadableTables.Select(t => t.File)]))) return 2;
-            Console.WriteLine($"wrote {opts.JsonPath}");
+            Console.WriteLine($"wrote {CheckDiagnostics.ConsoleSafe(opts.JsonPath)}");
         }
 
         if (opts.SitesPath is not null)
         {
             if (!Pipeline.TryWrite(opts.SitesPath, BudgetReport.SitesCsv(scan, neutralizeFormulas: !opts.CsvRaw))) return 2;
-            Console.WriteLine($"wrote {opts.SitesPath}");
+            Console.WriteLine($"wrote {CheckDiagnostics.ConsoleSafe(opts.SitesPath)}");
         }
 
         if (mostlyForeign)

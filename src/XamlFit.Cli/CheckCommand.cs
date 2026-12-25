@@ -5,13 +5,20 @@ namespace XamlFit.Cli;
 
 internal static class CheckCommand
 {
+    /// <summary>
+    /// 一次 check 最多量幾個語言（2026-12-25 稽核 F53）。Windows 的顯示語言約一百一十種，真實專案多半幾十種；
+    /// 五百是它的好幾倍，再多就是有人在灌語言檔。
+    /// </summary>
+    internal const int MaxCultures = 500;
+
     public static int Run(string[] args)
     {
         var opts = CommonOptions.Parse(args, out var error);
         if (error is not null) { Console.Error.WriteLine(error); return 2; }
         if (opts.ForeignFlag("check", CommonOptions.BudgetOnly) is { } foreign) { Console.Error.WriteLine(foreign); return 2; }
         if (opts.Root is null) { Console.Error.WriteLine("check needs a root directory"); return 2; }
-        if (!Directory.Exists(opts.Root)) { Console.Error.WriteLine($"not a directory: {opts.Root}"); return 2; }
+        if (CommonOptions.LinkedDirectory(opts.Root, "root") is { } linkedRoot) { Console.Error.WriteLine(linkedRoot); return 2; }
+        if (!Directory.Exists(opts.Root)) { Console.Error.WriteLine($"not a directory: {CheckDiagnostics.ConsoleSafe(opts.Root)}"); return 2; }
 
         // check 是閘門，所以可解析率下限預設是 60（budget 是匯出，預設 0）
         if (!opts.WasGiven("--min-coverage")) opts.MinCoverage = 60;
@@ -31,8 +38,12 @@ internal static class CheckCommand
         //   反過來的話，設定檔裡寫了 resx 也永遠不會生效 —— 檢查會先把人擋掉。
         if (CommonOptions.ApplyConfig(opts) is var cfgCode and not 0) return cfgCode;
 
+        // 設定檔的 resx 是 PR 的一部分：路徑原樣印出去就是一行 CI 指令（2026-12-25 稽核 F2）
         foreach (var dir in opts.ResxDirs)
-            if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {dir}"); return 2; }
+        {
+            if (CommonOptions.LinkedDirectory(dir, "--resx directory") is { } linkedResx) { Console.Error.WriteLine(linkedResx); return 2; }
+            if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {CheckDiagnostics.ConsoleSafe(dir)}"); return 2; }
+        }
 
         // --write-baseline 只做一件事：記下這一次的全部發現。2026-12-24 稽核之前，配 --baseline 時舊 baseline
         // 被默默忽略、配報告旗標時報告一份都沒寫，兩種都 exit 0。四支同一套：組合不合理就是用法錯誤（exit 2），
@@ -49,7 +60,7 @@ internal static class CheckCommand
             return 2;
         }
         if (opts.BaselinePath is not null && !File.Exists(opts.BaselinePath))
-        { Console.Error.WriteLine($"baseline not found: {opts.BaselinePath}"); return 2; }
+        { Console.Error.WriteLine($"baseline not found: {CheckDiagnostics.ConsoleSafe(opts.BaselinePath)}"); return 2; }
 
         if (Pipeline.Prepare(opts, out var prepareCode, XamlFit.Core.Layout.RowSharing.Preceding) is not { } prepared) return prepareCode;
         var scan = prepared.Scan;
@@ -62,7 +73,7 @@ internal static class CheckCommand
         {
             var before = unreadableTables.Count;
             var found = Pipeline.ReadResx(dir, opts.Root!, unreadableTables);
-            if (found.Count == 0 && unreadableTables.Count == before) Console.Error.WriteLine($"no .resx files under {dir}");
+            if (found.Count == 0 && unreadableTables.Count == before) Console.Error.WriteLine($"no .resx files under {CheckDiagnostics.ConsoleSafe(dir)}");
             cultures.AddRange(found);
         }
 
@@ -91,9 +102,10 @@ internal static class CheckCommand
                                                    && !unreadableTables.Any(t => t.Culture.Equals(c, StringComparison.OrdinalIgnoreCase))).ToList();
             if (unknown.Count > 0)
             {
+                // 語言碼可以來自設定檔的 cultures（PR 的一部分）與字串表的檔名：逃掉再印（2026-12-25 稽核 F3）
                 Console.Error.WriteLine(
-                    $"--culture {string.Join(", ", unknown)}: no string table for it. Found: " +
-                    string.Join(", ", available.Where(c => c != ResxReader.NeutralCulture).DefaultIfEmpty("(none)")));
+                    $"--culture {CheckDiagnostics.ConsoleSafe(string.Join(", ", unknown))}: no string table for it. Found: " +
+                    CheckDiagnostics.ConsoleSafe(string.Join(", ", available.Where(c => c != ResxReader.NeutralCulture).DefaultIfEmpty("(none)"))));
                 return 2;
             }
 
@@ -134,6 +146,16 @@ internal static class CheckCommand
         {
             [opts.DefaultFont] = scan,
         };
+
+        // ⚠ 2026-12-25 稽核 F53：底下每個語言重掃整個專案一次（同一排有資源字串的兄弟時），而語言數是 PR 決定的 ——
+        //   每個 `Strings.<代號>.xaml` 都是一個語言。兩千個一鍵的字典就是把專案重掃兩千次，CI 卡好幾個小時。
+        //   上限以上不量，說明為什麼、exit 3（結果不可信），用 --culture 挑要檢查的語言就過得去。
+        if (!opts.Pseudo && byCulture.Keys.Count(c => c != ResxReader.NeutralCulture) is var cultureCount and > MaxCultures)
+        {
+            Console.Error.WriteLine($"{cultureCount} languages have a string table (more than {MaxCultures}): measuring the project once per language " +
+                                    "would take too long, so none was checked — pass --culture to pick the languages to check — result is not trustworthy");
+            return 3;
+        }
 
         if (!opts.Pseudo)
         {
@@ -201,7 +223,8 @@ internal static class CheckCommand
                 reported = all.Where(f => !known.Contains(f.BaselineKey)).ToList();
                 baselined = all.Count - reported.Count;
             }
-            catch (Exception ex) { Console.Error.WriteLine($"cannot read baseline: {ex.Message}"); return 2; }
+            // ⚠ System.Text.Json 的訊息帶著檔案裡的屬性名（JsonPath），而 baseline 是 commit 在 repo 裡的（2026-12-25 稽核 F29）
+            catch (Exception ex) { Console.Error.WriteLine($"cannot read baseline: {CheckDiagnostics.ConsoleSafe(ex.Message)}"); return 2; }
         }
 
         // ===== console =====
@@ -210,7 +233,7 @@ internal static class CheckCommand
         Console.WriteLine(L.Note($"xamlfit check — {s.Budget.Files} XAML file(s), {s.Budget.MeasuredSites} measurable text site(s)"));
         Console.WriteLine(L.Note(opts.Pseudo
             ? "  mode             pseudo (simulated expansion — reports risk, never fails the build)"
-            : $"  cultures         {(s.Cultures.Count > 0 ? string.Join(", ", s.Cultures) : L.Note("(none — only the source language was checked)"))}"));
+            : $"  cultures         {(s.Cultures.Count > 0 ? CheckDiagnostics.ConsoleSafe(string.Join(", ", s.Cultures)) : L.Note("(none — only the source language was checked)"))}"));
         Console.WriteLine(L.Note($"  default font     {CheckDiagnostics.ConsoleSafe(opts.DefaultFont)} {opts.DefaultSize:G}  (used where XAML sets no FontFamily; WPF takes it from the Windows display language)"));
         if (opts.AvaloniaFont is { } avaloniaFont)
             Console.WriteLine(L.Note($"  avalonia font    {CheckDiagnostics.ConsoleSafe(avaloniaFont)} 14, SimpleTheme 12  (declared in the config; widths rounded up to whole pixels)"));
@@ -226,7 +249,8 @@ internal static class CheckCommand
             Console.Error.WriteLine(
                 L.Note($"  !! {s.Unreliable} measurement(s) were NOT judged because the width cannot be trusted:"));
             foreach (var (culture, reason, count) in s.UnreliableReasons.Take(6))
-                Console.Error.WriteLine($"       {count,5}  [{culture}] {reason}");
+                // 原因可以帶度量檔裡的家族名（PR 改得到）與 XAML 的屬性值：逃掉再印（2026-12-25 稽核 F6）
+                Console.Error.WriteLine($"       {count,5}  [{CheckDiagnostics.ConsoleSafe(culture)}] {CheckDiagnostics.ConsoleSafe(reason)}");
             if (s.UncoveredCodepoints.Count > 0)
                 Console.Error.WriteLine(
                     L.Note("       characters with no metrics: ") +
@@ -270,14 +294,15 @@ internal static class CheckCommand
             {
                 Console.WriteLine(
                     $"  {FitFinding.SeveritySlug(f.Severity),-4} {FitFinding.KindSlug(f.Kind),-13} " +
-                    $"[{f.Culture}] {CheckDiagnostics.ConsoleSafe(f.Site)}" +
+                    $"[{CheckDiagnostics.ConsoleSafe(f.Culture)}] {CheckDiagnostics.ConsoleSafe(f.Site)}" +
                     (f.IsFit ? "" : $"  {CheckDiagnostics.ConsoleSafe(f.Key)}"));
                 Console.WriteLine(
                     $"       {Pipeline.Trunc(f.Text, 60)}");
                 Console.WriteLine(f.IsFit
                     ? L.Note($"       needs {f.ActualPx:F1} px, has {f.LimitPx:F1} px" +
                              (f.OverflowPx > 0 ? $" — over by {f.OverflowPx:F1} px" : "")) +
-                      (f.Warning is not null ? $"  ({L.Message(f.Warning)})" : "")
+                      // Warning 會帶 XAML 的屬性值（讀不懂的 Width="…"）：跟下一行一樣逃掉（2026-12-25 稽核 F22）
+                      (f.Warning is not null ? $"  ({CheckDiagnostics.ConsoleSafe(L.Message(f.Warning))})" : "")
                     : $"       {CheckDiagnostics.ConsoleSafe(L.Message(f.Warning ?? ""))}");
             }
             if (reported.Count > 40) Console.WriteLine(L.Note($"  … and {reported.Count - 40} more"));
@@ -290,9 +315,11 @@ internal static class CheckCommand
         var exitCode = DecideExit(s, reported, opts, gate, unreadableThatMatter.Count, prepared.ParseErrorsBeforeOnly);
 
         // 某個語言的系統字型沒有度量：那個語言整批沒檢查，不能當成通過
+        // ⚠ 字型名來自設定檔（defaultFontByCulture／defaultFontFamily）、語言碼來自設定檔與字串表的檔名 ——
+        //   兩個都是 PR 改得到的，逃掉再印（2026-12-25 稽核 F4）
         foreach (var (font, names) in unmeasuredCultures
                      .GroupBy(u => u.Font, StringComparer.OrdinalIgnoreCase)
-                     .Select(g => (g.Key, string.Join(", ", g.Select(u => u.Cultures)))))
+                     .Select(g => (CheckDiagnostics.ConsoleSafe(g.Key), CheckDiagnostics.ConsoleSafe(string.Join(", ", g.Select(u => u.Cultures))))))
             Console.Error.WriteLine(
                 "\n" + L.Note($"{names}: NOT checked. Text without an explicit FontFamily is drawn with '{font}' on that " +
                 $"language's Windows, and the metrics file has no such font. Export it " +
@@ -318,13 +345,13 @@ internal static class CheckCommand
         {
             if (!Pipeline.TryWrite(opts.JsonPath, CheckReport.ToJson(result, reported, CommonOptions.ToolVersion(), exitCode,
                     [.. unreadableTables.Select(t => t.File)]))) return 2;
-            Console.WriteLine($"\nwrote {opts.JsonPath}");
+            Console.WriteLine($"\nwrote {CheckDiagnostics.ConsoleSafe(opts.JsonPath)}");
         }
 
         if (opts.SarifPath is not null)
         {
             if (!Pipeline.TryWrite(opts.SarifPath, CheckDiagnostics.ToSarif(reported, CommonOptions.ToolVersion()))) return 2;
-            Console.WriteLine($"wrote {opts.SarifPath}");
+            Console.WriteLine($"wrote {CheckDiagnostics.ConsoleSafe(opts.SarifPath)}");
         }
 
         if (opts.MdPath is not null)
@@ -335,7 +362,7 @@ internal static class CheckCommand
                 .ToList();
             if (!Pipeline.TryWrite(opts.MdPath, CheckMarkdown.ToMarkdown(result, reported, exitCode, baselined,
                     [.. scan.ParseErrorFiles, .. unreadableTables.Select(t => t.File)], notChecked, L))) return 2;
-            Console.WriteLine($"wrote {opts.MdPath}");
+            Console.WriteLine($"wrote {CheckDiagnostics.ConsoleSafe(opts.MdPath)}");
         }
 
         // MSBuild 的診斷走 stdout，Exec 才逐行抓得到
@@ -421,7 +448,7 @@ internal static class CheckCommand
         if (skipped.Count > 0)
         {
             Console.Error.WriteLine(
-                "\n" + L.Note($"not one string could be measured reliably for: {string.Join(", ", skipped)} — " +
+                "\n" + L.Note($"not one string could be measured reliably for: {CheckDiagnostics.ConsoleSafe(string.Join(", ", skipped))} — " +
                 "result is not trustworthy for those cultures (export a font that covers the script, " +
                 "or leave them out with --culture)"));
             return 3;

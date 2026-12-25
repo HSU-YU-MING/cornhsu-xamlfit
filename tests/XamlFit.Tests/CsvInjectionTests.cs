@@ -46,6 +46,27 @@ public class CsvInjectionTests
         Assert.Contains("\"a,b\"\"c\"", csv);
     }
 
+    [Theory]   // 2026-12-25 稽核 F41：分號地區的 Excel 照 ; 切 .csv，沒包引號的分號後面就是一格新的儲存格
+    [InlineData("Save;=cmd|' /C calc'!A0;x")]
+    [InlineData("a;+b")]
+    [InlineData("a; -1")]
+    [InlineData("plain;text")]
+    public void A_semicolon_cannot_start_a_new_cell(string text)
+    {
+        var csv = BudgetReport.ToCsv(One("K", text));
+        var row = csv.Split('\n').First(l => l.StartsWith("K,", StringComparison.Ordinal));
+        // 整段包在一對引號裡（裡面沒有雙引號要跳脫），所以照 ; 切也是同一格、開頭不是公式字元
+        Assert.Contains("\"" + text + "\"", row, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Csv_raw_does_not_add_quotes_for_a_semicolon()
+    {
+        // --csv-raw 的承諾是逐位元組照原樣（給程式讀，不是給 Excel 開）：分號那一條只在預設的中和模式下
+        var csv = BudgetReport.ToCsv(One("K", "a;b"), neutralizeFormulas: false);
+        Assert.Contains(",a;b,", csv, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("=x", true)]
     [InlineData("+x", true)]

@@ -73,7 +73,13 @@ public sealed class WidthResolver
     /// ⚠ 回報 2 §3-2（ZeroCel）：351 處「一路到根都沒有寬度上限」—— 它們全在 UserControl 裡，走到根就停了，
     ///   而放它的主視窗明明寫了 Width="1280"。順著放置關係接著往上走，數字就有了（不是宣告，是讀出來的）。
     /// </summary>
-    public Func<XElement, IReadOnlyList<(XElement Element, string File)>?>? PlacementsOf { get; set; }
+    public Func<XElement, IReadOnlyList<(XElement Element, string File)>?>? PlacementsOf
+    {
+        get => _placementsOf;
+        set { _placementsOf = value; _configGeneration = -1; }   // 走訪的備忘取決於它：換了就整個丟掉（見「快取」一節）
+    }
+
+    private Func<XElement, IReadOnlyList<(XElement Element, string File)>?>? _placementsOf;
 
     /// <summary>
     /// 視窗可以縮小時，用它的 MinWidth（而不是 Width）當上界：回答「視窗縮到最小時裝不裝得下」。
@@ -138,6 +144,14 @@ public sealed class WidthResolver
         if (depth > 6)
             return Blocked(WidthStatus.Unmeasurable, "layout nesting is too deep to resolve");
 
+        // 同一個容器（Grid、UniformGrid、放 UserControl 的元素）每個位置都會再解一次 —— 備忘（見「快取」一節）
+        return Cacheable(site)
+            ? Memo(_walks, (site, depth, false, _templateDepth), () => ResolveCore(site, depth), ForReplay)
+            : ResolveCore(site, depth);
+    }
+
+    private AvailableWidth ResolveCore(XElement site, int depth)
+    {
         var siteName = site.Name.LocalName;
 
         // 分頁標籤排在一列、各自依內容決定寬度，放不下會換到下一列 —— 不會被裁
@@ -146,7 +160,7 @@ public sealed class WidthResolver
 
         // 欄標題：寬度來自欄自己，跟清單多寬無關
         if (ColumnHeaderKey(siteName) is { } headerKey)
-            return ResolveColumnHeader(site, headerKey);
+            return ResolveColumnHeader(site, headerKey, depth);
 
         var walk = new Walk(this);
         return walk.Run(site, depth);
@@ -156,9 +170,206 @@ public sealed class WidthResolver
     /// 元素自己的外框能有多寬（不扣它自己的內距；它自己能不能捲動也不算 —— 那影響的是它的內容）。
     /// 給 DataGrid 的星號欄用：欄寬從 DataGrid 本身的寬度分出來。
     /// </summary>
-    internal AvailableWidth OuterWidth(XElement element, int depth) =>
-        depth > 6 ? Blocked(WidthStatus.Unmeasurable, "layout nesting is too deep to resolve")
-                  : new Walk(this) { OuterOnly = true }.Run(element, depth);
+    internal AvailableWidth OuterWidth(XElement element, int depth)
+    {
+        if (depth > 6) return Blocked(WidthStatus.Unmeasurable, "layout nesting is too deep to resolve");
+
+        // ⚠ 資安稽核 F18：放 UserControl 的地方一層層往外展開（每層 k 個放置點、六層就是 k^6 次走訪），沒有備忘時
+        //   幾 KB 的 XAML 就能讓掃描跑上幾小時。同一個放置元素在同一個深度的答案只算一次。
+        return Cacheable(element)
+            ? Memo(_walks, (element, depth, true, _templateDepth), () => new Walk(this) { OuterOnly = true }.Run(element, depth), ForReplay)
+            : new Walk(this) { OuterOnly = true }.Run(element, depth);
+    }
+
+    // ───────────────────────── 快取 ─────────────────────────
+    //
+    // ⚠ 資安稽核 F8／F12／F18／F24／F27／F30／F43（2026-12-25）：同一排、同一個 Grid、同一串放置關係裡的每個位置
+    //   都把兄弟、整個 Grid、整串放置關係從頭再算一次，幾 KB 到 1 MB 的 XAML 就能讓 CI 跑到逾時。
+    //   這裡的快取全部是**精確的備忘**（同樣的輸入 → 同樣的答案），不是上限；結果一個位元都不能變（語料比對逐位元組相同）。
+    //
+    // 為什麼精確：
+    // - 範圍：一個 WidthResolver 只活一次 Rescan（XamlScanner 每次 Rescan 都 new 一個新的）。會改變答案的設定 ——
+    //   RowSharing、assumeWindowMinWidth、popupMaxWidth、visibilityConverters、量測器的字型／字串表／語言 ——
+    //   都是建構時定的，所以快取天生不會在兩次不同輸入的掃描之間共用。
+    // - 鍵：元素本身（參考相等）加上會改變答案的參數 —— 遞迴深度（各處的 depth 上限）、OuterOnly、
+    //   範本巢狀深度 _templateDepth（TemplateChrome 的三層上限：TabControl 的標籤是在範本計算裡量的）。
+    // - 文件樹在一次 Rescan 的解析期間不變（StyleIndex 的 ScopeOf、TypedTemplateHost 的註記也都依賴這一點）。
+    //   例外只有兩個：XamlScanner.TryToolTipSite 暫時掛上又拿掉的探針（掛著的時候不解寬度，拿掉後樹跟原本一樣），
+    //   與 TemplateChrome 的複本（框寬在兩次解析之間會改）—— 複本裡的元素一律不進快取（<see cref="TemplateClone"/>）。
+    // - 計數：量兄弟時查在地化字串的次數決定 DependsOnNeighbourText 與報告的 NeighbourTextUses。
+    //   命中時把「重算一遍會查幾次」補回去（<see cref="Memo"/>）。重算一遍跟第一次算不一定一樣多：
+    //   第一次算時 TemplateChrome 沒命中、量了範本裡的東西，重算時它命中了就不會再量 —— 那一段記在 _settled，不補。
+    // - 只寫一次的快取（_templateChrome、TypedHost、StyleIndex 的）讓「之後重算」跟「第一次算」走同一條路：
+    //   重算碰到的鍵都是第一次算時已經存在、值不會再變的鍵。所以備忘的值就是重算會得到的值。
+
+    /// <summary>TemplateChrome 的複本文件掛這個：裡面的元素不進任何快取（框寬在兩次解析之間會改）。</summary>
+    private sealed class TemplateClone;
+
+    private readonly record struct Memoized<T>(T Value, int Lookups, int Misses);
+
+    private readonly Dictionary<(XElement Element, int Depth, bool OuterOnly, int TemplateDepth), Memoized<AvailableWidth>> _walks = [];
+    private readonly Dictionary<(XElement Element, int Depth, int TemplateDepth), Memoized<double?>> _desired = [];
+
+    /// <summary>TemplateChrome 第一次算（沒命中、存進 _templateChrome）時查的次數：之後重算會命中，不會再查。</summary>
+    private (int Lookups, int Misses) _settled;
+
+    /// <summary>範本預算擋掉的次數（<see cref="TemplateBudget"/>）。期間算出來的東西是那個情境下的，不進快取。</summary>
+    private int _refusals;
+
+    private static bool Cacheable(XElement e) => e.Document?.Annotation<TemplateClone>() is null;
+
+    private (int Lookups, int Misses) Tally() =>
+        _measurer is ElementMeasurer m ? (m.ResourceLookups, m.ResourceMisses) : (0, 0);
+
+    /// <summary>
+    /// 備忘：命中時把「重算一遍會查幾次在地化字串」補回量測器的計數。
+    /// <paramref name="forReplay"/>：存進去的值裡如果有取決於計數的部分，照重算的計數修正（見 <see cref="ForReplay"/>）。
+    /// </summary>
+    private T Memo<TKey, T>(Dictionary<TKey, Memoized<T>> cache, TKey key, Func<T> compute, Func<T, int, T>? forReplay = null)
+        where TKey : notnull
+    {
+        EnsureFresh();
+        if (cache.TryGetValue(key, out var hit))
+        {
+            (_measurer as ElementMeasurer)?.Replay(hit.Lookups, hit.Misses);
+            return hit.Value;
+        }
+
+        var before = Tally();
+        var settled = _settled;
+        var refusals = _refusals;
+        var value = compute();
+        if (_refusals != refusals) return value;
+
+        var after = Tally();
+        var lookups = after.Lookups - before.Lookups - (_settled.Lookups - settled.Lookups);
+        var misses = after.Misses - before.Misses - (_settled.Misses - settled.Misses);
+        cache[key] = new Memoized<T>(forReplay is null ? value : forReplay(value, lookups), lookups, misses);
+        return value;
+    }
+
+    /// <summary>
+    /// 量測器的字串表、宣告寬度、語言或 PlacementsOf 換過：取決於它們的備忘全部丟掉。
+    /// XamlScanner 每次 Rescan 都換新的解析器，這只保護「同一個解析器換設定重量」的用法（測試裡有）。
+    /// 只讀 XML 的快取（Visibility、資源鍵、動畫、依型別範本的候選、欄定義）跟這些設定無關，留著。
+    /// </summary>
+    private void EnsureFresh()
+    {
+        var generation = (_measurer as ElementMeasurer)?.Generation ?? 0;
+        if (generation == _configGeneration) return;
+        _walks.Clear();
+        _desired.Clear();
+        _autoWidths.Clear();
+        _gridSolutions.Clear();
+        _starSplits.Clear();
+        _sideTemplates.Clear();
+        _rows.Clear();
+        _configGeneration = generation;
+    }
+
+    private int _configGeneration = -1;
+
+    /// <summary>
+    /// DependsOnNeighbourText 是「這次走訪期間有沒有查到在地化字串」。第一次走訪時查到、但查的全在後來會命中的
+    /// TemplateChrome 裡，重算就不會查 —— 存進備忘的是重算會得到的那個值。
+    /// </summary>
+    private static AvailableWidth ForReplay(AvailableWidth value, int lookups) =>
+        value.DependsOnNeighbourText && lookups == 0 ? value with { DependsOnNeighbourText = false } : value;
+
+    /// <summary>兄弟、Auto 欄子元素的期望寬度（備忘；沒有量測器時 null）。</summary>
+    internal double? MeasureDesired(XElement element, int depth)
+    {
+        if (_measurer is not { } measurer) return null;
+        return Cacheable(element)
+            ? Memo(_desired, (element, depth, _templateDepth), () => measurer.DesiredWidth(element, depth))
+            : measurer.DesiredWidth(element, depth);
+    }
+
+    /// <summary>
+    /// 一排（水平 StackPanel、StatusBar、DockPanel）的子元素，與每個子元素查一次就好的東西（資安稽核 F12）。
+    /// 子元素、Visibility 綁定、Dock 與最小寬度只讀 XML 與樣式（文件樹在一次 Rescan 裡不變）；
+    /// 期望寬度是 <see cref="_desired"/> 裡同一筆備忘的副本，依量測深度分開放（見 <see cref="RowDesired"/>）。
+    /// </summary>
+    private sealed class Row
+    {
+        public Row(WidthResolver owner, XElement panel)
+        {
+            Children = LayoutChildren(panel);
+            Visible = new (string, bool)?[Children.Count];
+            Dock = new bool?[Children.Count];
+            MinimumWidth = new double?[Children.Count];
+            for (var i = 0; i < Children.Count; i++)
+            {
+                Index.TryAdd(Children[i], i);
+                Visible[i] = owner.VisibleWhen(Children[i]);
+                Dock[i] = Walk.Dock(Children[i]);
+            }
+        }
+
+        public List<XElement> Children { get; }
+        public Dictionary<XElement, int> Index { get; } = [];
+        public (string Source, bool WhenTrue)?[] Visible { get; }
+        public bool?[] Dock { get; }
+        public double?[] MinimumWidth { get; }
+        public Dictionary<(int Depth, int TemplateDepth), Memoized<double?>?[]> Desired { get; } = [];
+    }
+
+    private readonly Dictionary<XElement, Row> _rows = [];
+
+    /// <summary>這一排的表；複本裡的面板沒有（照原本的方式逐一查）。</summary>
+    private Row? RowOf(XElement panel)
+    {
+        if (!Cacheable(panel)) return null;
+        EnsureFresh();
+        if (!_rows.TryGetValue(panel, out var row)) _rows[panel] = row = new Row(this, panel);
+        return row;
+    }
+
+    /// <summary>
+    /// 第 i 個子元素的期望寬度 = <see cref="MeasureDesired"/>，只是命中時不用查字典：
+    /// 第一次照常經過 MeasureDesired（沒命中就算、存進 _desired），之後直接用存下來的那一筆、照樣補計數。
+    /// MeasureDesired 沒存（範本預算擋過、量測器不是 ElementMeasurer）就不記，下次再問它一次 —— 跟原本一樣。
+    /// </summary>
+    private double? RowDesired(Row row, int i, int depth)
+    {
+        if (_measurer is null) return null;
+        var key = (depth, _templateDepth);
+        if (!row.Desired.TryGetValue(key, out var slots)) row.Desired[key] = slots = new Memoized<double?>?[row.Children.Count];
+        if (slots[i] is { } hit)
+        {
+            (_measurer as ElementMeasurer)?.Replay(hit.Lookups, hit.Misses);
+            return hit.Value;
+        }
+        var value = MeasureDesired(row.Children[i], depth);
+        if (_desired.TryGetValue((row.Children[i], depth, _templateDepth), out var stored)) slots[i] = stored;
+        return value;
+    }
+
+    /// <summary>給 <see cref="GridSolver"/> 用：經過備忘的量測器。</summary>
+    private sealed class CachedMeasurer(WidthResolver owner) : IElementMeasurer
+    {
+        public double? DesiredWidth(XElement element, int depth) => owner.MeasureDesired(element, depth);
+    }
+
+    private readonly Dictionary<XElement, List<ColumnSpec>> _gridColumns = [];
+    private readonly Dictionary<(XElement Grid, int Column, int Depth, int TemplateDepth), Memoized<(double? Width, string Reason)>> _autoWidths = [];
+    private readonly Dictionary<(XElement Grid, double Available, int Depth, int TemplateDepth), Memoized<GridSolver.Distribution>> _gridSolutions = [];
+
+    /// <summary>Grid 的欄定義（只讀屬性與資源，不量任何東西）。</summary>
+    internal List<ColumnSpec> GridColumns(XElement grid, Func<List<ColumnSpec>> read)
+    {
+        if (!Cacheable(grid)) return read();
+        if (!_gridColumns.TryGetValue(grid, out var specs)) _gridColumns[grid] = specs = read();
+        return specs;
+    }
+
+    /// <summary>Auto 欄的寬度：每個 Grid、每一欄算一次，不是每個位置各算一次（資安稽核 F24）。</summary>
+    internal (double? Width, string Reason) GridAutoWidth(XElement grid, int column, int depth, Func<(double? Width, string Reason)> compute) =>
+        Cacheable(grid) ? Memo(_autoWidths, (grid, column, depth, _templateDepth), compute) : compute();
+
+    /// <summary>不含 Auto 探針的整組欄寬（固定、Auto、星號分配）：跟問的是哪個子元素無關（資安稽核 F24／F26）。</summary>
+    internal GridSolver.Distribution GridDistribution(XElement grid, double available, int depth, Func<GridSolver.Distribution> compute) =>
+        Cacheable(grid) ? Memo(_gridSolutions, (grid, available, depth, _templateDepth), compute) : compute();
 
     /// <summary>一次往上走的狀態。拆成類別是因為區域函式抓太多變數之後很難讀。</summary>
     private sealed class Walk(WidthResolver owner)
@@ -379,7 +590,7 @@ public sealed class WidthResolver
 
                 // 分頁的內容畫在 TabControl 的內容區，不在 TabItem 裡面 ——
                 // TabItem 自己的 Width／Padding／Margin 描述的是標籤，跟內容無關（LayoutOracle 實測）
-                if (!isSite && EndsWithAny(local, "TabItem")) { cur = LayoutParent(cur, ref headerOwner, out var exit0); if (exit0 is not null) return exit0; continue; }
+                if (!isSite && EndsWithAny(local, "TabItem")) { cur = LayoutParent(cur, ref headerOwner, depth, out var exit0); if (exit0 is not null) return exit0; continue; }
 
                 // LayoutTransform 會改變版面尺寸（放大 1.5 倍的文字需要 1.5 倍的空間）
                 if (cur.Attribute("LayoutTransform") is not null
@@ -429,7 +640,7 @@ public sealed class WidthResolver
                 if (inner.Blocked is null && margin.Blocked is null) _trailing += Math.Min(inner.Trailing, inner.Inset) + margin.Right;
                 else _trailingAllowed = false;
 
-                var parent = LayoutParent(cur, ref headerOwner, out var exit);
+                var parent = LayoutParent(cur, ref headerOwner, depth, out var exit);
                 if (exit is not null) return exit;
                 if (parent is null) break;
 
@@ -495,7 +706,7 @@ public sealed class WidthResolver
         /// ⚠ 屬性元素不是版面層級，但**放在哪個屬性裡**決定了語意：
         ///   <c>.ToolTip</c> 是快顯、<c>.Resources</c> 是資源、<c>.Header</c> 用的是標題區的內距。
         /// </summary>
-        private XElement? LayoutParent(XElement cur, ref XElement? headerOwner, out AvailableWidth? exit)
+        private XElement? LayoutParent(XElement cur, ref XElement? headerOwner, int depth, out AvailableWidth? exit)
         {
             exit = null;
             var parent = cur.Parent;
@@ -541,7 +752,7 @@ public sealed class WidthResolver
                             }
                             if (ColumnHeaderKey(holderName) is { } key)
                             {
-                                var column = owner.ResolveColumnHeader(holder, key);
+                                var column = owner.ResolveColumnHeader(holder, key, depth);
                                 exit = column.Status switch
                                 {
                                     WidthStatus.Known => Closed(column.Px, column.BoundSource, holder),
@@ -656,7 +867,7 @@ public sealed class WidthResolver
                                      .Where(e => e.Name.LocalName == "BulletDecorator.Bullet")
                                      .SelectMany(e => e.Elements()))
                         {
-                            if (owner._measurer?.DesiredWidth(bullet, depth + 1) is { } w) { _deductions += w; continue; }
+                            if (owner.MeasureDesired(bullet, depth + 1) is { } w) { _deductions += w; continue; }
                             Block(WidthStatus.Unmeasurable,
                                 $"shares the width of a <BulletDecorator> with its bullet <{bullet.Name.LocalName}>, whose width is not statically knowable");
                             break;
@@ -745,6 +956,35 @@ public sealed class WidthResolver
             _rowShared = true;
             var passedChild = false;
             var groups = new Conditional(owner, child);
+
+            // ⚠ 資安稽核 F12：一排 N 個子元素、每個位置都要掃一遍兄弟 —— N² 步免不了（扣的順序就是浮點數加的順序，
+            //   要逐位元相同就不能先加好一個總和再減）。所以每一步要便宜：兄弟清單、Visibility 綁定、期望寬度、
+            //   最小寬度都放在這一排的表裡（見 RowOf），一步只剩陣列存取與一次加法。
+            if (owner.RowOf(panel) is { } row)
+            {
+                var childVisible = owner.VisibleWhen(child);
+                for (var i = 0; i < row.Children.Count; i++)
+                {
+                    var sibling = row.Children[i];
+                    if (ReferenceEquals(sibling, child)) { passedChild = true; continue; }
+                    if (passedChild && owner.Sharing == RowSharing.Preceding) break;
+                    if (!counts(sibling)) continue;
+                    var visible = row.Visible[i];
+                    if (Exclusive(visible, childVisible)) continue;
+
+                    if (owner.RowDesired(row, i, depth + 1) is { } w)
+                    {
+                        _deductions += groups.Add(visible, w);
+                        continue;
+                    }
+
+                    if (UpperOnly(row, i, $"shares the width of {what} with <{sibling.Name.LocalName}>, whose width is not statically knowable", groups)) continue;
+                    return;
+                }
+                _deductions += groups.Widest();
+                return;
+            }
+
             foreach (var sibling in LayoutChildren(panel))
             {
                 if (ReferenceEquals(sibling, child)) { passedChild = true; continue; }
@@ -752,7 +992,7 @@ public sealed class WidthResolver
                 if (!counts(sibling)) continue;
                 if (owner.MutuallyExclusive(sibling, child)) continue;
 
-                if (owner._measurer?.DesiredWidth(sibling, depth + 1) is { } w)
+                if (owner.MeasureDesired(sibling, depth + 1) is { } w)
                 {
                     _deductions += groups.Add(sibling, w);
                     continue;
@@ -763,6 +1003,10 @@ public sealed class WidthResolver
             }
             _deductions += groups.Widest();
         }
+
+        /// <summary>跟 <see cref="MutuallyExclusive"/> 同一個判斷，用已經查好的綁定。</summary>
+        private static bool Exclusive((string Source, bool WhenTrue)? a, (string Source, bool WhenTrue)? b) =>
+            a is { } va && b is { } vb && va.Source == vb.Source && va.WhenTrue != vb.WhenTrue;
 
         /// <summary>
         /// 同一排裡 Visibility 綁同一個來源的兄弟（見 <see cref="MutuallyExclusive"/>）：「true 時看得見」的一組與「false 時」的一組
@@ -775,9 +1019,11 @@ public sealed class WidthResolver
             private readonly Dictionary<string, (double WhenTrue, double WhenFalse)> _groups = new(StringComparer.Ordinal);
 
             /// <summary>現在要扣多少（有條件的先記著，最後由 <see cref="Widest"/> 一次扣）。</summary>
-            public double Add(XElement sibling, double width)
+            public double Add(XElement sibling, double width) => Add(owner.VisibleWhen(sibling), width);
+
+            public double Add((string Source, bool WhenTrue)? visible, double width)
             {
-                if (owner.VisibleWhen(sibling) is not { } c || c.Source == _childSource) return width;
+                if (visible is not { } c || c.Source == _childSource) return width;
                 var g = _groups.GetValueOrDefault(c.Source);
                 _groups[c.Source] = c.WhenTrue ? (g.WhenTrue + width, g.WhenFalse) : (g.WhenTrue, g.WhenFalse + width);
                 return 0;
@@ -802,6 +1048,19 @@ public sealed class WidthResolver
             return true;
         }
 
+        /// <summary>同上，用一排的表（最小寬度只讀樣式，算一次）。</summary>
+        private bool UpperOnly(Row row, int i, string why, Conditional groups)
+        {
+            if (owner._measurer is not ElementMeasurer measurer)
+            {
+                Block(WidthStatus.Unmeasurable, why);
+                return false;
+            }
+            _deductions += groups.Add(row.Visible[i], row.MinimumWidth[i] ??= measurer.MinimumWidth(row.Children[i]));
+            _upperOnly ??= why;
+            return true;
+        }
+
         /// <summary>
         /// DockPanel（LayoutOracle 實測）：每個子元素拿到「前面的兄弟佔剩的」寬度。
         /// 靠左／靠右的兄弟佔掉自己的期望寬度；靠上／靠下的不佔水平空間。
@@ -817,19 +1076,13 @@ public sealed class WidthResolver
             }
             var lastFills = !(fill.IsValue && IsOneOf(fill.Value, "False"));
 
-            var children = LayoutChildren(panel);
+            var row = owner.RowOf(panel);   // 見 Share 的 F12 說明
+            var children = row?.Children ?? LayoutChildren(panel);
             var last = children.Count > 0 ? children[^1] : null;
-            var childIndex = children.FindIndex(c => ReferenceEquals(c, child));
+            var childIndex = row is not null && row.Index.TryGetValue(child, out var at) ? at
+                : children.FindIndex(c => ReferenceEquals(c, child));
 
-            bool? Horizontal(XElement e)
-            {
-                var dock = e.Attribute("DockPanel.Dock")?.Value.Trim();
-                if (dock is null) return true;                       // 預設 Left
-                if (dock.StartsWith('{')) return null;
-                return IsOneOf(dock, "Left", "Right");
-            }
-
-            if (Horizontal(child) is not { } childHorizontal)
+            if (Dock(child) is not { } childHorizontal)
             {
                 Block(WidthStatus.Unmeasurable, "DockPanel.Dock is not statically readable");
                 return;
@@ -842,23 +1095,39 @@ public sealed class WidthResolver
             var onlyPreceding = owner.Sharing == RowSharing.Preceding || (!childHorizontal && !childFills);
             _rowShared = true;
             var groups = new Conditional(owner, child);
+            var childVisible = row is null ? null : owner.VisibleWhen(child);
 
             for (var i = 0; i < children.Count; i++)
             {
                 var sibling = children[i];
                 if (ReferenceEquals(sibling, child)) continue;
                 if (lastFills && ReferenceEquals(sibling, last)) continue;
-                if (onlyPreceding && i > childIndex) continue;
+                // 只算前面的兄弟時，後面的一個都不看（原本是逐一跳過，結果相同）
+                if (onlyPreceding && i > childIndex) break;
 
-                if (Horizontal(sibling) is not { } siblingHorizontal)
+                if ((row is null ? Dock(sibling) : row.Dock[i]) is not { } siblingHorizontal)
                 {
                     Block(WidthStatus.Unmeasurable, "DockPanel.Dock is not statically readable");
                     return;
                 }
                 if (!siblingHorizontal) continue;
+
+                if (row is not null)
+                {
+                    var visible = row.Visible[i];
+                    if (Exclusive(visible, childVisible)) continue;
+                    if (owner.RowDesired(row, i, depth + 1) is { } rw)
+                    {
+                        _deductions += groups.Add(visible, rw);
+                        continue;
+                    }
+                    if (UpperOnly(row, i, $"shares the width of a <DockPanel> with <{sibling.Name.LocalName}>, whose width is not statically knowable", groups)) continue;
+                    return;
+                }
+
                 if (owner.MutuallyExclusive(sibling, child)) continue;
 
-                if (owner._measurer?.DesiredWidth(sibling, depth + 1) is { } w)
+                if (owner.MeasureDesired(sibling, depth + 1) is { } w)
                 {
                     _deductions += groups.Add(sibling, w);
                     continue;
@@ -868,6 +1137,15 @@ public sealed class WidthResolver
                 return;
             }
             _deductions += groups.Widest();
+        }
+
+        /// <summary>DockPanel.Dock 是不是左右（佔水平空間）；寫成標記延伸讀不出來時 null。</summary>
+        internal static bool? Dock(XElement e)
+        {
+            var dock = e.Attribute("DockPanel.Dock")?.Value.Trim();
+            if (dock is null) return true;                       // 預設 Left
+            if (dock.StartsWith('{')) return null;
+            return IsOneOf(dock, "Left", "Right");
         }
     }
 
@@ -882,7 +1160,22 @@ public sealed class WidthResolver
     }
 
     /// <summary>元素的 Visibility 綁在哪個來源、true 還是 false 時看得見。自己有 DataContext 的不算（綁的來源不一樣）。</summary>
+    /// <remarks>
+    /// ⚠ 資安稽核 F43：同一排的每個位置都會對每個兄弟問兩三次，每次又往上翻遍所有資源 —— 備忘到元素上
+    ///   （只讀元素自己的屬性、往上的資源與建構時定的 VisibilityConverters，文件樹在一次 Rescan 裡不變）。
+    /// </remarks>
     internal (string Source, bool WhenTrue)? VisibleWhen(XElement e)
+    {
+        if (!Cacheable(e)) return VisibleWhenCore(e);
+        if (_visibleWhen.TryGetValue(e, out var known)) return known;
+        var found = VisibleWhenCore(e);
+        _visibleWhen[e] = found;
+        return found;
+    }
+
+    private readonly Dictionary<XElement, (string Source, bool WhenTrue)?> _visibleWhen = [];
+
+    private (string Source, bool WhenTrue)? VisibleWhenCore(XElement e)
     {
         if (e.Attribute("DataContext") is not null) return null;
         var raw = e.Attribute("Visibility")?.Value.Trim();
@@ -908,9 +1201,8 @@ public sealed class WidthResolver
             switch (name)
             {
                 case "Converter":
-                    var key = System.Text.RegularExpressions.Regex.Match(value, @"^\{(?:Static|Dynamic)Resource\s+([^}]+)\}$");
-                    if (!key.Success) return null;
-                    converter = key.Groups[1].Value.Trim();
+                    if (ConverterKey(value) is not { } key) return null;
+                    converter = key;
                     break;
                 case "ConverterParameter" or "ConverterCulture" or "FallbackValue" or "TargetNullValue": return null;
                 case "Mode" or "UpdateSourceTrigger" or "NotifyOnSourceUpdated" or "NotifyOnTargetUpdated" or "IsAsync": break;
@@ -923,16 +1215,56 @@ public sealed class WidthResolver
         return whenTrue is { } w ? (string.Join(";", source.Order(StringComparer.Ordinal)), w) : null;
     }
 
-    /// <summary>從這個元素往上找得到的資源裡，這個鍵是不是 WPF 內建的 BooleanToVisibilityConverter（true 時看得見）。</summary>
-    private static bool IsBuiltinBooleanToVisibility(XElement from, string key)
+    /// <summary>
+    /// <c>{StaticResource Key}</c>／<c>{DynamicResource Key}</c> 的 Key（頭尾空白去掉）；不是這種寫法回 null。
+    ///
+    /// ⚠ 資安稽核 F31：原本的樣式是 <c>^\{(?:Static|Dynamic)Resource\s+([^}]+)\}$</c>。\s+ 與 [^}]+ 都吃得下空白，
+    ///   「{StaticResource」後面接一百萬個空白、沒有右括號時，引擎要在每個切點重試一次 —— n² 的回溯。
+    ///   改成只吃**一個**空白：接受的字串完全相同（第一個空白之後到右括號之前全歸到鍵裡），
+    ///   而原本的鍵本來就要 Trim —— 原樣式 greedy 的 \s+ 把開頭的空白吃掉、新樣式把它留在鍵裡，Trim 之後一樣。
+    ///   全是空白時兩邊都是空字串。LayoutGrowthTests 對幾十萬個短字串逐一比對過新舊兩個樣式。
+    /// </summary>
+    internal static string? ConverterKey(string value)
     {
-        var x = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var m = ConverterPattern.Match(value);
+        return m.Success ? m.Groups[1].Value.Trim() : null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ConverterPattern =
+        new(@"^\{(?:Static|Dynamic)Resource\s([^}]+)\}$");
+
+    /// <summary>從這個元素往上找得到的資源裡，這個鍵是不是 WPF 內建的 BooleanToVisibilityConverter（true 時看得見）。</summary>
+    private bool IsBuiltinBooleanToVisibility(XElement from, string key)
+    {
         foreach (var holder in from.AncestorsAndSelf().SelectMany(a => a.Elements()).Where(e => e.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal)))
-            foreach (var entry in holder.Descendants())
-                if ((string?)entry.Attribute(x + "Key") == key)
-                    return ChromeTable.IsWpf(entry, "BooleanToVisibilityConverter");
+            if (FirstWithKey(holder, key) is { } entry)
+                return ChromeTable.IsWpf(entry, "BooleanToVisibilityConverter");
         return false;
     }
+
+    private static readonly XName XKey = XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml");
+
+    /// <summary>
+    /// 資源區塊裡（含巢狀的，依文件順序）第一個 x:Key 等於 key 的元素。
+    /// ⚠ 資安稽核 F43：每個區塊建一次「鍵 → 第一個元素」的表，不是每問一次就把整個區塊掃一遍；
+    ///   TryAdd 留第一個，跟原本「掃到第一個就回」是同一個答案。
+    /// </summary>
+    private XElement? FirstWithKey(XElement holder, string key)
+    {
+        if (!Cacheable(holder))
+            return holder.Descendants().FirstOrDefault(entry => (string?)entry.Attribute(XKey) == key);
+
+        if (!_resourceKeys.TryGetValue(holder, out var index))
+        {
+            index = new Dictionary<string, XElement>(StringComparer.Ordinal);
+            foreach (var entry in holder.Descendants())
+                if ((string?)entry.Attribute(XKey) is { } k) index.TryAdd(k, entry);
+            _resourceKeys[holder] = index;
+        }
+        return index.GetValueOrDefault(key);
+    }
+
+    private readonly Dictionary<XElement, Dictionary<string, XElement>> _resourceKeys = [];
 
     private static AvailableWidth Blocked(WidthStatus status, string reason) =>
         AvailableWidth.NotKnown(status, reason);
@@ -990,28 +1322,7 @@ public sealed class WidthResolver
         if (template.Ancestors().TakeWhile(a => !ReferenceEquals(a, resources)).Any(a => a.Name.LocalName != "ResourceDictionary"))
             return (null, null);
 
-        static bool Bound(string? v) => v is not null && v.TrimStart().StartsWith("{Binding", StringComparison.Ordinal);
-        bool NotSet(XElement e, string property) => !HasProperty(e, property) && _styles.ResolveEx(e, property, inheritable: false).Kind == ResolveKind.NotSet;
-
-        var hosts = new List<XElement>();
-        var others = 0;
-        foreach (var e in scope.DescendantsAndSelf())   // 範本寫在宿主自己的 Resources 裡（Kindling 的 MainWindow）也算
-        {
-            // 別的資源、別的範本裡的不算（它們自己的範圍另外找）
-            if (e.Ancestors().TakeWhile(a => !ReferenceEquals(a, scope))
-                .Any(a => a.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal) || TemplateHosts.Contains(a.Name.LocalName)))
-                continue;
-
-            if (Bound(e.Attribute("Content")?.Value) && NotSet(e, "ContentTemplate") && NotSet(e, "ContentTemplateSelector"))
-            {
-                if (e.Name.LocalName is "ContentControl" or "ContentPresenter" && ChromeTable.IsWpf(e)) hosts.Add(e);
-                else others++;
-            }
-            else if (Bound(e.Attribute("ItemsSource")?.Value) && NotSet(e, "ItemTemplate") && NotSet(e, "ItemTemplateSelector"))
-            {
-                others++;
-            }
-        }
+        var (hosts, others) = TypedTemplateCandidates(scope);
 
         if (hosts.Count == 1 && others == 0) return (hosts[0], null);
         var count = hosts.Count + others;
@@ -1019,6 +1330,58 @@ public sealed class WidthResolver
             ? $"no element in <{scope.Name.LocalName}> shows a bound Content without its own template, so where it is drawn is not known"
             : $"{count} elements in <{scope.Name.LocalName}> could draw this DataTemplate by DataType, so where it is drawn is not known");
     }
+
+    /// <summary>
+    /// 資源範圍裡可能畫出依型別 DataTemplate 的元素：ContentControl／ContentPresenter（hosts）與其他（others）。
+    /// 跟哪一個範本無關 —— 同一個範圍裡的範本共用一次的答案。
+    ///
+    /// ⚠ 資安稽核 F30：原本每個範本各掃一次整個範圍，每個元素又往上走到範圍頂端（T 個範本 × N 個元素 × 深度）。
+    ///   現在一個範圍只走一次，邊走邊記「是不是已經在別的資源或範本裡」。判定逐條跟原本相同：
+    ///   範圍裡的元素，只要它和範圍之間（不含兩端）有一層是 *.Resources 或範本宿主就不算；
+    ///   範圍自己則要看它**所有**祖先（原本的 TakeWhile 在範圍自己身上停不下來，一路走到根）。
+    /// </summary>
+    private (List<XElement> Hosts, int Others) TypedTemplateCandidates(XElement scope)
+    {
+        if (_typedCandidates.TryGetValue(scope, out var known)) return known;
+
+        static bool Bound(string? v) => v is not null && v.TrimStart().StartsWith("{Binding", StringComparison.Ordinal);
+        bool NotSet(XElement e, string property) => !HasProperty(e, property) && _styles.ResolveEx(e, property, inheritable: false).Kind == ResolveKind.NotSet;
+        static bool Encloses(XElement a) => a.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal) || TemplateHosts.Contains(a.Name.LocalName);
+
+        var hosts = new List<XElement>();
+        var others = 0;
+
+        // 依文件順序（前序）走；Encloses 的元素自己照常判斷，只是它底下的都不算
+        var stack = new Stack<(XElement Element, bool Excluded)>();
+        stack.Push((scope, scope.Ancestors().Any(Encloses)));   // 範本寫在宿主自己的 Resources 裡（Kindling 的 MainWindow）也算
+        while (stack.Count > 0)
+        {
+            var (e, excluded) = stack.Pop();
+            if (!excluded)   // 別的資源、別的範本裡的不算（它們自己的範圍另外找）
+            {
+                if (Bound(e.Attribute("Content")?.Value) && NotSet(e, "ContentTemplate") && NotSet(e, "ContentTemplateSelector"))
+                {
+                    if (e.Name.LocalName is "ContentControl" or "ContentPresenter" && ChromeTable.IsWpf(e)) hosts.Add(e);
+                    else others++;
+                }
+                else if (Bound(e.Attribute("ItemsSource")?.Value) && NotSet(e, "ItemTemplate") && NotSet(e, "ItemTemplateSelector"))
+                {
+                    others++;
+                }
+            }
+
+            // 子元素：範圍自己不管有沒有被包住，它和子元素之間沒有別層；其他元素是 Encloses 就把底下全部排除
+            var childExcluded = ReferenceEquals(e, scope) ? false : excluded || Encloses(e);
+            for (var child = e.LastNode; child is not null; child = child.PreviousNode)
+                if (child is XElement c) stack.Push((c, childExcluded));
+        }
+
+        var result = (hosts, others);
+        if (Cacheable(scope)) _typedCandidates[scope] = result;
+        return result;
+    }
+
+    private readonly Dictionary<XElement, (List<XElement> Hosts, int Others)> _typedCandidates = [];
 
     private static bool HasProperty(XElement el, string property) =>
         el.Attribute(property) is not null
@@ -1154,32 +1517,70 @@ public sealed class WidthResolver
     /// 任何一個 To 不是字面數字（綁定、只寫 By、關鍵畫格）→ 不知道。
     /// ⚠ 程式碼裡直接設寬度的情形看不到 —— 那是靜態分析的極限，報告會註明寬度來自動畫。
     /// </summary>
-    private static (double? Px, string? Why) OpenedWidth(XElement el)
+    private (double? Px, string? Why) OpenedWidth(XElement el)
     {
         var name = (string?)el.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name") ?? (string?)el.Attribute("Name");
         if (name is null) return (null, null);
         // ⚠ 不用 el.Document：check 每個語言重新排版時的元素不一定掛在文件上，第一版因此在 check 裡默默量不到
         var root = el.AncestorsAndSelf().Last();
 
+        // ⚠ 資安稽核 F8：原本每次都把整份文件掃一遍，而 WidthBound 在每個位置的每一層祖先都會問 ——
+        //   幾百層同名的 Width="0" 面板加上幾萬個位置就是幾千億次走訪。答案只取決於「這份文件、這個名字」：
+        //   一份文件建一次「名字 → 依文件順序的動畫」，一個名字的結果算一次（訊息裡的元素名在外面才填）。
+        var (px, problem, animation) = Cacheable(root)
+            ? OpenedBy(root, name)
+            : OpenedByCore(root.Descendants().Where(a => (string?)a.Attribute("Storyboard.TargetName") == name));
+        return problem switch
+        {
+            OpenProblem.NotDouble => (null, $"<{el.Name.LocalName}> has Width=\"0\" and is opened by a {animation}, whose widths this tool does not read"),
+            OpenProblem.NoLiteralTo => (null, $"<{el.Name.LocalName}> has Width=\"0\" and the storyboard that opens it has no literal To"),
+            _ => (px, null),
+        };
+    }
+
+    private enum OpenProblem { None, NotDouble, NoLiteralTo }
+
+    private readonly Dictionary<XElement, Dictionary<string, List<XElement>>> _animationsByTarget = [];
+    private readonly Dictionary<(XElement Root, string Name), (double? Px, OpenProblem Problem, string? Animation)> _opened = [];
+
+    private (double? Px, OpenProblem Problem, string? Animation) OpenedBy(XElement root, string name)
+    {
+        if (_opened.TryGetValue((root, name), out var known)) return known;
+        if (!_animationsByTarget.TryGetValue(root, out var byTarget))
+        {
+            byTarget = new Dictionary<string, List<XElement>>(StringComparer.Ordinal);
+            foreach (var anim in root.Descendants())
+                if (anim.Name.LocalName.Contains("Animation", StringComparison.Ordinal) && (string?)anim.Attribute("Storyboard.TargetName") is { } target)
+                {
+                    if (!byTarget.TryGetValue(target, out var list)) byTarget[target] = list = [];
+                    list.Add(anim);
+                }
+            _animationsByTarget[root] = byTarget;
+        }
+        var found = OpenedByCore(byTarget.GetValueOrDefault(name) ?? []);
+        _opened[(root, name)] = found;
+        return found;
+    }
+
+    /// <summary>以某個名字為目標的元素（依文件順序）裡，改 Width／MaxWidth 的動畫開到多寬。</summary>
+    private static (double? Px, OpenProblem Problem, string? Animation) OpenedByCore(IEnumerable<XElement> targeting)
+    {
         double? smallest = null;
-        foreach (var anim in root.Descendants())
+        foreach (var anim in targeting)
         {
             var local = anim.Name.LocalName;
             if (!local.Contains("Animation", StringComparison.Ordinal)) continue;
-            if ((string?)anim.Attribute("Storyboard.TargetName") != name) continue;
             var path = ((string?)anim.Attribute("Storyboard.TargetProperty") ?? "").Trim().Trim('(', ')');
             var prop = path[(path.LastIndexOf('.') + 1)..];
             if (prop is not ("Width" or "MaxWidth")) continue;
 
-            if (local != "DoubleAnimation")
-                return (null, $"<{el.Name.LocalName}> has Width=\"0\" and is opened by a {local}, whose widths this tool does not read");
+            if (local != "DoubleAnimation") return (null, OpenProblem.NotDouble, local);
             var to = (string?)anim.Attribute("To");
             if (to?.Trim() is "0" or "0.0") continue;   // 關起來的動畫
-            if (to is null || !TryLength(to, out var px))
-                return (null, $"<{el.Name.LocalName}> has Width=\"0\" and the storyboard that opens it has no literal To");
+            if (to is null || !TryLength(to, out var px)) return (null, OpenProblem.NoLiteralTo, null);
             if (px > 0 && (smallest is null || px < smallest)) smallest = px;
         }
-        return (smallest, null);
+        return (smallest, OpenProblem.None, null);
     }
 
     private static bool IsAutoLength(string v) =>
@@ -1213,7 +1614,7 @@ public sealed class WidthResolver
     /// - 沒寫 Width／<c>Auto</c>／<c>SizeToHeader</c>：欄會跟著標題長大 → 沒有上界
     /// - <c>*</c>／<c>SizeToCells</c>：寬度取決於別的欄或儲存格內容 → 量不到
     /// </summary>
-    private AvailableWidth ResolveColumnHeader(XElement column, string headerKey)
+    private AvailableWidth ResolveColumnHeader(XElement column, string headerKey, int depth)
     {
         var local = column.Name.LocalName;
         var theme = ThemeOf(column);
@@ -1235,7 +1636,7 @@ public sealed class WidthResolver
             else if (v.EndsWith('*') && headerKey == "DataGridColumnHeader")
             {
                 // 星號欄：從 DataGrid 的寬度分（LayoutOracle「star column」實測）
-                var star = StarColumnWidth(column);
+                var star = StarColumnWidth(column, depth);
                 if (star.Width is not { } starPx) return Blocked(star.Status, star.Why);
                 bound = starPx;
                 which = $"Width=\"{v}\" (the DataGrid's width minus its other columns)";
@@ -1288,37 +1689,65 @@ public sealed class WidthResolver
     /// 其他欄只接受固定寬與星號欄；依內容長的欄（Auto、SizeToCells、SizeToHeader）寬度到執行期才知道 → 不知道。
     /// 有列標題（HeadersVisibility 不是 Column／None）、換了範本、外部佈景、Padding：不知道。
     /// </summary>
-    private (double? Width, WidthStatus Status, string Why, bool AssumedBar) StarColumnWidth(XElement column)
+    /// <param name="depth">呼叫端的遞迴深度。⚠ 資安稽核 F32：以前這裡固定用 1 去解 DataGrid 的外框，
+    ///   UserControl 放在自己 DataGrid 的星號欄標題裡時，深度在 1 與 2 之間來回、上限永遠碰不到，一路遞迴到堆疊溢位
+    ///   （StackOverflowException 接不住，整個掃描直接死掉）。現在帶著呼叫端的深度往下：
+    ///   從位置本身（深度 0）來的跟以前一模一樣是 1，循環的放置關係碰到上限就是「巢狀太深、量不到」。</param>
+    private (double? Width, WidthStatus Status, string Why, bool AssumedBar) StarColumnWidth(XElement column, int depth)
     {
         var holder = column.Parent;
         var grid = holder?.Parent;
         if (holder is null || grid is null || holder.Name.LocalName != "DataGrid.Columns" || !ChromeTable.IsWpf(grid, "DataGrid"))
             return (null, WidthStatus.Unmeasurable, "a star column outside <DataGrid.Columns>", false);
+
+        // ⚠ 資安稽核 F27：每個星號欄的標題都把整個 DataGrid 的欄重讀一遍、重分一次星號（n 個標題就是 n² 次樣式解析）。
+        //   分出來的整組欄寬跟問的是哪一欄無關 —— 只有一個例外：問的那一欄自己是 Collapsed 時它照樣算進去
+        //  （其他 Collapsed 的欄跳過），這種欄不走備忘。
+        var visibility = _styles.ResolveEx(column, "Visibility", inheritable: false);
+        var split = (visibility.IsValue && IsOneOf(visibility.Value, "Collapsed")) || !Cacheable(holder)
+            ? SplitStarColumns(holder, grid, column, depth)
+            : Memo(_starSplits, (holder, depth, _templateDepth), () => SplitStarColumns(holder, grid, null, depth));
+        if (split.Widths is not { } widths || split.Index is not { } columnIndex)
+            return (null, split.Status, split.Why, false);
+        if (!columnIndex.TryGetValue(column, out var index))
+            return (null, WidthStatus.Unmeasurable, "the column is not in its DataGrid's columns", false);
+        return (widths[index], WidthStatus.Known, "", split.AssumedBar);
+    }
+
+    /// <summary>DataGrid 的欄分出來的寬度。<see cref="Widths"/> 為 null 時 Status／Why 是原因。陣列不能改（可能在備忘裡）。</summary>
+    private sealed record StarSplit(double[]? Widths, Dictionary<XElement, int>? Index, WidthStatus Status, string Why, bool AssumedBar);
+
+    private readonly Dictionary<(XElement Holder, int Depth, int TemplateDepth), Memoized<StarSplit>> _starSplits = [];
+
+    /// <param name="column">Collapsed 也照樣算進去的那一欄；null = 所有 Collapsed 的欄都跳過。</param>
+    private StarSplit SplitStarColumns(XElement holder, XElement grid, XElement? column, int depth)
+    {
+        static StarSplit No(WidthStatus status, string why) => new(null, null, status, why, false);
+
         if (ThemeOf(grid) is { } theme)
-            return (null, WidthStatus.Unmeasurable, $"the external theme {theme} restyles <DataGrid>", false);
+            return No(WidthStatus.Unmeasurable, $"the external theme {theme} restyles <DataGrid>");
         if (_styles.TemplateOf(grid).Kind != TemplateKind.Default)
-            return (null, WidthStatus.Unmeasurable, "the DataGrid's template is replaced, so its column area is unknown", false);
+            return No(WidthStatus.Unmeasurable, "the DataGrid's template is replaced, so its column area is unknown");
 
         var headers = _styles.ResolveEx(grid, "HeadersVisibility", inheritable: false);
         if (!headers.IsValue || !IsOneOf(headers.Value, "Column", "None"))
-            return (null, WidthStatus.Unmeasurable, "the DataGrid shows row headers, whose width is not modelled", false);
+            return No(WidthStatus.Unmeasurable, "the DataGrid shows row headers, whose width is not modelled");
         var padding = Thickness(grid, "Padding");
         if (padding.Blocked is not null || padding.Sum != 0)
-            return (null, WidthStatus.Unmeasurable, "the DataGrid sets a Padding", false);
+            return No(WidthStatus.Unmeasurable, "the DataGrid sets a Padding");
         var border = Thickness(grid, "BorderThickness");
-        if (border.Blocked is { } borderWhy) return (null, WidthStatus.Unmeasurable, borderWhy, false);
+        if (border.Blocked is { } borderWhy) return No(WidthStatus.Unmeasurable, borderWhy);
 
         var bar = _styles.ResolveEx(grid, "ScrollViewer.VerticalScrollBarVisibility", inheritable: false);
         var assumedBar = !(bar.IsValue && IsOneOf(bar.Value, "Disabled", "Hidden"));
 
-        var outer = OuterWidth(grid, 1);
+        var outer = OuterWidth(grid, depth + 1);
         if (outer.Status != WidthStatus.Known)
-            return (null, outer.Status == WidthStatus.NoDeclaredLimit ? WidthStatus.NoDeclaredLimit : WidthStatus.Unmeasurable,
-                outer.Status == WidthStatus.NoDeclaredLimit ? "the DataGrid sizes to its columns" : $"the DataGrid's own width is not known ({outer.Reason})",
-                false);
+            return No(outer.Status == WidthStatus.NoDeclaredLimit ? WidthStatus.NoDeclaredLimit : WidthStatus.Unmeasurable,
+                outer.Status == WidthStatus.NoDeclaredLimit ? "the DataGrid sizes to its columns" : $"the DataGrid's own width is not known ({outer.Reason})");
 
         var specs = new List<ColumnSpec>();
-        var index = -1;
+        var index = new Dictionary<XElement, int>();
         foreach (var c in holder.Elements())
         {
             if (c.Name.LocalName.Contains('.', StringComparison.Ordinal)) continue;
@@ -1329,31 +1758,30 @@ public sealed class WidthResolver
             var min = _styles.ResolveEx(c, "MinWidth", inheritable: false);
             var max = _styles.ResolveEx(c, "MaxWidth", inheritable: false);
             if (w.IsUnreadable || min.IsUnreadable || max.IsUnreadable)
-                return (null, WidthStatus.Unmeasurable, $"a width of another column (<{c.Name.LocalName}>) is not statically readable", false);
+                return No(WidthStatus.Unmeasurable, $"a width of another column (<{c.Name.LocalName}>) is not statically readable");
             double minPx = 0, maxPx = double.PositiveInfinity;
             if (min.IsValue && !TryLength(min.Value, out minPx))
-                return (null, WidthStatus.Unmeasurable, $"MinWidth=\"{min.Value}\" on <{c.Name.LocalName}> is not readable", false);
+                return No(WidthStatus.Unmeasurable, $"MinWidth=\"{min.Value}\" on <{c.Name.LocalName}> is not readable");
             if (max.IsValue && !TryLength(max.Value, out maxPx))
-                return (null, WidthStatus.Unmeasurable, $"MaxWidth=\"{max.Value}\" on <{c.Name.LocalName}> is not readable", false);
+                return No(WidthStatus.Unmeasurable, $"MaxWidth=\"{max.Value}\" on <{c.Name.LocalName}> is not readable");
 
             var text = w.IsValue ? w.Value!.Trim() : "SizeToHeader";
             var spec = GridSolver.ParseLength(text, minPx, maxPx);
             // ⚠ 依儲存格內容長的欄（Auto／SizeToCells）：寬度取決於執行期的資料。拿 MaxWidth 當上限算得出一個「最壞情況」，
             //   但那會在來源語言報出只有資料夠長時才發生的溢出（QuillNest 的工作量模板實測冒出 1 筆）—— 維持不知道。
             if (spec.Kind == ColumnKind.Fixed || spec.Kind == ColumnKind.Star) specs.Add(spec);
-            else return (null, WidthStatus.Unmeasurable,
-                $"another column (<{c.Name.LocalName}> Width=\"{text}\") sizes to its content, which only exists at run time", false);
+            else return No(WidthStatus.Unmeasurable,
+                $"another column (<{c.Name.LocalName}> Width=\"{text}\") sizes to its content, which only exists at run time");
 
-            if (ReferenceEquals(c, column)) index = specs.Count - 1;
+            index[c] = specs.Count - 1;
         }
-        if (index < 0) return (null, WidthStatus.Unmeasurable, "the column is not in its DataGrid's columns", false);
 
         var area = outer.Px - (border.IsSet ? border.Sum : DefaultDataGridBorder) - (assumedBar ? _chrome.ScrollBarWidth : 0);
         var widths = new double[specs.Count];
         for (var i = 0; i < specs.Count; i++)
             if (specs[i].Kind == ColumnKind.Fixed) widths[i] = GridSolver.Clamp(specs[i], specs[i].Value);
         GridSolver.DistributeStars(specs, widths, area);
-        return (widths[index], WidthStatus.Known, "", assumedBar);
+        return new StarSplit(widths, index, WidthStatus.Known, "", assumedBar);
     }
 
     /// <summary>WPF 預設 DataGrid 的 BorderThickness（1）左右合計。</summary>
@@ -1628,6 +2056,17 @@ public sealed class WidthResolver
     /// 候選裡的 null 代表「那一份沒換範本」，用預設範本的表值去比。
     /// </summary>
     private (double? Chrome, string Why, double Trailing) AgreedTemplateChrome(
+        XElement control, TemplateInfo template, bool header, Func<InsetResult> byDefaultTemplate)
+    {
+        // 最外層的一次判斷（範本裡的控制項再判斷時已經在裡面）：範本計算的預算從這裡起算（見 TemplateBudget）
+        if (_inTemplateSession) return AgreedTemplateChromeCore(control, template, header, byDefaultTemplate);
+        _inTemplateSession = true;
+        _templateEvaluations = 0;
+        try { return AgreedTemplateChromeCore(control, template, header, byDefaultTemplate); }
+        finally { _inTemplateSession = false; }
+    }
+
+    private (double? Chrome, string Why, double Trailing) AgreedTemplateChromeCore(
         XElement control, TemplateInfo template, bool header, Func<InsetResult> byDefaultTemplate)
     {
         var alternatives = template.Alternatives ?? [template.Template];
@@ -1936,6 +2375,57 @@ public sealed class WidthResolver
         var key = (template, signature.Append(header ? "H" : "C").Append(placement).ToString());
         if (!itemsDependent && _templateChrome.TryGetValue(key, out var cached)) return cached;
 
+        // ⚠ 資安稽核 F28（後半）：側邊標籤列的寬度取決於這個 TabControl 自己的標籤，所以不進 _templateChrome（鍵裡沒有控制項），
+        //   以前每個經過它的位置都重算一次。連同控制項本身一起備忘就是精確的（一次 Rescan 裡標籤不變；範本深度也在鍵裡）。
+        if (itemsDependent && Cacheable(control))
+            return Memo(_sideTemplates, (template, key.Item2, control, _templateDepth), () => EvaluateTemplate(control, clone, presenter));
+
+        var before = Tally();
+        var settled = _settled;
+        var refusals = _refusals;
+        var result = EvaluateTemplate(control, clone, presenter);
+
+        // 預算擋掉過東西的結果是那一次的情境，不存（見 TemplateBudget）
+        if (!itemsDependent && _refusals == refusals)
+        {
+            _templateChrome[key] = result;
+            // 控制項在真的文件裡（鍵是穩定的）：之後誰再算到這裡都會命中，這一次查的字串不會再查第二次（見「快取」一節）。
+            // 控制項在複本裡時鍵含複本文件，換一個複本就不會命中 —— 那些查詢照樣算進外面的備忘。
+            if (Cacheable(control))
+            {
+                var after = Tally();
+                _settled = (settled.Lookups + after.Lookups - before.Lookups, settled.Misses + after.Misses - before.Misses);
+            }
+        }
+        return result;
+    }
+
+    private readonly Dictionary<(XElement Template, string Signature, XElement Control, int TemplateDepth), Memoized<(double? Chrome, string Why, double Trailing)>> _sideTemplates = [];
+
+    /// <summary>
+    /// 一次最外層的範本內距判斷（<see cref="AgreedTemplateChrome"/>）最多實際算幾個範本 —— 這是**上限**，不是備忘。
+    ///
+    /// ⚠ 資安稽核 F28：同一個樣式可以有任意多份定義，每份都要算；範本裡的控制項又有它自己的好幾份……最多三層，
+    ///   就是 A + A² + A³ 次範本計算（A=150 時三百多萬次），而且每個檔案、每個資源範圍都重來。複本裡的結果天生不能共用
+    ///   （範本內容的資源從複本往上找，不同的外層範本給的環境不同），所以只能設上限。
+    ///   語料 55 個專案實測：一次判斷最多算 6 個範本（handycontrol），一般是 1–3 個；一個樣式最多 9 份定義
+    ///   （avalondock 的 9 套主題）。上限取 1024：就算 9 套主題、三層全部巢狀（9 + 81 + 729 = 819）也還在裡面。
+    ///   超過就是「量不到」，原因寫明是上限；結果只在這種情形下改變，而且一律往保守的方向（內距不知道 → 擋路者）。
+    ///   一次判斷的工作量因此有上限（最多 1024 次範本計算），不再是 A³。
+    /// </summary>
+    private const int TemplateBudget = 1024;
+
+    private bool _inTemplateSession;
+    private int _templateEvaluations;
+
+    private (double? Chrome, string Why, double Trailing) EvaluateTemplate(XElement control, XElement clone, XElement presenter)
+    {
+        if (++_templateEvaluations > TemplateBudget)
+        {
+            _refusals++;
+            return (null, $"evaluating it takes more than {TemplateBudget} nested template evaluations (a safety limit)", 0);
+        }
+
         (double?, string, double) result;
         _templateDepth++;
         try
@@ -1943,6 +2433,7 @@ public sealed class WidthResolver
             var frame = new XElement(XName.Get("Border", WpfNamespace), new XAttribute("Width", "10000"), clone);
             frame.AddAnnotation(new StyleIndex.LexicalContinuation(control));   // 範本內容的資源從控制項的位置往上找
             var doc = new XDocument(frame);
+            doc.AddAnnotation(new TemplateClone());   // 框寬下面會改：複本裡的元素不進快取
             if (control.Document?.Annotation<SourceFile>() is { } file) doc.AddAnnotation(file);
             if (control.Document?.Annotation<ExternalTheme>() is { } theme) doc.AddAnnotation(theme);
 
@@ -1968,7 +2459,6 @@ public sealed class WidthResolver
         }
         finally { _templateDepth--; }
 
-        if (!itemsDependent) _templateChrome[key] = result;
         return result;
     }
 
@@ -2360,7 +2850,7 @@ public sealed class WidthResolver
                     // 把根因帶出來：「Grid 自己的寬度算不出來」對使用者沒有用，他要知道是哪個東西擋住的
                     : own.Reason), null);
 
-        var result = new GridSolver(_measurer, _styles).Solve(grid, child, own.Px, depth);
+        var result = new GridSolver(new CachedMeasurer(this), _styles, this).Solve(grid, child, own.Px, depth);
         return result.Width is null
             ? (new GridSolveResult(null, $"Auto/* Grid column: {result.Reason}"), null)
             : (result, own);
@@ -2427,8 +2917,17 @@ public sealed class WidthResolver
         return total > 0 ? (GridState.Fixed, $"column {col}", total) : (GridState.Flexible, "zero-width column", 0);
     }
 
-    /// <summary>每一欄的固定寬度；Auto／星號／帶 Min/Max 限制的是 null（交給求解器）。</summary>
+    /// <summary>每一欄的固定寬度；Auto／星號／帶 Min/Max 限制的是 null（交給求解器）。一個 Grid 讀一次（只讀屬性與資源）。</summary>
     private List<double?> ColumnWidths(XElement grid)
+    {
+        if (!Cacheable(grid)) return ReadColumnWidths(grid);
+        if (!_columnWidths.TryGetValue(grid, out var widths)) _columnWidths[grid] = widths = ReadColumnWidths(grid);
+        return widths;
+    }
+
+    private readonly Dictionary<XElement, List<double?>> _columnWidths = [];
+
+    private List<double?> ReadColumnWidths(XElement grid)
     {
         var result = new List<double?>();
 

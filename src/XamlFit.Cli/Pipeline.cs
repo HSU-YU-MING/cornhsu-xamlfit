@@ -48,7 +48,7 @@ internal static class Pipeline
         var fonts = CommonOptions.LoadFonts(opts, out var fontError);
         if (fontError is not null)
         {
-            Console.Error.WriteLine(fontError);
+            Console.Error.WriteLine(fontError);   // LoadFonts 已經逃掉了路徑與例外訊息（兩個都可能來自 PR）
             exitCode = 2;
             return null;
         }
@@ -157,8 +157,8 @@ internal static class Pipeline
             {
                 // 對不到任何檔是**輸入錯誤**，不是「那就都不報」：路徑打錯會得到 0 個文字位置，
                 // 而那在這支工具是 exit 3（結果不可信）—— 看起來像專案沒有文字，而不是旗標打錯了
-                Console.Error.WriteLine($"--only matched no XAML file under {opts.Root}: " +
-                                        string.Join(", ", unmatched.Select(u => $"'{u}'")));
+                Console.Error.WriteLine($"--only matched no XAML file under {CheckDiagnostics.ConsoleSafe(opts.Root!)}: " +
+                                        CheckDiagnostics.ConsoleSafe(string.Join(", ", unmatched.Select(u => $"'{u}'"))));
                 exitCode = 2;
                 return null;
             }
@@ -236,9 +236,11 @@ internal static class Pipeline
         var unmeasured = scan.ExternalThemes.Where(t => t.Profile is null).DistinctBy(t => (t.Theme, t.Scope)).ToList();
         foreach (var theme in unmeasured)
         {
+            // ⚠ Scope 是掃描到的檔名或資料夾名（PR 取得到名字）：跟同一行的 Theme、DeclaredIn 一樣逃掉（2026-12-25 稽核 F1）
+            var safeScope = CheckDiagnostics.ConsoleSafe(theme.Scope);
             var scope = theme.Scope.Length == 0 ? L.Note("every scanned file")
-                : theme.Scope.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase) ? theme.Scope
-                : L.Note($"files under {theme.Scope}");
+                : theme.Scope.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase) ? safeScope
+                : L.Note($"files under {safeScope}");
             var note = theme.ProfileNote is { } n && n != "not measured" ? $" ({CheckDiagnostics.ConsoleSafe(n)})" : "";
             Console.Error.WriteLine(
                 L.Note($"  !! external theme '{CheckDiagnostics.ConsoleSafe(theme.Theme)}' (merged in {CheckDiagnostics.ConsoleSafe(theme.DeclaredIn)}) restyles standard controls in {scope}{note}."));
@@ -342,13 +344,22 @@ internal static class Pipeline
             // ⚠ 不替使用者建立目錄。路徑打錯（或被 shell 解讀成別的地方）時，
             //   默默在別處建出一棵目錄樹比直接說「那個目錄不存在」糟得多 ——
             //   實測在 Git Bash 下 /tmp/x/out.json 會被當成目前磁碟根目錄底下的 tmp/x。
+            // ⚠ 寫之前先問路徑上有沒有符號連結（2026-12-25 稽核 F21）：`--sarif fit.sarif` 寫在 checkout 裡，
+            //   PR 可以把 fit.sarif 換成指向 runner 上任何檔案的連結（File.WriteAllText 跟著連結走，懸空的連結還會把目標建出來），
+            //   之後的步驟執行那個檔就是執行報告的內容。Action 寫在 $RUNNER_TEMP，PR 碰不到，不受影響。
+            if (XamlFit.Core.PathLinks.FirstLink(path) is { } link)
+            {
+                Console.Error.WriteLine($"cannot write {CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(link)} is a symbolic link — " +
+                                        "refusing to write through it (a link in the checkout can point anywhere); write the report somewhere else");
+                return false;
+            }
             File.WriteAllText(path, content);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
                                        or ArgumentException or System.Security.SecurityException)
         {
-            Console.Error.WriteLine($"cannot write {path}: {ex.Message}");
+            Console.Error.WriteLine($"cannot write {CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(ex.Message)}");
             return false;
         }
     }

@@ -89,6 +89,18 @@ public class GridPanelTests
     }
 
     [Fact]
+    public void A_column_count_past_the_limit_leaves_the_panel_unknown()
+    {
+        // ⚠ 資安稽核 F40：ColumnCount="2147483647" 讓改寫建二十億個欄定義。超過上限跟讀不出來一樣：不改寫、不猜。
+        //   只測上限多一（舊版在這裡不會耗盡記憶體，只會答錯 —— 測試失敗而不是測試程序死掉）
+        var atLimit = Scan($"<c:GridEx ColumnCount=\"{GridPanel.MaxColumns}\" AutoLayoutColumns=\"2\"><TextBlock Text=\"AAAA\"/><TextBlock Text=\"BB\"/></c:GridEx>");
+        Assert.Equal(WidthStatus.Known, Site(atLimit, "BB").Width.Status);
+
+        var past = Scan($"<c:GridEx ColumnCount=\"{GridPanel.MaxColumns + 1}\" AutoLayoutColumns=\"2\"><TextBlock Text=\"AAAA\"/><TextBlock Text=\"BB\"/></c:GridEx>");
+        Assert.Equal(WidthStatus.Unmeasurable, Site(past, "BB").Width.Status);
+    }
+
+    [Fact]
     public void Without_a_declaration_the_panel_stays_unknown()
     {
         // 不內建任何第三方類別的語意：別的專案的 GridEx 可能完全不一樣

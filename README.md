@@ -657,7 +657,7 @@ error (exit 2).
 | 0 | pass |
 | 1 | findings at or above the gate (`--fail-on fail` by default) |
 | 2 | usage, config or input error |
-| 3 | **result not trustworthy** — almost none of the XAML is WPF (under 10% of the files), the share of XAML files that parsed is below `--min-coverage`, a `.resx`/`.resw` this run needed could not be parsed, no localizable text sites at all, resolution below `--min-coverage`, nothing measured, translations present but not one translated string measured, or a whole culture that could not be measured |
+| 3 | **result not trustworthy** — almost none of the XAML is WPF (under 10% of the files), the share of XAML files that parsed is below `--min-coverage`, a `.resx`/`.resw` this run needed could not be parsed, no localizable text sites at all, resolution below `--min-coverage`, nothing measured, translations present but not one translated string measured, a whole culture that could not be measured, or more than 500 languages for `check` to measure (pick some with `--culture`) |
 
 ## `resources` — string tables on their own
 
