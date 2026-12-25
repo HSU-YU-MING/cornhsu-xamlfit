@@ -140,6 +140,28 @@ jobs:
           grep -F "fail-on must be 'fail', 'warn' or empty" "$RUNNER_TEMP/xamlfit-refused.txt" || { echo "failed, but not because of fail-on"; exit 1; }
           test ! -e "$RUNNER_TEMP/xamlfit-tool" || { echo "the tool was installed before the input was refused"; exit 1; }
 
+      # working-directory（或它上面某一層）是 PR 放的連結：進去之後 CLI 已經在連結的另一邊，要在 cd 之前擋
+      - name: Make a linked working-directory
+        run: |
+          mkdir -p linked-parent
+          ln -s ../samples linked-parent/samples
+      - name: A linked working-directory is refused
+        id: linkedwd
+        continue-on-error: true
+        uses: ./
+        with:
+          root: demo
+          working-directory: linked-parent/samples
+          upload-report: false
+      - name: The linked working-directory failed the step
+        env:
+          OUTCOME: ${{ steps.linkedwd.outcome }}
+        run: |
+          rm -rf -- linked-parent
+          test "$OUTCOME" = failure || { echo "expected a linked working-directory to be refused, got $OUTCOME"; exit 1; }
+          grep -F "working-directory goes through a symbolic link or junction" "$RUNNER_TEMP/xamlfit-refused.txt" || { echo "failed, but not because of the link"; exit 1; }
+          test ! -e "$RUNNER_TEMP/xamlfit-tool" || { echo "the tool was installed before the input was refused"; exit 1; }
+
       # version 以 - 開頭會被 dotnet tool install 當成旗標
       - name: A version that starts with - is refused
         id: badversion

@@ -156,6 +156,25 @@ runs:
             *) refuse "${pair%%=*} must be 'true' or 'false'" ;;
           esac
         done
+        # working-directory 是 PR 的 checkout 裡的資料夾：PR 可以把它（或它上面某一層）換成連結。
+        # 進去之後 CLI 看到的目前資料夾已經是連結的另一邊，它自己的檢查查不到 —— 所以在 cd 之前、由上往下每一層都問一次。
+        # 在 workspace 外面的絕對路徑是 workflow 自己指的，只看它自己（2026-12-25 PR #76 的自動安全審查）
+        wd="${XF_WORKDIR//\\//}"; ws="${GITHUB_WORKSPACE//\\//}"
+        while [ "${#wd}" -gt 1 ] && [ "${wd%/}" != "$wd" ]; do wd="${wd%/}"; done   # 結尾有 / 時 [ -L ] 不成立
+        case "$wd" in
+          "$ws"/*) base="$ws"; rel="${wd#"$ws"/}" ;;
+          /* | [A-Za-z]:*) base=""; rel=""; [ -L "$wd" ] && refuse "working-directory is a symbolic link or junction (give the real path)" ;;
+          *) base="."; rel="$wd" ;;
+        esac
+        if [ -n "$base" ]; then
+          p="$base"
+          IFS='/' read -ra parts <<< "$rel"
+          for part in "${parts[@]}"; do
+            if [ -z "$part" ] || [ "$part" = "." ]; then continue; fi
+            p="$p/$part"
+            if [ -L "$p" ]; then refuse "working-directory goes through a symbolic link or junction ($p); give the real path"; break; fi
+          done
+        fi
         if [ "$bad" -ne 0 ]; then exit 2; fi
 
     - name: Setup .NET

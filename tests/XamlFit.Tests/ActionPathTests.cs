@@ -170,6 +170,88 @@ public class ActionPathTests
     /// <summary>Output：stdout 接 stderr；JqArgs：stub 記到的 --arg；Report：跑完之後那個報告檔的內容。</summary>
     private sealed record StepRun(int Exit, string Output, string JqArgs, string Report);
 
+    /// <summary>
+    /// 2026-12-25 PR #76 的自動安全審查：working-directory（或它上面某一層）是 PR 放的連結時，
+    /// cd 進去之後 CLI 已經在連結的另一邊、自己的檢查查不到 —— Validate inputs 要在裝之前擋。
+    /// Windows 上建不了符號連結時用 junction（Git Bash 的 [ -L ] 也認得）。
+    /// </summary>
+    [Theory]
+    [InlineData("{ws}/lnk", true)]
+    [InlineData("{ws}/lnk/", true)]
+    [InlineData("{ws}/lnk/sub", true)]
+    [InlineData("{ws}/real", false)]
+    [InlineData("{ws}/real/", false)]
+    [InlineData("{ws}", false)]
+    [InlineData("{out}/../ws/lnk", true)]     // workspace 外面的絕對路徑只看自己：它自己就是那個連結
+    [InlineData("{out}/../ws/lnk/", true)]    // 結尾有 / 時 [ -L ] 不成立，要先去掉
+    public void Validate_refuses_a_working_directory_that_goes_through_a_link(string spelling, bool refused)
+    {
+        var temp = Directory.CreateTempSubdirectory("xf-wd").FullName;
+        try
+        {
+            var ws = Directory.CreateDirectory(Path.Combine(temp, "ws")).FullName;
+            var outside = Directory.CreateDirectory(Path.Combine(temp, "out")).FullName;
+            Directory.CreateDirectory(Path.Combine(outside, "sub"));
+            Directory.CreateDirectory(Path.Combine(ws, "real"));
+            if (!TryDirLink(Path.Combine(ws, "lnk"), outside)) return;
+
+            string Unix(string p) => p.Replace('\\', '/');
+            var wd = spelling.Replace("{ws}", Unix(ws)).Replace("{out}", Unix(outside));
+            var r = Run("Validate inputs", Unix(ws), wd, ".", "unused.txt", "", env: new Dictionary<string, string>
+            {
+                ["XF_ARTIFACT_NAME"] = "xamlfit-report",
+                ["XF_PSEUDO"] = "false",
+                ["XF_COMMENT"] = "true",
+                ["XF_UPLOAD_REPORT"] = "true",
+                ["XF_SARIF"] = "false",
+            }, readBack: "xamlfit-refused.txt");
+            if (refused)
+            {
+                Assert.True(r.Exit == 2, r.Output);
+                Assert.Contains("working-directory", r.Report, StringComparison.Ordinal);
+                Assert.Contains("symbolic link or junction", r.Report, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.True(r.Exit == 0, r.Output);
+                Assert.Equal("", r.Report);
+            }
+        }
+        finally
+        {
+            try
+            {
+                var link = Path.Combine(temp, "ws", "lnk");
+                if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);   // 先拿掉連結本身：遞迴刪除碰到 junction 會被拒
+                Directory.Delete(temp, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>資料夾連結：先試符號連結，Windows 上建不了時改用 junction（不需要權限）。都不行就印出來、不算通過。</summary>
+    private static bool TryDirLink(string link, string target)
+    {
+        try { Directory.CreateSymbolicLink(link, target); return true; }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var p = Process.Start(new ProcessStartInfo("cmd.exe")
+                {
+                    ArgumentList = { "/c", "mklink", "/J", link, target },
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                })!;
+                p.WaitForExit();
+                if (p.ExitCode == 0 && Directory.Exists(link)) return true;
+            }
+            Console.Error.WriteLine("ActionPathTests: 這台機器建不了資料夾連結，working-directory 的連結檢查沒有被真的驗證到。");
+            return false;
+        }
+    }
+
     private static StepRun Run(string step, string workspace, string workingDirectory, string root, string reportName, string report, bool stubJq = false,
         IReadOnlyDictionary<string, string>? env = null, string? readBack = null)
     {

@@ -101,4 +101,76 @@ public class PathLinksTests : IDisposable
         if (!TryLink(() => File.CreateSymbolicLink(Path.Combine(_root, "src", "Directory.Build.props"), outsideProps), "連結的上層 props")) return;
         Assert.DoesNotContain("9.9.9", XamlScanner.PackageVersions(app, "MahApps.Metro"));
     }
+
+    // ───── 沒指定 anchor：目前的資料夾與 checkout（PR #76 的自動安全審查） ─────
+
+    /// <summary>資料夾連結：先試符號連結，Windows 上建不了時改用 junction（不需要權限，LinkTarget 一樣看得到）。</summary>
+    private static bool TryDirLink(string link, string target, string what)
+    {
+        try { Directory.CreateSymbolicLink(link, target); return true; }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+                {
+                    ArgumentList = { "/c", "mklink", "/J", link, target },
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                })!;
+                p.WaitForExit();
+                if (p.ExitCode == 0 && Directory.Exists(link)) return true;
+            }
+            Console.Error.WriteLine($"PathLinksTests: 這台機器建不了資料夾連結，「{what}」沒有被真的驗證到。");
+            return false;
+        }
+    }
+
+    [Fact]
+    public void A_report_beside_the_working_directory_in_the_checkout_is_checked_from_the_checkout()
+    {
+        // Action 的 working-directory: sub 配 --sarif ../reports/r.json：路徑在目前的資料夾外面，以前只看最後一段
+        Directory.CreateDirectory(Path.Combine(_root, ".git"));
+        var cwd = Directory.CreateDirectory(Path.Combine(_root, "sub")).FullName;
+        var reports = Path.Combine(_root, "reports");
+        if (!TryDirLink(reports, _outside, "checkout 裡的報告資料夾連結")) return;
+
+        Assert.Equal(reports, PathLinks.FirstLinkFrom(Path.Combine(reports, "r.json"), cwd));
+    }
+
+    [Fact]
+    public void Without_a_checkout_a_path_outside_the_working_directory_only_checks_itself()
+    {
+        // 找不到 .git：不知道那些資料夾是誰放的（macOS 的 /tmp），照舊只看最後一段
+        var cwd = Directory.CreateDirectory(Path.Combine(_root, "sub")).FullName;
+        var reports = Path.Combine(_root, "reports");
+        if (!TryDirLink(reports, _outside, "checkout 外的報告資料夾連結")) return;
+
+        Assert.Null(PathLinks.FirstLinkFrom(Path.Combine(reports, "r.json"), cwd));
+    }
+
+    [Fact]
+    public void A_plain_checkout_has_no_link_from_anywhere()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".git"));
+        var cwd = Directory.CreateDirectory(Path.Combine(_root, "sub")).FullName;
+        Directory.CreateDirectory(Path.Combine(_root, "reports"));
+
+        Assert.Null(PathLinks.FirstLinkFrom(Path.Combine(_root, "reports", "r.json"), cwd));
+        Assert.Equal(_root, PathLinks.CheckoutAbove(Path.Combine(_root, "reports", "r.json")));
+        Assert.Equal(_root, PathLinks.CheckoutAbove(_root));
+    }
+
+    [Fact]
+    public void Finding_the_checkout_does_not_look_through_a_link()
+    {
+        // 連結的另一邊有 .git：不能把它當成 checkout（那是 PR 放的連結，從下往上用 Directory.Exists 問就穿過去了）
+        Directory.CreateDirectory(Path.Combine(_outside, ".git"));
+        var link = Path.Combine(_root, "lnk");
+        if (!TryDirLink(link, _outside, "通往有 .git 的資料夾的連結")) return;
+
+        Assert.Null(PathLinks.CheckoutAbove(Path.Combine(link, "r.json")));
+        Assert.Null(PathLinks.CheckoutAbove(link));
+    }
 }

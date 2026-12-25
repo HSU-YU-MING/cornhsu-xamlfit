@@ -24,13 +24,86 @@ public static class PathLinks
     /// 檢查範圍見類別說明：在 <paramref name="anchor"/>（預設是目前的資料夾）底下時是 anchor 以下的每一層（含它自己），
     /// 不在底下時只看它自己。不存在的路徑不是連結（回 null，讓呼叫端照原本的方式說「找不到」）。
     /// </summary>
-    public static string? FirstLink(string path, string? anchor = null)
+    public static string? FirstLink(string path, string? anchor = null) =>
+        anchor is not null ? FirstLinkUnder(path, anchor) : FirstLinkFrom(path, Directory.GetCurrentDirectory());
+
+    /// <summary>
+    /// 沒指定 anchor 時的版本：目前的資料夾、與這個路徑所在的 checkout（往上**最外層**有 <c>.git</c> 的資料夾）
+    /// 兩個裡包含這個路徑的最外層那一個當 anchor。
+    /// </summary>
+    /// <remarks>
+    /// ⚠ 2026-12-25 PR #76 的自動安全審查：只拿目前的資料夾當 anchor 的話，路徑在它外面就只看最後一段 ——
+    ///   Action 的 <c>working-directory: sub</c> 配 <c>--sarif ../reports/r.json</c>，PR 把 <c>reports/</c> 換成連結就寫穿過去。
+    ///   checkout 也是 repo 放的，所以它底下每一層都查。取最外層、不取最近的：最近的那個可能是 PR 自己放的 <c>.git</c> 檔。
+    ///   找不到 <c>.git</c> 就照舊（不知道那些資料夾是誰放的，例如 macOS 的 <c>/tmp</c>）。
+    /// </remarks>
+    internal static string? FirstLinkFrom(string path, string workingDirectory)
+    {
+        string full, cwd;
+        try
+        {
+            full = Trim(Path.GetFullPath(path));
+            cwd = Trim(Path.GetFullPath(workingDirectory));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException
+                                       or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
+        string? anchor = null;
+        foreach (var c in new[] { cwd, CheckoutAbove(full) })
+            if (c is not null && IsUnder(c, full) && (anchor is null || c.Length < anchor.Length))
+                anchor = c;
+        return anchor is not null ? FirstLinkUnder(full, anchor) : IsLink(full) ? full : null;
+    }
+
+    /// <summary>
+    /// 這個路徑上面最外層有 <c>.git</c>（資料夾、檔、或連結）的那一層；沒有就 null。
+    /// **由上往下**找、碰到第一個連結就停 —— 不能從下往上用 Directory.Exists 問：那會穿過 PR 放的連結（指向 UNC 的話當場連出去）。
+    /// </summary>
+    internal static string? CheckoutAbove(string full)
+    {
+        var sep = Path.DirectorySeparatorChar;
+        var root = Path.GetPathRoot(full) ?? "";
+        for (var i = root.Length; i < full.Length; i++)
+        {
+            if (full[i] != sep && full[i] != Path.AltDirectorySeparatorChar) continue;
+            var level = full[..i];
+            if (level.Length > root.Length && IsLink(level)) return null;   // 這一層以下都在連結的另一邊
+            if (HasGit(level.Length == 0 ? root : level)) return Trim(level.Length == 0 ? root : level);
+        }
+        return full.Length > root.Length && !IsLink(full) && HasGit(full) ? full : null;   // 路徑本身就是 checkout
+
+        static bool HasGit(string dir)
+        {
+            var git = Path.Combine(dir, ".git");
+            try
+            {
+                var info = new FileInfo(git);
+                return info.LinkTarget is not null || (int)info.Attributes != -1;   // 存在（資料夾或檔）；不跟連結
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+                                           or NotSupportedException or System.Security.SecurityException)
+            {
+                return false;
+            }
+        }
+    }
+
+    private static bool IsUnder(string top, string full)
+    {
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var sep = Path.DirectorySeparatorChar;
+        return string.Equals(full, top, cmp) || full.StartsWith(top.EndsWith(sep) ? top : top + sep, cmp);
+    }
+
+    private static string? FirstLinkUnder(string path, string anchor)
     {
         string full, top;
         try
         {
             full = Trim(Path.GetFullPath(path));
-            top = Trim(Path.GetFullPath(anchor ?? Directory.GetCurrentDirectory()));
+            top = Trim(Path.GetFullPath(anchor));
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException
                                        or IOException or UnauthorizedAccessException or System.Security.SecurityException)
