@@ -86,6 +86,7 @@ public static class PathLinks
         var sep = Path.DirectorySeparatorChar;
         var root = Path.GetPathRoot(full) ?? "";
         string? unknown = null;
+        var walk = new LinkWalk(ReadLink, isRemoteTarget ?? IsRemoteTarget, workingDirectory);   // 整條路共用一份工作量上限
         for (var i = root.Length; i < full.Length; i++)
         {
             if (full[i] != sep && full[i] != Path.AltDirectorySeparatorChar) continue;
@@ -96,7 +97,7 @@ public static class PathLinks
                 if (workingDirectory is not null && IsUnder(level, workingDirectory)) continue;
                 unknown ??= level;
                 // 連到網路上（這一跳或它指向的路徑上任何一跳）：一探就連出去，不往下，而且回報的是**這一個**
-                if (IsRemoteLink(level, isRemoteTarget)) return (null, unknown, level);
+                if (walk.Physical(level) is null) return (null, unknown, level);
                 continue;
             }
             if (HasGit(level.Length == 0 ? root : level)) return (Trim(level.Length == 0 ? root : level), unknown, null);
@@ -158,59 +159,144 @@ public static class PathLinks
     }
 
     /// <summary>
-    /// 往下探這個連結會不會連到網路上（UNC、裝置路徑）。讀連結內容本身不會連出去，往下探才會。讀不到、或跳太多次，也當成會。
+    /// 往下探這個連結會不會連到網路上（UNC、裝置路徑、網路磁碟機）。讀連結內容本身不會連出去，往下探才會。
+    /// 讀不到、連結太多、解析方式有兩種答案，也當成會（往拒絕那邊錯）。
     /// </summary>
     /// <remarks>
-    /// ⚠ 第五輪審查：只看這一跳的目標不夠。本機的連結可以指向一個**經過**另一個連結的路徑（<c>a → /x/b/c</c>，<c>/x/b → \\server\s</c>），
-    ///   目標的字面看起來是本機的，往下探時作業系統一路解到 UNC。所以目標路徑上的每一層都由上往下問一次
-    ///   （先確認上面那層不連出去，才碰下面那層），是連結就再照這個規則問它。
     /// <paramref name="isRemoteTarget"/> 只給測試用：Windows 上沒有權限建指向 UNC 的連結，junction 也不能指向網路，
     ///   所以測試拿一個本機的資料夾名字當「網路上」，驗的是逐跳的走法。
     /// </remarks>
     internal static bool IsRemoteLink(string link, Func<string, bool>? isRemoteTarget = null) =>
-        LeadsRemote(link, isRemoteTarget ?? IsRemoteTarget, 0);
+        new LinkWalk(ReadLink, isRemoteTarget ?? IsRemoteTarget, null).Physical(link) is null;
 
-    private const int MaxLinkHops = 32;
+    private static string? ReadLink(string path) => new FileInfo(path).LinkTarget;
 
-    private static bool LeadsRemote(string link, Func<string, bool> remote, int hops)
+    /// <summary>
+    /// 照作業系統的方式把一個路徑一段一段走成實體路徑，途中每一個連結的目標都先問過才往下走。
+    /// </summary>
+    /// <remarks>
+    /// 2026-12-25 PR #76 第五、六輪自動審查，每一條都是一個實際放得過去的寫法：
+    /// <list type="bullet">
+    /// <item>**目標路徑上的每一層也要走**：<c>a → /x/b/c</c>、<c>/x/b → \\server\s</c>，只看第一跳的字面看不出來。</item>
+    /// <item>**相對的目標對著實體的資料夾解，不是寫出來的那個**：經過 <c>hop → /r/a/b/mid</c> 之後，<c>mid/x → ../s</c>
+    ///   指的是 <c>/r/a/b/s</c>，照寫出來的 <c>hop/x</c> 解會得到 <c>/r/s</c>。所以 <c>..</c> 在走的時候才套到目前的實體路徑上。</item>
+    /// <item>**<c>..</c> 兩種解法都問**：POSIX 在實體路徑上退一層，.NET 的 <c>GetFullPath</c>（與 Windows 處理相對連結時）照字面先消掉。
+    ///   兩種都要不連出去；兩種走到不同的地方時不知道作業系統會用哪一個，當成會連出去。</item>
+    /// <item>**限的是總工作量，不是深度**：每個連結只問一次（快取），整條路最多 <see cref="MaxLinks"/> 個不同的連結。
+    ///   只限深度的話，每一層的目標都經過下一層兩次，32 層就是 2^32 次。</item>
+    /// </list>
+    /// <paramref name="trustedUnder"/>：在這個資料夾上面（含它自己）的連結是機器層級的（作業系統本來就穿過它才到得了目前的資料夾），
+    /// 照走、不問它連不連出去。
+    /// </remarks>
+    internal sealed class LinkWalk(Func<string, string?> readLink, Func<string, bool> isRemoteTarget, string? trustedUnder)
     {
-        if (hops > MaxLinkHops) return true;   // 連結繞圈或串太長：不知道會到哪裡
-        string? target;
-        string resolved;
-        try
-        {
-            target = new FileInfo(link).LinkTarget;
-            if (target is null) return false;
-            if (remote(target)) return true;
-            resolved = Trim(Path.GetFullPath(target, Path.GetDirectoryName(link) ?? link));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
-                                       or PathTooLongException or System.Security.SecurityException)
-        {
-            return true;
-        }
-        if (remote(resolved)) return true;
+        internal const int MaxLinks = 64;
+        private int _links;
+        private readonly Dictionary<string, string?> _seen =
+            new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
-        var sep = Path.DirectorySeparatorChar;
-        var root = Path.GetPathRoot(resolved) ?? "";
-        for (var i = root.Length; i <= resolved.Length; i++)
+        /// <summary>讀了幾次連結內容（測試用：確認同一個連結不會被問很多次）。</summary>
+        internal int Reads { get; private set; }
+
+        /// <summary>這個完整路徑的實體路徑；走到它會碰到網路上的位置（或不知道會不會）→ null。</summary>
+        internal string? Physical(string path) => Walk(path, 0);
+
+        private string? Walk(string abs, int depth)
         {
-            if (i < resolved.Length && resolved[i] != sep && resolved[i] != Path.AltDirectorySeparatorChar) continue;
-            var level = resolved[..i];
-            if (level.Length <= root.Length) continue;
-            if (IsLink(level) && LeadsRemote(level, remote, hops + 1)) return true;
+            if (depth > MaxLinks || !Path.IsPathFullyQualified(abs)) return null;
+            var root = Path.GetPathRoot(abs);
+            if (string.IsNullOrEmpty(root)) return null;
+            var cur = root;
+            foreach (var seg in abs[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                                                          StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (seg == ".") continue;
+                if (seg == "..") { cur = Path.GetDirectoryName(cur) ?? cur; continue; }
+                var next = Path.Join(cur, seg);
+                if (!_seen.TryGetValue(next, out var physical))
+                {
+                    physical = Follow(next, depth);
+                    _seen[next] = physical;
+                }
+                if (physical is null) return null;
+                cur = physical;
+            }
+            return cur;
         }
-        return false;
+
+        /// <summary><paramref name="next"/> 不是連結就是它自己；是連結就是它指到的實體路徑；會連出去或不知道 → null。</summary>
+        private string? Follow(string next, int depth)
+        {
+            string? target;
+            try
+            {
+                Reads++;
+                target = readLink(next);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+                                           or PathTooLongException or System.Security.SecurityException)
+            {
+                return null;
+            }
+            if (target is null) return next;
+            if (++_links > MaxLinks) return null;
+
+            var trusted = trustedUnder is not null && IsUnder(next, trustedUnder);
+            if (!trusted && isRemoteTarget(target)) return null;
+            if (Path.IsPathRooted(target) && !Path.IsPathFullyQualified(target)) return null;   // 磁碟相對（\x、C:x）：不知道是哪一顆
+            var joined = Path.IsPathFullyQualified(target) ? target : Path.Join(Path.GetDirectoryName(next) ?? next, target);
+            string? physical, lexical;
+            try
+            {
+                physical = Walk(joined, depth + 1);
+                lexical = Walk(Path.GetFullPath(joined), depth + 1);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return null;
+            }
+            if (trusted) return physical ?? lexical ?? joined;   // 機器層級的：照走，答案以作業系統實際用的為準
+            if (physical is null || lexical is null) return null;
+            if (isRemoteTarget(physical) || isRemoteTarget(lexical)) return null;
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return string.Equals(Trim(physical), Trim(lexical), cmp) ? physical : null;
+        }
     }
 
     /// <summary>
-    /// 連結的目標寫的是網路路徑。先把 <c>/</c> 換成 <c>\</c> 再比（第五輪審查：<c>//?/UNC/server</c> 以前沒認出來）。
+    /// 連結的目標可能連到網路上。先把 <c>/</c> 換成 <c>\</c> 再比（<c>//?/UNC/server</c>）。
+    /// Windows 上用允許清單（第六輪審查：拒絕清單漏掉 <c>GLOBALROOT</c>、裝置路徑、對應成磁碟機代號的網路分享）：
+    /// 只有相對路徑、與本機磁碟（固定、卸除式、光碟、RAM）的磁碟機代號路徑算本機；其他裝置路徑一律當成網路。
     /// Linux 上 <c>//x</c> 其實是本機路徑，當成網路是往拒絕那邊錯。
     /// </summary>
     internal static bool IsRemoteTarget(string target)
     {
         var t = target.Replace('/', '\\');
-        return t.StartsWith(@"\\", StringComparison.Ordinal) || t.Contains(@"\UNC\", StringComparison.OrdinalIgnoreCase);
+        if (t.StartsWith(@"\\?\", StringComparison.Ordinal) || t.StartsWith(@"\??\", StringComparison.Ordinal)
+            || t.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            var rest = t[4..];
+            return !(OperatingSystem.IsWindows() && IsDrivePath(rest) && IsLocalDrive(rest[0]));
+        }
+        if (t.StartsWith(@"\\", StringComparison.Ordinal)
+            || t.Contains(@"\UNC\", StringComparison.OrdinalIgnoreCase)
+            || t.Contains("GLOBALROOT", StringComparison.OrdinalIgnoreCase)) return true;
+        return OperatingSystem.IsWindows() && IsDrivePath(t) && !IsLocalDrive(t[0]);
+
+        static bool IsDrivePath(string p) => p.Length >= 2 && char.IsAsciiLetter(p[0]) && p[1] == ':';
+    }
+
+    /// <summary>這個磁碟機代號是本機的磁碟（網路磁碟機、沒有這顆、讀不到 → 不是）。</summary>
+    internal static bool IsLocalDrive(char letter)
+    {
+        try
+        {
+            return new DriveInfo(letter.ToString()).DriveType is DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>這個路徑本身是不是符號連結或 junction（不跟著它走；讀不到屬性當成是 —— 不要去碰它）。</summary>

@@ -219,6 +219,9 @@ public class PathLinksTests : IDisposable
     [InlineData(@"\\?\UNC\server\share", true)]
     [InlineData("//?/UNC/server/share", true)]
     [InlineData(@"\??\UNC\server\share", true)]
+    [InlineData(@"\\?\GLOBALROOT\Device\Mup\server\share", true)]
+    [InlineData(@"\??\GLOBALROOT\Device\Mup\server\share", true)]
+    [InlineData(@"\\.\pipe\x", true)]
     [InlineData(@"C:\work", false)]
     [InlineData("/data/work", false)]
     [InlineData("../elsewhere", false)]
@@ -271,5 +274,78 @@ public class PathLinksTests : IDisposable
         Assert.False(FakeRemote(new FileInfo(link).LinkTarget!));   // 只看這一跳是看不出來的
         Assert.True(PathLinks.IsRemoteLink(link, FakeRemote));
         Assert.False(PathLinks.IsRemoteLink(link));                 // 真的判斷：兩跳都是本機的
+    }
+
+    // ───── 第六輪審查：走法本身（假的檔案系統，每個平台都跑得到） ─────
+
+    private static readonly string Fs = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "xf-fake-fs"));
+    private static string F(params string[] parts) => Path.Combine([Fs, .. parts]);
+
+    private static PathLinks.LinkWalk FakeWalk(Dictionary<string, string> links, Func<string, bool> remote) =>
+        new(p => links.TryGetValue(p, out var t) ? t : null, remote, null);
+
+    [Fact]
+    public void A_relative_target_reached_through_a_link_is_resolved_from_the_real_folder()
+    {
+        // hop → Fs/a/b/mid；mid/x → ../share（相對）。實體上是 Fs/a/b/share；照寫出來的 hop/x 解會是 Fs/share（看起來不是網路上）
+        var share = F("a", "b", "share");
+        var links = new Dictionary<string, string>
+        {
+            [F("hop")] = F("a", "b", "mid"),
+            [F("a", "b", "mid", "x")] = Path.Combine("..", "share"),
+        };
+        Assert.Null(FakeWalk(links, t => t.StartsWith(share, StringComparison.Ordinal)).Physical(F("hop", "x", "r.json")));
+        Assert.Equal(F("a", "b", "share", "r.json"), FakeWalk(links, _ => false).Physical(F("hop", "x", "r.json")));
+    }
+
+    [Fact]
+    public void Dot_dot_after_a_link_is_asked_both_ways()
+    {
+        // z → Fs/hop/../y。POSIX 在實體路徑上退一層（Fs/a/b/y），GetFullPath 照字面先消掉（Fs/y）—— 兩邊都要問
+        var links = new Dictionary<string, string>
+        {
+            [F("hop")] = F("a", "b", "mid"),
+            [F("z")] = F("hop", "..", "y"),
+        };
+        var physical = F("a", "b", "y");
+        var lexical = F("y");
+        Assert.Null(FakeWalk(links, t => t.StartsWith(physical, StringComparison.Ordinal)).Physical(F("z", "r.json")));
+        Assert.Null(FakeWalk(links, t => t.StartsWith(lexical, StringComparison.Ordinal)).Physical(F("z", "r.json")));
+        // 兩種都是本機、但走到不同的地方：不知道作業系統用哪一個，當成會連出去
+        Assert.Null(FakeWalk(links, _ => false).Physical(F("z", "r.json")));
+    }
+
+    [Fact]
+    public void Each_link_is_read_once_however_often_the_targets_pass_it()
+    {
+        // L0 → Fs/L1/x、L1 → Fs/L2/x …：每一層的目標都要走兩種解法、各經過下一層一次。沒有快取的話是 2^20 次
+        var links = new Dictionary<string, string>();
+        for (var i = 0; i < 20; i++) links[F("L" + i)] = F("L" + (i + 1), "x");
+        var walk = FakeWalk(links, _ => false);
+
+        Assert.NotNull(walk.Physical(F("L0", "r.json")));
+        Assert.True(walk.Reads < 100, $"讀了 {walk.Reads} 次");
+    }
+
+    [Fact]
+    public void Too_many_links_count_as_remote()
+    {
+        var links = new Dictionary<string, string>();
+        for (var i = 0; i <= PathLinks.LinkWalk.MaxLinks; i++) links[F("L" + i)] = F("L" + (i + 1));
+        Assert.Null(FakeWalk(links, _ => false).Physical(F("L0", "r.json")));
+    }
+
+    [Fact]
+    public void On_windows_only_local_drives_are_local()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var system = Path.GetPathRoot(Environment.SystemDirectory)![0];
+        Assert.False(PathLinks.IsRemoteTarget($@"{system}:\work"));
+        Assert.False(PathLinks.IsRemoteTarget($@"\\?\{system}:\work"));
+        // 沒有這一顆（網路磁碟機在這裡也是同一條路：DriveType 不是本機的就不算本機）
+        var free = "ZYXWVUTSRQPONMLKJIHGFEDCBA".FirstOrDefault(l => !PathLinks.IsLocalDrive(l) && new DriveInfo(l.ToString()).DriveType == DriveType.NoRootDirectory);
+        if (free == default) return;
+        Assert.True(PathLinks.IsRemoteTarget($@"{free}:\work"));
+        Assert.True(PathLinks.IsRemoteTarget($@"\??\{free}:\work"));
     }
 }
