@@ -17,7 +17,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
-    <PackageTags>xaml;wpf;localization;i18n;text-overflow;truncation;static-analysis;ci;dotnet-tool</PackageTags>
+    <PackageTags>xaml;wpf;winui;uwp;avalonia;localization;i18n;text-overflow;truncation;static-analysis;ci;dotnet-tool</PackageTags>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>

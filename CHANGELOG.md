@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 2026-12-24 全面稽核找到的問題。多數是「以前會亮綠燈、其實沒看到」，所以退出碼會變 —— 先讀最後的 Upgrading。
 
+### Changed
+- **套件、Action 與 README 的一句話說明不再只寫「WPF XAML」**：改成「WPF、WinUI 3、UWP、Avalonia」，NuGet 的標籤也補上這幾個框架。
+  判定沒變；`resources` 那一節說的「`check` 量不到的畫面」也改成點名 .NET MAUI、Xamarin.Forms。
+
 ### Fixed
 - **讀不進來的 `.resx`／`.resw` 不再被默默丟掉。** 以前 `Strings.de.resx` 多一行 `<!DOCTYPE …>` 或一段合併衝突標記，
   整個德文就從 `check` 裡消失，退出碼從 1 變成 0／PASS，stderr 一個字都沒有。現在 `check` 與 `budget` 點名那些檔

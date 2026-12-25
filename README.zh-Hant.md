@@ -1,6 +1,6 @@
 # <img src="https://raw.githubusercontent.com/HSU-YU-MING/cornhsu-xamlfit/main/icon.png" width="28" alt=""/> XamlFit
 
-**WPF XAML 文字容納度的靜態稽核。不開 App 就算出每個文字位置有多少像素 ——
+**WPF、WinUI 3、UWP、Avalonia 的 XAML 文字容納度靜態稽核。不開 App 就算出每個文字位置有多少像素 ——
 翻譯之前把限制交給譯者，翻譯之後讓 CI 擋下真正的溢出。**
 
 [English](README.md)
@@ -493,7 +493,7 @@ xamlfit resources ./src --culture ja --culture de
 ```
 
 不用 XAML、也不用字型度量：這個指令只讀 `.resx`。它是給「字串有翻譯、但畫面 `check` 量不到」
-的那一塊用的 —— 沒有畫面的函式庫、純資源專案，或者畫面不是用 WPF XAML 寫的。
+的那一塊用的 —— 沒有畫面的函式庫、純資源專案，或者畫面是 `check` 不量的框架寫的（.NET MAUI、Xamarin.Forms）。
 
 **另開一個指令是刻意的。** 把這種目錄交給 `check` 會得到 exit 3，因為 `check` 把「結果不可信」
 排在「有沒有 finding」前面，而那裡一個可量測的文字位置都沒有。那個答案是對的，這裡也沒有把它
