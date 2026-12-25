@@ -102,7 +102,8 @@ public class ActionPathTests
     [InlineData("", null)]
     public void Validate_refuses_a_version_dotnet_would_read_as_something_else(string version, string? refusal)
     {
-        var r = Run("Validate inputs", "/home/runner/work/App/App", ".", ".", "unused.txt", "", env: new Dictionary<string, string>
+        // workspace 要真的存在：working-directory 不存在會被拒收（fail closed）
+        var r = Run("Validate inputs", Path.GetTempPath().Replace('\\', '/'), ".", ".", "unused.txt", "", env: new Dictionary<string, string>
         {
             ["XF_VERSION"] = version,
             ["XF_ARTIFACT_NAME"] = "xamlfit-report",
@@ -192,6 +193,10 @@ public class ActionPathTests
     [InlineData("lnk/sub", true)]             // 相對路徑由 workspace 算
     [InlineData("real", false)]
     [InlineData("{WS}/lnk/sub", true)]        // 大小寫不同（只在不分大小寫的 Windows 上跑）
+    [InlineData("{ws}/nope", true)]           // 不存在：不知道它會變成什麼，拒收
+    [InlineData("{ws}/real/../../ws/lnk", true)] // 出去再進來
+    [InlineData("{ws}/../ws/real", false)]
+    [InlineData("{ws}/real/../../outlnk/sub", false)] // 出了 workspace 之後的連結是機器層級的，放行
     public void Validate_refuses_a_working_directory_that_goes_through_a_link(string spelling, bool refused)
     {
         var temp = Directory.CreateTempSubdirectory("xf-wd").FullName;
@@ -202,6 +207,7 @@ public class ActionPathTests
             Directory.CreateDirectory(Path.Combine(outside, "sub"));
             Directory.CreateDirectory(Path.Combine(ws, "real"));
             if (!TryDirLink(Path.Combine(ws, "lnk"), outside)) return;
+            if (!TryDirLink(Path.Combine(temp, "outlnk"), outside)) return;
 
             string Unix(string p) => p.Replace('\\', '/');
             if (spelling.Contains("{WS}") && !OperatingSystem.IsWindows()) return;
@@ -218,7 +224,7 @@ public class ActionPathTests
             {
                 Assert.True(r.Exit == 2, r.Output);
                 Assert.Contains("working-directory", r.Report, StringComparison.Ordinal);
-                Assert.Contains("symbolic link or junction", r.Report, StringComparison.Ordinal);
+                Assert.Contains(spelling.EndsWith("nope", StringComparison.Ordinal) ? "does not exist" : "symbolic link or junction", r.Report, StringComparison.Ordinal);
             }
             else
             {
@@ -230,8 +236,8 @@ public class ActionPathTests
         {
             try
             {
-                var link = Path.Combine(temp, "ws", "lnk");
-                if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);   // 先拿掉連結本身：遞迴刪除碰到 junction 會被拒
+                foreach (var link in new[] { Path.Combine(temp, "ws", "lnk"), Path.Combine(temp, "outlnk") })
+                    if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);   // 先拿掉連結本身：遞迴刪除碰到 junction 會被拒
                 Directory.Delete(temp, recursive: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

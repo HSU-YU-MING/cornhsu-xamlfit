@@ -51,7 +51,7 @@ public static class PathLinks
             return null;
         }
         string? anchor = null;
-        foreach (var c in new[] { cwd, CheckoutAbove(full) })
+        foreach (var c in new[] { cwd, CheckoutAbove(full, cwd) })
             if (c is not null && IsUnder(c, full) && (anchor is null || c.Length < anchor.Length))
                 anchor = c;
         return anchor is not null ? FirstLinkUnder(full, anchor) : IsLink(full) ? full : null;
@@ -62,13 +62,14 @@ public static class PathLinks
     /// **由上往下**找，第一個找到的就是最外層。本身是連結的那一層不能當 checkout（PR 可以放一個指向別的 repo 的連結）。
     /// </summary>
     /// <remarks>
+    /// ⚠ 只有**目前的資料夾上面**的連結照樣往下找（第三輪審查：其他連結可能是 PR 放的，不能穿過去探）。
     /// ⚠ 碰到連結**不停**、照樣往下找（2026-12-25 PR #76 第二輪自動審查）：第一版碰到連結就回 null，於是 checkout 上面
     ///   只要有一個機器層級的連結（自架 runner 把工作資料夾放在連結底下），整個 checkout 錨點就消失、退回只看最後一段 ——
     ///   PR 放在 checkout 裡的 <c>reports</c> 連結又查不到了。找到 <c>.git</c> 之前經過的連結都在 checkout 外面，不是 PR 放的。
     ///   代價：沒有 checkout 的資料夾（解開的壓縮檔）裡，一個指向「另一個有 <c>.git</c> 的資料夾」的連結底下那一層會被當成 checkout。
     ///   那要 PR 事先知道機器上哪裡有別的 repo，而且掃的根本不是 checkout，這裡不擋。
     /// </remarks>
-    internal static string? CheckoutAbove(string full)
+    internal static string? CheckoutAbove(string full, string? workingDirectory = null)
     {
         var sep = Path.DirectorySeparatorChar;
         var root = Path.GetPathRoot(full) ?? "";
@@ -76,7 +77,13 @@ public static class PathLinks
         {
             if (full[i] != sep && full[i] != Path.AltDirectorySeparatorChar) continue;
             var level = full[..i];
-            if (level.Length > root.Length && IsLink(level)) continue;   // 連結本身不是 checkout；它上面還沒有 .git，所以它在 checkout 外面
+            if (level.Length > root.Length && IsLink(level))
+            {
+                // 目前的資料夾上面的連結是機器層級的（作業系統本來就穿過它才到得了目前的資料夾），往下照樣找；
+                // 其他的連結可能是 PR 放的：不往下探（指向 UNC 的話一探就連出去），沒有 checkout 錨點
+                if (workingDirectory is not null && IsUnder(level, workingDirectory)) continue;
+                return null;
+            }
             if (HasGit(level.Length == 0 ? root : level)) return Trim(level.Length == 0 ? root : level);
         }
         return full.Length > root.Length && !IsLink(full) && HasGit(full) ? full : null;   // 路徑本身就是 checkout

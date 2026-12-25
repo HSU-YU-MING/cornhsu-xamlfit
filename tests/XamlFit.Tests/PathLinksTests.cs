@@ -177,9 +177,22 @@ public class PathLinksTests : IDisposable
         if (!TryDirLink(Path.Combine(real, "reports"), elsewhere, "checkout 裡的報告資料夾連結")) return;
         var checkout = Path.Combine(machine, "App");
 
-        Assert.Equal(checkout, PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json")));
+        Assert.Equal(checkout, PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
+        Assert.Null(PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json")));   // 不知道目前的資料夾：連結一律不穿過
         Assert.Equal(Path.Combine(checkout, "reports"),
             PathLinks.FirstLinkFrom(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
+    }
+
+    [Fact]
+    public void A_link_that_is_not_above_the_working_directory_is_not_probed_through()
+    {
+        // 第三輪審查：連結不在目前的資料夾上面，就可能是 PR 放的。穿過去找 .git 會碰到連結的另一邊（UNC 的話當場連出去）
+        Directory.CreateDirectory(Path.Combine(_outside, "sub", ".git"));
+        var cwd = Directory.CreateDirectory(Path.Combine(_root, "cwd")).FullName;
+        var link = Path.Combine(_root, "lnk");
+        if (!TryDirLink(link, _outside, "不在目前資料夾上面的連結")) return;
+
+        Assert.Null(PathLinks.CheckoutAbove(Path.Combine(link, "sub", "r.json"), cwd));
     }
 
     [Fact]
