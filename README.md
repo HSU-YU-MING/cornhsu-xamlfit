@@ -1206,7 +1206,7 @@ it prints are untrusted input).
 |---|---|---|
 | `root` | required | folder to scan |
 | `working-directory` | `.` | folder to run in; the paths below are relative to it |
-| `version` | latest | tool version to install; the tool is 0.x, so pin it |
+| `version` | the tool released with this action version | tool version to install; a newer tool can change the verdict, so the default does not follow NuGet |
 | `resx` | config file | folder holding the `.resx` translations |
 | `metrics` | next to `root` | font metrics file |
 | `export-fonts` | none | Windows runners: comma-separated families to export from the runner's fonts for this check; deleted before anything is uploaded (see [Font metrics and licensing](#font-metrics-and-licensing)) |

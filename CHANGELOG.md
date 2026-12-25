@@ -112,6 +112,12 @@ This project follows [Semantic Versioning](https://semver.org/).
     會繞過「不准以 `-` 開頭」那一道。
 
 ### Upgrading
+- **Action 沒寫 `version` 時，裝的是跟這一版 Action 一起發的那一版工具，不再是 NuGet 上最新的。**
+  以前 `uses: …@vX.Y.Z` 而沒寫 `version:` 的 workflow，今天跑和下個月跑可能裝到不同版的工具 ——
+  什麼都沒改，判定卻自己變了，新工具也可能不認得這一版 Action 傳的旗標。
+  寫了 `version:` 的照舊裝你寫的那一版。要跟著最新的走，寫 `version: '0.*'` 這種範圍。
+  `scripts/verify-readme-facts.sh` 多守一件事：`action.yml` 的預設版本 = CHANGELOG 最新的已發佈版本（`--update` 一起改）。
+
 - **`screen` 的情境清單要加 `"scenarioFormatVersion": 1`**，沒有就是 exit 2。
   `requiredControls` 列的每一個控制項，紀錄裡都要有，不然 exit 3。`singleLine: true` 的控制項排成兩行
   現在是 exit 1（`text-wrapped`）—— 以前那一格沒有作用，如果它其實可以換行，改成 `false`。
