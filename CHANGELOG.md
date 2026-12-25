@@ -99,6 +99,7 @@ This project follows [Semantic Versioning](https://semver.org/).
     Windows 上只有本機磁碟的磁碟機代號算本機（網路磁碟機、`GLOBALROOT`、其他裝置路徑都當成網路）。
     Windows 上讀連結的原始 reparse 資料（.NET 的 `LinkTarget` 會把 `\??\unc\…` 整理成看起來像相對路徑的樣子）；
     相對的目標也照寫出來的資料夾解一次（經過 junction 時 Windows 可能那樣解），每一種解法都要一樣。
+    穿過連結之後的 `..`、Windows 會改寫的路徑段（結尾是 `.` 或空白、CON／NUL／COM1 這類裝置名）一律當成會連出去。
   - **度量檔讀檔本身也有 256 MB 上限**，管線與裝置（設定檔寫 `/dev/stdout` 這種）直接拒讀，不再卡到 CI 逾時。
   - **重複定義灌出來的組合有上限，超過的位置是「量不到」（說明為什麼）**：樣式的 `BasedOn` 鏈最多走 1,000 步、
     範本巢狀求值 1,024 次、UserControl 的放置關係 64 層、`gridPanels` 最多 1,000 欄、度量檔展開 16,777,216 筆、

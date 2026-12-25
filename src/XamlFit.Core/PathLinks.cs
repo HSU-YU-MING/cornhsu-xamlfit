@@ -249,6 +249,10 @@ public static class PathLinks
     /// <item>**相對的目標也對著寫出來的那個資料夾解**（第七輪審查）：Windows 處理相對的符號連結時，可能用的是開檔時寫的路徑
     ///   （junction 留著沒換），而不是實體的。所以實體、寫出來的兩個資料夾，各配兩種 <c>..</c> 的解法，四個答案都要不連出去、
     ///   而且要一樣。代價：Linux 不會用寫出來的那個，所以「經過連結之後，相對的目標用 <c>..</c> 爬出那個連結」在 Linux 上也會被拒。</item>
+    /// <item>**穿過連結之後的 <c>..</c> 一律拒絕**（第八輪審查）：作業系統可以拿的基準不只實體、寫出來的兩種
+    ///   （還有連結目標字面接起來的那一個），一個一個追會漏，所以不追了。</item>
+    /// <item>**Windows 會改寫的路徑段一律拒絕**（第八輪審查）：結尾是 <c>.</c> 或空白、或是保留的裝置名（CON、NUL、COM1…）。
+    ///   Win32 開檔時會改寫它們，而連結裡存的 NT 路徑不會 —— 驗的那一個跟作業系統開的那一個可能不是同一個。</item>
     /// </list>
     /// <paramref name="trustedUnder"/>：在這個資料夾上面（含它自己）的連結是機器層級的（作業系統本來就穿過它才到得了目前的資料夾），
     /// 照走、不問它連不連出去。
@@ -276,8 +280,12 @@ public static class PathLinks
                                                           StringSplitOptions.RemoveEmptyEntries))
             {
                 if (seg == ".") continue;
+                if (OperatingSystem.IsWindows() && seg != ".." && Win32Rewrites(seg)) return null;
                 if (seg == "..")
                 {
+                    // 已經穿過一個連結：作業系統退的是哪一層（實體的、寫出來的、連結目標字面的）不只一種答案，一律當成會連出去
+                    if (!string.Equals(cur, written, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                        return null;
                     cur = Path.GetDirectoryName(cur) ?? cur;
                     written = Path.GetDirectoryName(written) ?? written;
                     continue;
@@ -363,6 +371,20 @@ public static class PathLinks
         return OperatingSystem.IsWindows() && IsDrivePath(t) && !IsLocalDrive(t[0]);
 
         static bool IsDrivePath(string p) => p.Length >= 2 && char.IsAsciiLetter(p[0]) && p[1] == ':';
+    }
+
+    /// <summary>
+    /// Win32 開檔時會改寫的路徑段：結尾是 <c>.</c> 或空白，或是保留的 DOS 裝置名（不分大小寫、可以帶副檔名、名稱後面可以有空白）。
+    /// </summary>
+    internal static bool Win32Rewrites(string segment)
+    {
+        if (segment is "." or "..") return false;
+        if (segment.EndsWith('.') || segment.EndsWith(' ')) return true;
+        var dot = segment.IndexOf('.');
+        var name = (dot < 0 ? segment : segment[..dot]).TrimEnd(' ');
+        return name.ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" or "CLOCK$"
+            || (name.Length == 4 && (name.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || name.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+                && "123456789\u00B9\u00B2\u00B3".Contains(name[3]));
     }
 
     /// <summary>這個磁碟機代號是本機的磁碟（網路磁碟機、沒有這顆、讀不到 → 不是）。</summary>

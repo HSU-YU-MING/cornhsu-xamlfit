@@ -359,6 +359,43 @@ public class PathLinksTests : IDisposable
         Assert.Null(FakeWalk(links, _ => false).Physical(F("L0", "r.json")));
     }
 
+    [Fact]
+    public void Dot_dot_after_any_followed_link_is_refused_even_when_every_answer_is_local()
+    {
+        // hop → Fs/a/b/mid（絕對），接著寫 hop/../y：兩種解法都是本機、而且只問到一種結果也一樣拒絕
+        var links = new Dictionary<string, string> { [F("hop")] = F("a", "b", "mid") };
+        Assert.Null(FakeWalk(links, _ => false).Physical(F("hop", "..", "y", "r.json")));
+        // 沒有穿過連結的 .. 照常
+        Assert.Equal(F("y", "r.json"), FakeWalk(links, _ => false).Physical(F("a", "..", "y", "r.json")));
+    }
+
+    [Theory]
+    [InlineData("x.", true)]
+    [InlineData("x ", true)]
+    [InlineData("CON", true)]
+    [InlineData("nul.txt", true)]
+    [InlineData("Aux .log", true)]
+    [InlineData("COM1", true)]
+    [InlineData("lpt\u00B9", true)]
+    [InlineData("CONOUT$", true)]
+    [InlineData("COM0", false)]
+    [InlineData("console", false)]
+    [InlineData(".git", false)]
+    [InlineData("..", false)]
+    [InlineData("a.b", false)]
+    public void Segments_that_win32_rewrites_are_recognised(string segment, bool rewrites) =>
+        Assert.Equal(rewrites, PathLinks.Win32Rewrites(segment));
+
+    [Fact]
+    public void On_windows_a_path_win32_would_rewrite_is_refused()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var none = new Dictionary<string, string>();
+        Assert.Null(FakeWalk(none, _ => false).Physical(F("share.", "r.json")));
+        Assert.Null(FakeWalk(none, _ => false).Physical(F("NUL", "r.json")));
+        Assert.Equal(F("share", "r.json"), FakeWalk(none, _ => false).Physical(F("share", "r.json")));
+    }
+
     [Theory]
     [InlineData(@"\??\C:\work", @"C:\work")]
     [InlineData(@"\??\c:", @"c:\")]
