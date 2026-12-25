@@ -30,6 +30,19 @@ public static class TranslationCompleteness
         IReadOnlyList<CultureStrings> cultures, IEnumerable<TextSite> sites, Func<string, string> relativize) =>
         Analyze(cultures, sites, relativize, resourceOnly: false);
 
+    /// <summary>
+    /// 漏鍵一筆一筆列的上限：每個語言、全部加起來（2026-12-25 稽核 F42）。超過的併成那個語言的一筆，鍵是 <see cref="UnlistedKey"/>。
+    /// ⚠ 數字怎麼選的：真實專案一個語言漏的鍵是幾百到幾千（字串表本身很少過一萬個鍵），兩萬是它的好幾倍；
+    ///   二十萬筆的報告已經是幾十 MB 的 JSON，再多沒有人會一筆一筆看，只會把 runner 的記憶體吃光。
+    /// </summary>
+    internal const int MaxMissingListedPerCulture = 20_000;
+
+    /// <inheritdoc cref="MaxMissingListedPerCulture"/>
+    internal const int MaxMissingListed = 200_000;
+
+    /// <summary>「還有幾個沒列」那一筆的鍵。它不是字串表裡的鍵 —— 說明那一句講得出是哪一種，報告讀的人分得開。</summary>
+    internal const string UnlistedKey = "… (more)";
+
     internal static string? ReferenceCulture(IEnumerable<string> cultures)
     {
         var names = cultures.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -57,14 +70,30 @@ public static class TranslationCompleteness
         {
             var (reference, referenceAt) = Merge(byCulture[referenceCulture]);
 
+            var listedTotal = 0;
             foreach (var culture in translatedCultures)
             {
                 var (values, at) = Merge(byCulture[culture]);
+                // 同一個語言的每一筆漏鍵是同一句話：組一次就好
+                var missingWarning = resourceOnly ? $"no value in the {culture} string table"
+                    : $"no value in the {culture} string table, so WPF shows the source text";
+                var listedHere = 0;
+                var unlisted = 0;
 
                 foreach (var (key, source) in reference.OrderBy(kv => kv.Key, StringComparer.Ordinal))
                 {
                     if (!values.TryGetValue(key, out var translation))
                     {
+                        // ⚠ 2026-12-25 稽核 F42：漏鍵是「語言數 × 來源鍵數」筆，兩個都是 PR 決定的，而且漏掉的鍵不佔輸入的大小 ——
+                        //   一份十萬個鍵的字典加一百個一鍵的語言檔就是一千萬筆 finding，JSON 還沒寫出來記憶體就用光了。
+                        //   超過上限的不一筆一筆列，改成每個語言一筆「還有幾個」（同一種、同一級，所以閘門的答案不變）。
+                        if (listedHere >= MaxMissingListedPerCulture || listedTotal >= MaxMissingListed)
+                        {
+                            unlisted++;
+                            continue;
+                        }
+                        listedHere++;
+                        listedTotal++;
                         findings.Add(new FitFinding
                         {
                             Kind = FitKind.MissingTranslation,
@@ -75,8 +104,7 @@ public static class TranslationCompleteness
                             Site = Location(referenceAt, key, relativize),
                             LimitPx = 0,
                             ActualPx = 0,
-                            Warning = resourceOnly ? $"no value in the {culture} string table"
-                                : $"no value in the {culture} string table, so WPF shows the source text",
+                            Warning = missingWarning,
                         });
                         continue;
                     }
@@ -95,6 +123,20 @@ public static class TranslationCompleteness
                             Warning = mismatch.Why,
                         });
                 }
+
+                if (unlisted > 0)
+                    findings.Add(new FitFinding
+                    {
+                        Kind = FitKind.MissingTranslation,
+                        Severity = FitSeverity.Warn,
+                        Key = UnlistedKey,
+                        Culture = culture,
+                        Text = "",
+                        Site = byCulture[culture].Count > 0 ? relativize(byCulture[culture][0].File) : "",
+                        LimitPx = 0,
+                        ActualPx = 0,
+                        Warning = $"{unlisted} more key(s) have no value in the {culture} string table and are not listed one by one (the report lists at most {MaxMissingListedPerCulture} per language and {MaxMissingListed} in all)",
+                    });
             }
         }
 

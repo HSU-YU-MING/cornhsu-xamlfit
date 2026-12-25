@@ -84,6 +84,46 @@ public class ActionPathTests
         Assert.Equal([uri], UrisOf(s.Report));
     }
 
+    /// <summary>
+    /// 2026-12-25 稽核 F17：`@` 開頭的 version 會被 dotnet 的命令列剖析器當成回應檔（換成檔案裡的每一行），
+    /// 繞過「不准以 - 開頭」那一道，加進 --add-source、--configfile。Validate inputs 要在裝之前擋下來，而且講得出是哪一個 input。
+    /// </summary>
+    [Theory]
+    [InlineData("@../../App/App/x.rsp", "version must not start with '@'")]
+    [InlineData("@x", "version must not start with '@'")]
+    [InlineData("-x", "version must not start with '-'")]
+    [InlineData("0.15.0 --add-source x", "version must be a NuGet version")]
+    [InlineData("0.15.0;x", "version must be a NuGet version")]
+    [InlineData("0.15.0${IFS}x", "version must be a NuGet version")]
+    [InlineData("0.15.0", null)]
+    [InlineData("0.15.0-beta.1", null)]
+    [InlineData("0.*", null)]
+    [InlineData("[0.15,0.16)", null)]
+    [InlineData("", null)]
+    public void Validate_refuses_a_version_dotnet_would_read_as_something_else(string version, string? refusal)
+    {
+        // workspace 要真的存在：working-directory 不存在會被拒收（fail closed）
+        var r = Run("Validate inputs", Path.GetTempPath().Replace('\\', '/'), ".", ".", "unused.txt", "", env: new Dictionary<string, string>
+        {
+            ["XF_VERSION"] = version,
+            ["XF_ARTIFACT_NAME"] = "xamlfit-report",
+            ["XF_PSEUDO"] = "false",
+            ["XF_COMMENT"] = "true",
+            ["XF_UPLOAD_REPORT"] = "true",
+            ["XF_SARIF"] = "false",
+        }, readBack: "xamlfit-refused.txt");
+        if (refusal is null)
+        {
+            Assert.True(r.Exit == 0, r.Output);
+            Assert.Equal("", r.Report);
+        }
+        else
+        {
+            Assert.True(r.Exit == 2, r.Output);
+            Assert.Contains(refusal, r.Report, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]   // Action 把整條 uri 一起編碼，前提是 CLI 輸出的是原樣的路徑。CLI 哪天自己編碼，Action 就要改成只編前綴
              // （不然 %20 會變成 %2520）—— 這條紅了就是在提醒你
     public void The_cli_writes_sarif_paths_unencoded() => Assert.Equal(["My Views/50% #1.xaml"], UrisOf(CliSarif("My Views/50% #1.xaml")));
@@ -131,7 +171,108 @@ public class ActionPathTests
     /// <summary>Output：stdout 接 stderr；JqArgs：stub 記到的 --arg；Report：跑完之後那個報告檔的內容。</summary>
     private sealed record StepRun(int Exit, string Output, string JqArgs, string Report);
 
-    private static StepRun Run(string step, string workspace, string workingDirectory, string root, string reportName, string report, bool stubJq = false)
+    /// <summary>
+    /// 2026-12-25 PR #76 的自動安全審查：working-directory（或它上面某一層）是 PR 放的連結時，
+    /// cd 進去之後 CLI 已經在連結的另一邊、自己的檢查查不到 —— Validate inputs 要在裝之前擋。
+    /// Windows 上建不了符號連結時用 junction（Git Bash 的 [ -L ] 也認得）。
+    /// </summary>
+    [Theory]
+    [InlineData("{ws}/lnk", true)]
+    [InlineData("{ws}/lnk/", true)]
+    [InlineData("{ws}/lnk/sub", true)]
+    [InlineData("{ws}/real", false)]
+    [InlineData("{ws}/real/", false)]
+    [InlineData("{ws}", false)]
+    [InlineData("{out}/../ws/lnk", true)]     // workspace 外面的絕對路徑只看自己：它自己就是那個連結
+    [InlineData("{out}/../ws/lnk/", true)]    // 結尾有 / 時 [ -L ] 不成立，要先去掉
+    [InlineData("{out}/../ws/lnk/sub", true)] // 第二輪審查：字面上不在 workspace 底下，收好之後在
+    [InlineData("{ws}//lnk", true)]
+    [InlineData("{ws}/./lnk/sub", true)]
+    [InlineData("{ws}/lnk/..", true)]         // runner 的 chdir 照實體走：lnk/.. 是 out 的上一層，不是 ws
+    [InlineData("{ws}/real/../real", false)]
+    [InlineData("lnk/sub", true)]             // 相對路徑由 workspace 算
+    [InlineData("real", false)]
+    [InlineData("{WS}/lnk/sub", true)]        // 大小寫不同（只在不分大小寫的 Windows 上跑）
+    [InlineData("{ws}/nope", true)]           // 不存在：不知道它會變成什麼，拒收
+    [InlineData("{ws}/dang", true)]           // 懸空的連結：要報「連結」，不是「不存在」（存在要走完之後才問，-d 會跟著連結走）
+    [InlineData("{ws}/real/../../ws/lnk", true)] // 出去再進來
+    [InlineData("{ws}/../ws/real", false)]
+    [InlineData("{ws}/real/../../outlnk/sub", false)] // 出了 workspace 之後的連結是機器層級的，放行
+    public void Validate_refuses_a_working_directory_that_goes_through_a_link(string spelling, bool refused)
+    {
+        var temp = Directory.CreateTempSubdirectory("xf-wd").FullName;
+        try
+        {
+            var ws = Directory.CreateDirectory(Path.Combine(temp, "ws")).FullName;
+            var outside = Directory.CreateDirectory(Path.Combine(temp, "out")).FullName;
+            Directory.CreateDirectory(Path.Combine(outside, "sub"));
+            Directory.CreateDirectory(Path.Combine(ws, "real"));
+            if (!TryDirLink(Path.Combine(ws, "lnk"), outside)) return;
+            if (!TryDirLink(Path.Combine(temp, "outlnk"), outside)) return;
+            var gone = Directory.CreateDirectory(Path.Combine(temp, "gone")).FullName;
+            if (!TryDirLink(Path.Combine(ws, "dang"), gone)) return;
+            Directory.Delete(gone);
+
+            string Unix(string p) => p.Replace('\\', '/');
+            if (spelling.Contains("{WS}") && !OperatingSystem.IsWindows()) return;
+            var wd = spelling.Replace("{ws}", Unix(ws)).Replace("{WS}", Unix(ws).ToUpperInvariant()).Replace("{out}", Unix(outside));
+            var r = Run("Validate inputs", Unix(ws), wd, ".", "unused.txt", "", env: new Dictionary<string, string>
+            {
+                ["XF_ARTIFACT_NAME"] = "xamlfit-report",
+                ["XF_PSEUDO"] = "false",
+                ["XF_COMMENT"] = "true",
+                ["XF_UPLOAD_REPORT"] = "true",
+                ["XF_SARIF"] = "false",
+            }, readBack: "xamlfit-refused.txt");
+            if (refused)
+            {
+                Assert.True(r.Exit == 2, r.Output);
+                Assert.Contains("working-directory", r.Report, StringComparison.Ordinal);
+                Assert.Contains(spelling.EndsWith("nope", StringComparison.Ordinal) ? "does not exist" : "symbolic link or junction", r.Report, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.True(r.Exit == 0, r.Output);
+                Assert.Equal("", r.Report);
+            }
+        }
+        finally
+        {
+            try
+            {
+                foreach (var link in new[] { Path.Combine(temp, "ws", "lnk"), Path.Combine(temp, "outlnk"), Path.Combine(temp, "ws", "dang") })
+                    if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);   // 先拿掉連結本身：遞迴刪除碰到 junction 會被拒
+                Directory.Delete(temp, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>資料夾連結：先試符號連結，Windows 上建不了時改用 junction（不需要權限）。都不行就印出來、不算通過。</summary>
+    private static bool TryDirLink(string link, string target)
+    {
+        try { Directory.CreateSymbolicLink(link, target); return true; }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var p = Process.Start(new ProcessStartInfo("cmd.exe")
+                {
+                    ArgumentList = { "/c", "mklink", "/J", link, target },
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                })!;
+                p.WaitForExit();
+                if (p.ExitCode == 0 && Directory.Exists(link)) return true;
+            }
+            Console.Error.WriteLine("ActionPathTests: 這台機器建不了資料夾連結，working-directory 的連結檢查沒有被真的驗證到。");
+            return false;
+        }
+    }
+
+    private static StepRun Run(string step, string workspace, string workingDirectory, string root, string reportName, string report, bool stubJq = false,
+        IReadOnlyDictionary<string, string>? env = null, string? readBack = null)
     {
         var temp = Directory.CreateTempSubdirectory("xf-action").FullName;
         try
@@ -167,11 +308,12 @@ public class ActionPathTests
             psi.Environment["GITHUB_WORKSPACE"] = workspace;
             psi.Environment["XF_ROOT"] = root;
             psi.Environment["XF_WORKDIR"] = workingDirectory;
+            foreach (var (name, value) in env ?? new Dictionary<string, string>()) psi.Environment[name] = value;
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
             Assert.True(p.WaitForExit(30_000), "bash did not finish within 30 seconds");
-            return new StepRun(p.ExitCode, stdout.Result.Replace("\r\n", "\n") + stderr.Result, Text("jq-args"), Text(reportName));
+            return new StepRun(p.ExitCode, stdout.Result.Replace("\r\n", "\n") + stderr.Result, Text("jq-args"), Text(readBack ?? reportName));
         }
         finally
         {

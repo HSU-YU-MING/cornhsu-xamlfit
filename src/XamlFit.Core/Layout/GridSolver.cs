@@ -37,18 +37,31 @@ internal sealed class GridSolver
     private readonly IElementMeasurer _measurer;
     private readonly StyleIndex _styles;
 
+    /// <summary>
+    /// 備忘（<see cref="WidthResolver"/> 的快取，一次 Rescan 一份）。null = 每次都重算（單元測試直接 new 的求解器）。
+    /// ⚠ 資安稽核 F24：Grid 裡的每個位置都 new 一個求解器、把整個 Grid 重解一次（每個 Auto 欄重讀全部欄定義、
+    ///   掃全部子元素），K 欄 N 個子元素就是 K·(K+N) 乘上位置數。欄定義、每一欄的 Auto 寬、整組欄寬都跟
+    ///   「問的是哪個子元素」無關，交給解析器備忘。
+    /// </summary>
+    private readonly WidthResolver? _memo;
+
     public GridSolver(IElementMeasurer measurer, StyleIndex styles)
     {
         _measurer = measurer;
         _styles = styles;
     }
 
+    internal GridSolver(IElementMeasurer measurer, StyleIndex styles, WidthResolver memo) : this(measurer, styles) => _memo = memo;
+
+    /// <summary>不含 Auto 探針時的整組欄寬：解不開就是 <see cref="Failure"/>。</summary>
+    internal sealed record Distribution(double[]? Widths, GridSolveResult? Failure);
+
     /// <param name="available">Grid 自己可用的內容寬度（已經由呼叫端往上解出來）。</param>
     public GridSolveResult Solve(XElement grid, XElement child, double available, int depth)
     {
         if (depth > 6) return new GridSolveResult(null, "grid nesting is too deep to solve");
 
-        var specs = ReadColumns(grid);
+        var specs = Columns(grid);
         if (specs.Count == 0) return new GridSolveResult(null, "no ColumnDefinitions");
 
         for (var i = 0; i < specs.Count; i++)
@@ -76,20 +89,11 @@ internal sealed class GridSolver
         if (probeTouchesAuto)
             return SolveAutoProbe(grid, specs, col, span, available, depth);
 
-        var widths = new double[specs.Count];
-
-        for (var i = 0; i < specs.Count; i++)
-            if (specs[i].Kind == ColumnKind.Fixed) widths[i] = Clamp(specs[i], specs[i].Value);
-
-        for (var i = 0; i < specs.Count; i++)
-        {
-            if (specs[i].Kind != ColumnKind.Auto) continue;
-            var (w, reason) = AutoWidth(grid, i, depth);
-            if (w is null) return new GridSolveResult(null, $"column {i} is Auto and {reason}");
-            widths[i] = Clamp(specs[i], w.Value);
-        }
-
-        DistributeStars(specs, widths, available);
+        var distribution = _memo is null
+            ? Distribute(grid, specs, available, depth)
+            : _memo.GridDistribution(grid, available, depth, () => Distribute(grid, specs, available, depth));
+        if (distribution.Failure is { } failure) return failure;
+        var widths = distribution.Widths!;
 
         double total = 0;
         for (var i = col; i < col + span; i++) total += widths[i];
@@ -100,6 +104,26 @@ internal sealed class GridSolver
             //   CorpusRender 實測 ScreenToGif 的 Troubleshoot 視窗：希臘文的說明文字（Auto 欄）比整個視窗還寬，
             //   標題（* 欄）寬度是 0。第一版回「解不開」，於是那一筆在希臘文裡默默沒有檢查。
             : new GridSolveResult(0, $"column {col} (the other columns already take the whole grid)", Squeezed: true);
+    }
+
+    /// <summary>固定欄、Auto 欄、星號分配：整組欄寬（第一個解不開的 Auto 欄就放棄）。回傳的陣列不能改 —— 它可能在備忘裡。</summary>
+    private Distribution Distribute(XElement grid, List<ColumnSpec> specs, double available, int depth)
+    {
+        var widths = new double[specs.Count];
+
+        for (var i = 0; i < specs.Count; i++)
+            if (specs[i].Kind == ColumnKind.Fixed) widths[i] = Clamp(specs[i], specs[i].Value);
+
+        for (var i = 0; i < specs.Count; i++)
+        {
+            if (specs[i].Kind != ColumnKind.Auto) continue;
+            var (w, reason) = AutoWidth(grid, i, depth);
+            if (w is null) return new Distribution(null, new GridSolveResult(null, $"column {i} is Auto and {reason}"));
+            widths[i] = Clamp(specs[i], w.Value);
+        }
+
+        DistributeStars(specs, widths, available);
+        return new Distribution(widths, null);
     }
 
     /// <summary>
@@ -153,6 +177,12 @@ internal sealed class GridSolver
     /// 做法：每一輪把還沒定案的欄按權重分、夾住；總違反量 &gt; 0（下限佔上風）就把撞下限的定案，
     /// &lt; 0 就把撞上限的定案，= 0 全部定案。跟 CSS flexbox 解彈性長度是同一個演算法。
     /// </summary>
+    /// <remarks>
+    /// ⚠ 資安稽核 F26：原本每一輪用 Dictionary 記每欄的份額、定案時 <c>open.Remove(i)</c> 從清單前面一個個刪 ——
+    ///   一般情形一輪就全部定案，n 個星號欄是 n² 次搬移（1 MB 的 <c>ColumnDefinitions="*,*,…"</c> 約五十萬欄），
+    ///   而且每個位置都重來一次。現在每一輪 O(還沒定案的欄數)：份額放陣列、定案後一次重建清單。
+    ///   算術的順序完全沒變（權重照欄號加、定案照欄號扣），結果逐位元相同（LayoutGrowthTests 把舊的寫法照抄一份，隨機三千組欄定義逐位元比對）。
+    /// </remarks>
     internal static void DistributeStars(List<ColumnSpec> specs, double[] widths, double available)
     {
         var open = new List<int>();
@@ -164,6 +194,9 @@ internal sealed class GridSolver
         }
 
         var remaining = Math.Max(0, available - used);
+        var raw = new double[specs.Count];
+        var clamped = new double[specs.Count];
+        var next = new List<int>(open.Count);
 
         for (var guard = 0; open.Count > 0 && guard <= specs.Count; guard++)
         {
@@ -172,35 +205,36 @@ internal sealed class GridSolver
             if (weight <= 0) { foreach (var i in open) widths[i] = Clamp(specs[i], 0); break; }
 
             double violation = 0;
-            var shares = new Dictionary<int, (double Raw, double Clamped)>();
             foreach (var i in open)
             {
-                var raw = remaining * specs[i].Value / weight;
-                var clamped = Clamp(specs[i], raw);
-                shares[i] = (raw, clamped);
-                violation += clamped - raw;
+                raw[i] = remaining * specs[i].Value / weight;
+                clamped[i] = Clamp(specs[i], raw[i]);
+                violation += clamped[i] - raw[i];
             }
 
-            List<int> freeze;
-            if (Math.Abs(violation) < 1e-9) freeze = [.. open];
-            else if (violation > 0) freeze = [.. open.Where(i => shares[i].Clamped > shares[i].Raw)];
-            else freeze = [.. open.Where(i => shares[i].Clamped < shares[i].Raw)];
-
-            foreach (var i in freeze)
+            // 這一輪定案的欄（照欄號順序）：|違反量| 太小 → 全部；下限佔上風 → 撞下限的；否則撞上限的
+            var all = Math.Abs(violation) < 1e-9;
+            next.Clear();
+            foreach (var i in open)
             {
-                widths[i] = shares[i].Clamped;
-                remaining = Math.Max(0, remaining - shares[i].Clamped);
-                open.Remove(i);
+                var freeze = all || (violation > 0 ? clamped[i] > raw[i] : clamped[i] < raw[i]);
+                if (!freeze) { next.Add(i); continue; }
+                widths[i] = clamped[i];
+                remaining = Math.Max(0, remaining - clamped[i]);
             }
+            (open, next) = (next, open);
         }
     }
 
     /// <summary>Auto 欄的寬度 = 該欄子元素期望寬度的最大值。</summary>
-    private (double? Width, string Reason) AutoWidth(XElement grid, int column, int depth)
+    private (double? Width, string Reason) AutoWidth(XElement grid, int column, int depth) =>
+        _memo is null ? MeasureAutoColumn(grid, column, depth) : _memo.GridAutoWidth(grid, column, depth, () => MeasureAutoColumn(grid, column, depth));
+
+    private (double? Width, string Reason) MeasureAutoColumn(XElement grid, int column, int depth)
     {
         double max = 0;
         var seen = false;
-        var specs = ReadColumns(grid);
+        var specs = Columns(grid);
         var lastColumn = specs.Count - 1;
 
         foreach (var child in WidthResolver.LayoutChildren(grid))
@@ -256,6 +290,10 @@ internal sealed class GridSolver
 
         return (Math.Max(0, col), Math.Max(1, span));
     }
+
+    /// <summary>欄定義（有備忘時一個 Grid 讀一次）。回傳的清單不能改。</summary>
+    private List<ColumnSpec> Columns(XElement grid) =>
+        _memo is null ? ReadColumns(grid) : _memo.GridColumns(grid, () => ReadColumns(grid));
 
     /// <summary>讀欄定義。支援屬性元素與 <c>ColumnDefinitions="Auto,*,100"</c> 簡寫。</summary>
     private List<ColumnSpec> ReadColumns(XElement grid)

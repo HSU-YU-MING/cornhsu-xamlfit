@@ -165,7 +165,8 @@ internal static class Usage
               3  result not trustworthy: under 10% of the XAML is WPF, too few XAML files
                  parsed, a string table that could not be parsed, no localizable text,
                  resolution below the floor, nothing measured, translations present but none
-                 measured, or a whole culture that could not be measured
+                 measured, a whole culture that could not be measured, or more than 500
+                 languages to measure (pick some with --culture)
             """);
     }
 }

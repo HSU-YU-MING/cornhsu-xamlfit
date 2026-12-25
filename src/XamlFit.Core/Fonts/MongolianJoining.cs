@@ -55,9 +55,16 @@ public static class MongolianJoining
     public static int[] FormsOf(IReadOnlyList<int> cps)
     {
         var forms = new int[cps.Count];
+        // 第 10 位：從這個字往前、連續的 Handles() 字裡有沒有母音。
+        // ⚠ 2026-12-25 稽核之前是每個字母往回掃到這段的開頭：一長串沒有母音的子音是 N²/2 次（30 萬個 ᠪ 就掛住 CI）。
+        //   改成往前走時帶著「這段到目前為止看過母音」：遇到不是 Handles() 的字就歸零 —— 跟往回掃到第一個不是 Handles() 的字為止是同一個集合，結果一樣
+        //   （MongolianJoiningTests 拿舊的寫法當對照，比過大量隨機字串）。
+        var vowelInRun = false;
         for (var i = 0; i < cps.Count; i++)
         {
             var cp = cps[i];
+            var vowelBefore = vowelInRun;   // cps[段頭..i-1] 裡有母音
+            vowelInRun = Handles(cp) && (vowelInRun || Vowel(cp));
             if (!IsLetter(cp))
             {
                 forms[i] = (i > 0 && IsLetter(cps[i - 1]) ? 1 : 0) | (i + 1 < cps.Count && IsLetter(cps[i + 1]) ? 2 : 0);
@@ -68,8 +75,7 @@ public static class MongolianJoining
             if (i + 1 < cps.Count && IsVariationSelector(cps[i + 1])) form |= (cps[i + 1] == 0x180F ? 4 : cps[i + 1] - 0x180A) << 5;
             if (i > 0 && cps[i - 1] is 0x180E or 0x202F) form |= 1 << 8;
             if (i + 1 < cps.Count && cps[i + 1] is 0x180E or 0x202F) form |= 1 << 9;
-            for (var k = i - 1; k >= 0 && Handles(cps[k]); k--)
-                if (Vowel(cps[k])) { form |= 1 << 10; break; }
+            if (vowelBefore) form |= 1 << 10;
             var before = i - 1;
             while (before >= 0 && Transparent(cps[before])) before--;
             if (before >= 0 && Vowel(cps[before])) form |= 1 << 11;

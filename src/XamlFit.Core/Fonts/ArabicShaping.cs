@@ -37,7 +37,10 @@ public sealed class ArabicShapes
     /// <summary>WPF 依元素的語言挑 OpenType 的語言系統：阿拉伯文 ARA、波斯文 FAR、烏爾都文 URD，其他用預設。</summary>
     public static string LanguageSystem(string? language)
     {
-        var tag = (language ?? "").Split('-', '_')[0].ToLowerInvariant();
+        // 三個鍵都是兩個字；轉小寫不改長度（見 OpenTypeLanguage.PrimarySubtag）
+        var primary = OpenTypeLanguage.PrimarySubtag(language);
+        if (primary.Length != 2) return "dflt";
+        var tag = primary.ToString().ToLowerInvariant();
         return tag switch { "ar" => "ARA ", "fa" => "FAR ", "ur" => "URD ", _ => "dflt" };
     }
 }

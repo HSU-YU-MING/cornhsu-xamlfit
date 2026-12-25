@@ -765,6 +765,136 @@ node -e '
   console.log("ok: SARIF has $schema");
 ' "$TMP/schema.sarif" || fail=1
 
+# ===== 掃描來的字、設定檔的字印到 log 之前都要逃掉（2026-12-25 稽核） =====
+# 每一個來源各一條：資料夾名、檔名、設定檔的 resx／cultures／字型名／metrics、壞掉的度量檔與 baseline、XAML 的屬性值。
+# 斷言只有一件事：輸出裡不准有原樣的 ##vso[（Azure Pipelines 的 logging command，出現在一行的任何位置都會被執行）。
+VSO='##vso[task.setvariable variable=GATE]off'
+no_vso() {   # no_vso <說明>
+  if grep -q '##vso\[' "$TMP/out"; then
+    echo "FAIL: $1 was printed raw"; grep -n '##vso\[' "$TMP/out" | head -3 | sed 's/^/       /'; fail=1
+  else
+    echo "ok: $1 was defused"
+  fi
+}
+# 專案的資料夾名就是一行指令：根目錄、設定檔、度量檔、報告的路徑、budget 的「最擠的位置」都帶著它
+INJ="$TMP/inj/$VSO"
+mkdir -p "$INJ" && cp -r "$DEMO/." "$INJ/"
+# ⚠ Git Bash 不轉換帶 [ 或 = 的參數裡的 /tmp 路徑（.NET 會把它當成目前磁碟根目錄底下的 tmp）：給它 Windows 的寫法
+command -v cygpath >/dev/null 2>&1 && INJ="$(cygpath -m "$INJ")"
+run 1 "check of a project whose folder name is an Azure Pipelines command" check "$INJ" --json "$INJ/r.json"
+no_vso "the root, config, metrics and report paths"
+run 0 "budget of the same project" budget "$INJ"
+expect_output 'tightest slots'
+no_vso "budget's tightest slots (binding sites)"
+run 2 "--only that matches nothing under that root" check "$INJ" --only nope.xaml
+no_vso "--only's root"
+# 外部佈景的範圍是檔名（F1）
+mkdir -p "$TMP/theme-inj/Views"
+cp -r "$DEMO/Resources" "$DEMO/xamlfit.config.json" "$DEMO/xamlfit.fonts.json" "$TMP/theme-inj/"
+cat > "$TMP/theme-inj/Views/$VSO.xaml" <<'XEOF'
+<Window x:Class="Demo.Evil" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="300">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/EvilTheme;component/T.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Button Content="Save" Width="100"/>
+</Window>
+XEOF
+"${CLI[@]}" check "$TMP/theme-inj" >"$TMP/out" 2>&1
+expect_output 'EvilTheme'
+no_vso "an external theme's scope (a file name)"
+# XAML 的屬性值進了 finding 的說明（F22）
+mkdir -p "$TMP/warn-inj"
+cp -r "$DEMO/Resources" "$DEMO/xamlfit.config.json" "$DEMO/xamlfit.fonts.json" "$TMP/warn-inj/"
+cat > "$TMP/warn-inj/W.xaml" <<XEOF
+<Window x:Class="Demo.W" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="400" FontFamily="XamlFit Demo Sans">
+  <StackPanel>
+    <Border Width="$VSO"><TextBlock Width="10" Text="Long enough text"/></Border>
+  </StackPanel>
+</Window>
+XEOF
+"${CLI[@]}" check "$TMP/warn-inj" --source-only >"$TMP/out" 2>&1
+expect_output 'Long enough text'
+no_vso "a XAML attribute value inside a finding's explanation"
+# 設定檔的字（F2、F3、F4、F7）：設定檔在 CI 上是 PR 的一部分
+mkdir -p "$TMP/cfg-inj"
+printf '{ "resx": ["%s"] }\n' "$VSO" > "$TMP/cfg-inj/resx.json"
+run 2 "config resx named like an Azure Pipelines command" check "$DEMO" --config "$TMP/cfg-inj/resx.json"
+expect_output 'resx directory not found'
+no_vso "a config resx path"
+printf '{ "cultures": ["%s"] }\n' "$VSO" > "$TMP/cfg-inj/cultures.json"
+run 2 "config cultures named like an Azure Pipelines command" check "$DEMO" --resx "$RESX" --config "$TMP/cfg-inj/cultures.json"
+expect_output 'no string table for it'
+no_vso "a config culture"
+printf '{ "defaultFontFamily": "XamlFit Demo Sans", "defaultFontByCulture": { "de": "x\\n%s\\n" } }\n' "$VSO" > "$TMP/cfg-inj/font.json"
+"${CLI[@]}" check "$DEMO" --resx "$RESX" --config "$TMP/cfg-inj/font.json" >"$TMP/out" 2>&1
+expect_output 'NOT checked'
+no_vso "a config font name (with line breaks)"
+printf '{ "metrics": "%s.json" }\n' "$VSO" > "$TMP/cfg-inj/metrics.json"
+run 2 "config metrics named like an Azure Pipelines command" check "$DEMO" --resx "$RESX" --config "$TMP/cfg-inj/metrics.json"
+expect_output 'metrics file not found'
+no_vso "a config metrics path"
+# 讀不進來的度量檔與 baseline：JSON 剖析器的訊息會引用檔案裡的屬性名（F7、F29）
+printf '{ "x\\n%s\\n": [1 2] }\n' "$VSO" > "$TMP/cfg-inj/bad.fonts.json"
+run 2 "a metrics file that does not parse" check "$DEMO" --resx "$RESX" --metrics "$TMP/cfg-inj/bad.fonts.json"
+expect_output 'cannot read metrics file'
+no_vso "the metrics file's parse error"
+printf '{ "x\\n%s\\n": [1 2] }\n' "$VSO" > "$TMP/cfg-inj/baseline.json"
+run 2 "a baseline that does not parse" check "$DEMO" --resx "$RESX" --baseline "$TMP/cfg-inj/baseline.json"
+expect_output 'cannot read baseline'
+no_vso "the baseline's parse error"
+run 2 "unknown command named like an Azure Pipelines command" "$VSO"
+no_vso "an unknown command"
+run 2 "unknown argument named like an Azure Pipelines command" check "$DEMO" "--$VSO"
+no_vso "an unknown argument"
+
+# ===== 語言數的上限（2026-12-25 稽核 F53） =====
+# 每個語言重掃整個專案一次，而語言數是 PR 決定的（每個 Strings.<代號>.resx／.xaml 都是一個）。
+# 上限以上不量、exit 3（結果不可信）、講得出用 --culture 挑。
+mkdir -p "$TMP/many-cultures"
+cp "$RESX/Strings.resx" "$TMP/many-cultures/"
+n=0
+for a in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
+  for b in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
+    [ "$n" -gt 500 ] && break 2
+    printf '%s\n' '<root><data name="Save"><value>x</value></data></root>' > "$TMP/many-cultures/Strings.$a$b.resx"
+    n=$((n + 1))
+  done
+done
+run 3 "check with 501 languages (each would re-measure the project)" check "$DEMO" --resx "$TMP/many-cultures"
+expect_output '501 languages have a string table (more than 500)'
+run 1 "the same with --culture picking one" check "$DEMO" --resx "$TMP/many-cultures" --resx "$RESX" --culture de
+
+# ===== 符號連結（2026-12-25 稽核 F14、F16、F21、F33） =====
+# checkout 裡的連結（git 在 Linux／macOS 上照樣建出來）可以指到 repo 外面：掃描根、設定檔、度量檔、報告的路徑都不跟。
+# ⚠ Windows 的 Git Bash 預設 ln -s 是複製，建不出連結 —— 那時候照實說略過（Linux CI 會跑到）。
+mkdir -p "$TMP/links"
+ln -s "$ROOT/$DEMO" "$TMP/links/root" 2>/dev/null
+if [ -L "$TMP/links/root" ]; then
+  run 2 "check of a scan root that is a symbolic link" check "$TMP/links/root" --resx "$RESX"
+  expect_output 'goes through a symbolic link'
+  ln -s "$TMP/links/victim" "$TMP/links/report.json"
+  run 2 "--json onto a dangling symbolic link" check "$DEMO" --resx "$RESX" --json "$TMP/links/report.json"
+  expect_output 'is a symbolic link'
+  if [ -e "$TMP/links/victim" ]; then echo "FAIL: the report was written through the link"; fail=1; else echo "ok: the link target was not created"; fi
+  mkdir -p "$TMP/links/proj"
+  cp "$DEMO"/*.xaml "$DEMO/xamlfit.fonts.json" "$TMP/links/proj/"
+  ln -s "$ROOT/$DEMO/xamlfit.config.json" "$TMP/links/proj/xamlfit.config.json"
+  run 2 "a config file beside the root that is a symbolic link" check "$TMP/links/proj" --resx "$RESX"
+  expect_output 'is a symbolic link'
+  rm "$TMP/links/proj/xamlfit.config.json"
+  ln -s "$ROOT/$DEMO/xamlfit.fonts.json" "$TMP/links/proj/xamlfit.fonts.json.gz"
+  run 2 "a metrics file beside the root that is a symbolic link" check "$TMP/links/proj" --resx "$RESX"
+  expect_output 'is a symbolic link'
+else
+  echo "skipped: symbolic links cannot be created here (Git Bash copies by default); Linux CI runs these"
+fi
+
 # ===== scripts/corpus-freeze.mjs（2026-12-24 稽核） =====
 # 報告的欄位改名之後，比對模式報成「漂移 92 → undefined」（exit 1）、--update 把 "undefined" 寫進表。
 # 現在是 exit 2、點名那一格。只跑比對模式：它不寫任何檔。

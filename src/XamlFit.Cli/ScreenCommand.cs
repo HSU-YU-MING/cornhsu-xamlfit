@@ -27,7 +27,7 @@ internal static class ScreenCommand
 
         if (opts.Root is not null)
         {
-            Console.Error.WriteLine($"{how} reads measured data, not a project directory: {opts.Root}");
+            Console.Error.WriteLine($"{how} reads measured data, not a project directory: {CheckDiagnostics.ConsoleSafe(opts.Root)}");
             return 2;
         }
         if (opts.ScreenPaths.Count == 0) { Console.Error.WriteLine($"{how} needs at least one --screen <file>"); return 2; }
@@ -37,7 +37,7 @@ internal static class ScreenCommand
         // 同一個檔案給兩次會讓每一筆判定算兩遍，而摘要的數字看起來只是「比較多」。
         var duplicate = opts.ScreenPaths.GroupBy(p => Path.GetFullPath(p), StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault(g => g.Count() > 1);
-        if (duplicate is not null) { Console.Error.WriteLine($"the same screen file was given twice: {duplicate.First()}"); return 2; }
+        if (duplicate is not null) { Console.Error.WriteLine($"the same screen file was given twice: {CheckDiagnostics.ConsoleSafe(duplicate.First())}"); return 2; }
 
         // 三份輸入各自讀、各自講是哪一份壞了 —— 以前全部說「cannot read screen data」，
         // 情境清單寫錯的人會去查畫面資料（2026-12-24 稽核）。三種都是輸入錯誤（exit 2，共用格式 1.7）。
@@ -124,7 +124,7 @@ internal static class ScreenCommand
             if (missing.Count == 0) continue;
             Console.Error.WriteLine(opts.Lang.Note(
                 $"result not trustworthy: {CheckDiagnostics.ConsoleSafe(screen.Path)} is missing {missing.Count} control(s) that the scenario list requires: " +
-                string.Join(", ", missing)));
+                CheckDiagnostics.ConsoleSafe(string.Join(", ", missing))));
             return 3;
         }
 
@@ -139,12 +139,12 @@ internal static class ScreenCommand
     private static void Print(MeasuredFitResult result, ScenarioPolicy policy, CommonOptions opts)
     {
         var L = opts.Lang;
-        Console.WriteLine(L.Note($"xamlfit screen — {result.Themes.Count} theme(s) recorded ({string.Join(", ", result.Themes)})"));
+        Console.WriteLine(L.Note($"xamlfit screen — {result.Themes.Count} theme(s) recorded ({CheckDiagnostics.ConsoleSafe(string.Join(", ", result.Themes))})"));
         // ⚠ 清單沒點名任何必要控制項時一定要說出來：上面那道「少交 → exit 3」在守的就是它，空的就什麼都沒守
         //   （上游允許空陣列，所以不是錯；照 XamlKeys 的做法講一句）。
         Console.WriteLine(policy.RequiredControls.Count == 0
-            ? L.Note($"scenario: {policy.Scenario}  (the list names no required controls, so nothing here checks for a short recording)")
-            : L.Note($"scenario: {policy.Scenario}  ({policy.RequiredControls.Count} required control(s) present in every recording)"));
+            ? L.Note($"scenario: {CheckDiagnostics.ConsoleSafe(policy.Scenario)}  (the list names no required controls, so nothing here checks for a short recording)")
+            : L.Note($"scenario: {CheckDiagnostics.ConsoleSafe(policy.Scenario)}  ({policy.RequiredControls.Count} required control(s) present in every recording)"));
         Console.WriteLine(L.Note($"measured text: {result.Decided} decided, {result.Gaps.Count} not measured"));
 
         foreach (var v in result.Violations)
@@ -152,19 +152,19 @@ internal static class ScreenCommand
             var overflow = v.Kind == MeasuredFitKind.TextWrapped
                 ? L.Note($"  {v.Lines} line(s), but the scenario list says this control is single-line")
                 : v.OverflowPx is { } px ? L.Note($"  needs {v.NeedsPx:F2} has {v.ActualWidth:F2} (over by {px:F2})") : L.Note("  multi-line");
-            Console.WriteLine($"  !! FAIL {TextFitAudit.KindSlug(v.Kind)}  [{v.Screen}] {v.ControlId}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
+            Console.WriteLine($"  !! FAIL {TextFitAudit.KindSlug(v.Kind)}  [{CheckDiagnostics.ConsoleSafe(v.Screen)}] {CheckDiagnostics.ConsoleSafe(v.ControlId)}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
             Console.WriteLine($"     {overflow}");
         }
 
         foreach (var v in result.HeightViolations)
         {
-            Console.WriteLine($"  !! FAIL text-taller-than-visible  [{v.Screen}] {v.ControlId}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
+            Console.WriteLine($"  !! FAIL text-taller-than-visible  [{CheckDiagnostics.ConsoleSafe(v.Screen)}] {CheckDiagnostics.ConsoleSafe(v.ControlId)}  {CheckDiagnostics.ConsoleSafe(v.Text)}");
             Console.WriteLine(L.Note($"     {v.LineCount} line(s) {v.TextHeightPx:F2} tall, only {v.AvailableHeightPx:F2} visible (beyond by {v.BeyondPx:F2})"));
         }
 
         foreach (var d in result.Disagreements)
         {
-            Console.WriteLine($"  ?? measurement-disagrees  [{d.Screen}] {d.ControlId}  {CheckDiagnostics.ConsoleSafe(d.Text)}");
+            Console.WriteLine($"  ?? measurement-disagrees  [{CheckDiagnostics.ConsoleSafe(d.Screen)}] {CheckDiagnostics.ConsoleSafe(d.ControlId)}  {CheckDiagnostics.ConsoleSafe(d.Text)}");
             Console.WriteLine(L.Note($"     exporter says {d.ExporterWidth}, this tool measures {d.RecomputedWidth} " +
                 $"(differs by {d.DifferencePx}, tolerance {d.TolerancePx})"));
         }

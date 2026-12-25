@@ -14,7 +14,7 @@ internal static class FontsCommand
         {
             "export" => Export(args[1..]),
             "list" => List(args[1..]),
-            _ => Fail($"unknown subcommand: fonts {args[0]}"),
+            _ => Fail($"unknown subcommand: fonts {Safe(args[0])}"),
         };
     }
 
@@ -50,7 +50,7 @@ internal static class FontsCommand
                 case "--hinted":
                     hinted = true; break;
                 default:
-                    return Fail($"unknown argument: {args[i]}");
+                    return Fail($"unknown argument: {Safe(args[i])}");
             }
         }
 
@@ -58,10 +58,13 @@ internal static class FontsCommand
         // 而且要在掃字型**之前**就擋 —— 系統字型目錄掃一次要好幾分鐘，掃完才說寫不進去是浪費。
         // ⚠ 2026-12-24 稽核之前：資料夾不在就默默建一個；路徑上有同名的檔案就是未處理例外、堆疊追蹤、exit 非 2。
         var outFull = Path.GetFullPath(outPath);
-        if (Directory.Exists(outFull)) return Fail($"--out is a directory, not a file: {outPath}");
+        // ⚠ 跟報告一樣，寫之前先問路徑上有沒有符號連結（2026-12-25 稽核 F21）：度量檔常寫在 checkout 裡
+        if (XamlFit.Core.PathLinks.FirstLink(outPath) is { } outLink)
+            return Fail($"cannot write {Safe(outPath)}: {Safe(outLink)} is a symbolic link — refusing to write through it");
+        if (Directory.Exists(outFull)) return Fail($"--out is a directory, not a file: {Safe(outPath)}");
         var outDir = Path.GetDirectoryName(outFull);
         if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir))
-            return Fail($"cannot write {outPath}: the folder {outDir} does not exist (create it first)");
+            return Fail($"cannot write {Safe(outPath)}: the folder {Safe(outDir)} does not exist (create it first)");
 
         if (sources.Count == 0)
         {
@@ -69,7 +72,7 @@ internal static class FontsCommand
             if (sys is null)
                 return Fail("no --from given and the system font directory could not be found; pass --from <dir>");
             sources.Add(sys);
-            Console.Error.WriteLine($"no --from given, using {sys}");
+            Console.Error.WriteLine($"no --from given, using {Safe(sys)}");
         }
 
         var files = new List<string>();
@@ -84,7 +87,7 @@ internal static class FontsCommand
                              || f.EndsWith(".ttc", StringComparison.OrdinalIgnoreCase)));
                 continue;
             }
-            return Fail($"not found: {s}");
+            return Fail($"not found: {Safe(s)}");
         }
 
         if (files.Count == 0) return Fail("no font files found");
@@ -144,7 +147,7 @@ internal static class FontsCommand
             // 先只讀名稱就知道要不要：沒在 --family 裡的字型不跑形狀表
             IReadOnlyList<FontMetrics> got;
             try { got = FontMetricsExtractor.FromFile(f, Want); }
-            catch (Exception e) { if (Environment.GetEnvironmentVariable("XAMLFIT_DEBUG") is not null) Console.Error.WriteLine($"{f}: {e}"); return; }   // 一個資料夾裡有壞字型是常態，不要整批失敗
+            catch (Exception e) { if (Environment.GetEnvironmentVariable("XAMLFIT_DEBUG") is not null) Console.Error.WriteLine($"{Safe(f)}: {Safe(e.ToString())}"); return; }   // 一個資料夾裡有壞字型是常態，不要整批失敗
 
             foreach (var m in got) installed.TryAdd(m.Family, true);
             if (debug && got.Count > 0) Console.Error.WriteLine($"[time] {Path.GetFileName(f)} shapes {sw.Elapsed.TotalSeconds:F1}s");
@@ -192,7 +195,8 @@ internal static class FontsCommand
             }
             catch (Exception ex)
             {
-                return Fail($"--merge: cannot read existing {outPath}: {ex.Message}");
+                // 既有的度量檔常是別人 commit 的：例外訊息會帶它的鍵，跟 fonts list 一樣逃掉（2026-12-25 稽核 F54）
+                return Fail($"--merge: cannot read existing {Safe(outPath)}: {Safe(ex.Message)}");
             }
         }
 
@@ -203,11 +207,11 @@ internal static class FontsCommand
         try { MetricsFile.Save(outPath, file.ToJson()); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Fail($"cannot write {outPath}: {ex.Message}");
+            return Fail($"cannot write {Safe(outPath)}: {Safe(ex.Message)}");
         }
 
         var bytes = new FileInfo(outPath).Length;
-        Console.WriteLine($"wrote {outPath}  ({deduped.Count} faces, " +
+        Console.WriteLine($"wrote {Safe(outPath)}  ({deduped.Count} faces, " +
                           $"{deduped.Select(m => m.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count()} families, " +
                           $"{bytes / 1024.0:F0} KB)");
         if (unreadable > 0) Console.WriteLine($"  skipped {unreadable} unreadable file(s)");
@@ -239,7 +243,7 @@ internal static class FontsCommand
             if (hintSkipped.Count > 0)
             {
                 Console.WriteLine($"  {hintSkipped.Count} face(s) left without them (Display-mode text in them is not measurable):");
-                foreach (var s in hintSkipped) Console.WriteLine($"    {s}");
+                foreach (var s in hintSkipped) Console.WriteLine($"    {Safe(s)}");
             }
         }
         if (!restrictedSkipped.IsEmpty)
@@ -259,14 +263,14 @@ internal static class FontsCommand
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--metrics" && i + 1 < args.Length) { path = args[++i]; continue; }
-            return Fail($"unknown argument: {args[i]}");
+            return Fail($"unknown argument: {Safe(args[i])}");
         }
 
-        if (!File.Exists(path)) return Fail($"metrics file not found: {path}");
+        if (!File.Exists(path)) return Fail($"metrics file not found: {Safe(path)}");
 
         MetricsFile file;
         try { file = MetricsFile.Load(path); }
-        catch (Exception ex) { return Fail($"cannot read {path}: {Safe(ex.Message)}"); }
+        catch (Exception ex) { return Fail($"cannot read {Safe(path)}: {Safe(ex.Message)}"); }
 
         // 度量檔裡的字串（產生者、日期、家族名、樣式）在 CI 上可能是 PR 帶進來的：逃掉再印
         Console.WriteLine($"{Safe(path)}  (schemaVersion {file.SchemaVersion}, generated by {Safe(file.GeneratedBy ?? "")} on {Safe(file.GeneratedOn ?? "")})");

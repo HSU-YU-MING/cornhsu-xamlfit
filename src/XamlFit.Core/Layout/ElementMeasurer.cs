@@ -42,22 +42,56 @@ public sealed class ElementMeasurer : IElementMeasurer
     /// 資源鍵 → 現在要用的那個語言的文字。兄弟元素的文字是在地化字串時靠它才量得出寬度。
     /// null 或查不到：那個兄弟的寬度不知道。
     /// </summary>
-    public Func<string, string?>? ResourceText { get; set; }
+    public Func<string, string?>? ResourceText
+    {
+        get => _resourceText;
+        set { _resourceText = value; Generation++; }
+    }
+
+    private Func<string, string?>? _resourceText;
 
     /// <summary>
     /// 使用者宣告的「這種控制項最寬多寬」（設定檔的 <c>controlWidths</c>）：寬度要到執行期才知道的控制項
     /// （數值框、程式碼填項目的下拉選單）。工具自己從不猜這個數字。
     /// </summary>
-    public IReadOnlyDictionary<string, double> DeclaredWidths { get; set; } = new Dictionary<string, double>();
+    public IReadOnlyDictionary<string, double> DeclaredWidths
+    {
+        get => _declaredWidths;
+        set { _declaredWidths = value; Generation++; }
+    }
+
+    private IReadOnlyDictionary<string, double> _declaredWidths = new Dictionary<string, double>();
 
     /// <summary>沒寫 xml:lang 的元素的語言（決定中日韓的字用哪支字型補）。</summary>
-    public string DefaultLanguage { get; set; } = FontFallback.DefaultLanguage;
+    public string DefaultLanguage
+    {
+        get => _defaultLanguage;
+        set { _defaultLanguage = value; Generation++; }
+    }
+
+    private string _defaultLanguage = FontFallback.DefaultLanguage;
+
+    /// <summary>
+    /// 上面三個設定改過幾次。<see cref="WidthResolver"/> 的備忘看到它變了就整個丟掉 ——
+    /// 同一個解析器換一個語言的字串表重量（SideTabStripTests 就這樣用）時，不能拿到上一個語言的寬度。
+    /// </summary>
+    internal int Generation { get; private set; }
 
     /// <summary>成功查到在地化字串的次數。解析器用它判斷「這個寬度取決於兄弟的譯文」。</summary>
     public int ResourceLookups { get; private set; }
 
     /// <summary>想查但查不到的次數：有這種情形，換一個語言的字串表重掃才有意義。</summary>
     public int ResourceMisses { get; private set; }
+
+    /// <summary>
+    /// <see cref="WidthResolver"/> 的備忘命中時補上計數：那次計算如果重算一遍會查幾次，這裡就加幾次。
+    /// 兩個計數（「這個寬度取決於兄弟的譯文」與報告的 NeighbourTextUses）因此跟沒有快取時一模一樣。
+    /// </summary>
+    internal void Replay(int lookups, int misses)
+    {
+        ResourceLookups += lookups;
+        ResourceMisses += misses;
+    }
 
     /// <summary>Display 模式要檢查的顯示縮放比例。</summary>
     public IReadOnlyList<double> DisplayScales { get; init; } = Xaml.ScanOptions.AllDisplayScales;

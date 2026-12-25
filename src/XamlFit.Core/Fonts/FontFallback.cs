@@ -94,9 +94,20 @@ public static class FontFallback
     /// </summary>
     internal static bool LanguageMatches(string mapLanguage, string elementLanguage)
     {
-        foreach (var tag in Ancestors(elementLanguage))
-            if (string.Equals(tag, mapLanguage, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
+        var t = elementLanguage.Trim().Replace('_', '-');
+        if (t.Length == 0) return false;
+        // 中文（「zh-」開頭）的上層不是單純去掉後段，照 Ancestors 逐個比（最多四個）
+        if (t.Length > 2 && t[2] == '-' && t.AsSpan(0, 2).Equals("zh", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var tag in Ancestors(elementLanguage))
+                if (string.Equals(tag, mapLanguage, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+        // 其他語言的上層是「在某個 - 之前截斷」：跟 mapLanguage 一樣長的那一個才可能相等，不用把每一層都組出來。
+        // ⚠ 2026-12-25 稽核：以前逐層 string.Join，xml:lang 有幾萬段時每個要補字的字都是段數平方的工作。結果跟逐個比 Ancestors 一樣。
+        return string.Equals(t, mapLanguage, StringComparison.OrdinalIgnoreCase)
+               || mapLanguage.Length < t.Length && t[mapLanguage.Length] == '-'
+               && t.AsSpan(0, mapLanguage.Length).Equals(mapLanguage, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>語言標籤本身與它的上層：zh-TW → zh-Hant → zh；ja-JP → ja；de-CH-1996 → de-CH → de。</summary>

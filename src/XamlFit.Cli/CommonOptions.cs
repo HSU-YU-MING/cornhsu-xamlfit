@@ -175,7 +175,7 @@ internal sealed class CommonOptions
             if (!endOfOptions && a == "--") { endOfOptions = true; continue; }
             if (endOfOptions)
             {
-                if (o.Root is not null) { error = $"unexpected extra argument: {a}"; return o; }
+                if (o.Root is not null) { error = $"unexpected extra argument: {CheckDiagnostics.ConsoleSafe(a)}"; return o; }
                 o.Root = a;
                 continue;
             }
@@ -252,8 +252,8 @@ internal sealed class CommonOptions
                     o.MarginPercent = mg; break;
 
                 default:
-                    if (a.StartsWith('-')) { error = $"unknown argument: {a}"; return o; }
-                    if (o.Root is not null) { error = $"unexpected extra argument: {a}"; return o; }
+                    if (a.StartsWith('-')) { error = $"unknown argument: {CheckDiagnostics.ConsoleSafe(a)}"; return o; }
+                    if (o.Root is not null) { error = $"unexpected extra argument: {CheckDiagnostics.ConsoleSafe(a)}"; return o; }
 
                     o.Root = a;
                     break;
@@ -290,12 +290,20 @@ internal sealed class CommonOptions
         if (path is null)
         {
             var beside = Path.Combine(o.Root ?? ".", FitConfig.DefaultFileName);
+            // ⚠ 根目錄旁邊的設定檔是 checkout 裡的檔：它是符號連結的話不跟（2026-12-25 稽核 F16）。
+            //   先問連結、再問存在 —— File.Exists 會跟著連結走（指向 UNC 就在那一刻連出去；指向 /dev/stdout 讀的時候卡住）。
+            if (XamlFit.Core.PathLinks.IsLink(beside))
+            {
+                Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(beside)} is a symbolic link — refusing to follow it " +
+                                        "(a link in the checkout can point outside it); pass --config with the real file");
+                return 2;
+            }
             if (!File.Exists(beside)) return 0;      // 沒有設定檔是正常的
             path = beside;
         }
         else if (!File.Exists(path))
         {
-            Console.Error.WriteLine($"config file not found: {path}");
+            Console.Error.WriteLine($"config file not found: {CheckDiagnostics.ConsoleSafe(path)}");
             return 2;
         }
 
@@ -310,15 +318,25 @@ internal sealed class CommonOptions
         }
         if (config is null) return 2;
 
-        Console.Error.WriteLine($"config: {path}");
+        Console.Error.WriteLine($"config: {CheckDiagnostics.ConsoleSafe(path)}");
 
         // ⚠ 設定檔裡的相對路徑是**相對於設定檔**的，不是相對於目前的工作目錄 ——
         //   否則同一份設定檔在本機（從 repo 根跑）與 CI（從別的目錄跑）會指到不同的地方。
         var baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
         // ⚠ 組合之後的結果再擋一次網路路徑：設定檔在網路磁碟上時，相對路徑解析出來就是 UNC（2026-12-24 資安審查）
         var networkPaths = new List<string>();
-        string Resolve(string p) => FitConfig.ResolvePath(baseDir, p) ?? Remember(p);
+        string Resolve(string p) => FitConfig.ResolvePath(baseDir, p) is { } resolved ? Linked(p, resolved) : Remember(p);
         string Remember(string p) { networkPaths.Add(p); return p; }
+        // ⚠ 字面上是本機路徑，實體可以不是：設定檔寫 "metrics": "fonts/m.json"、PR 把 fonts 換成指向 \\host\share 的連結，
+        //   上面那道只看字串的網路路徑檢查就過了（2026-12-25 稽核 F16、F33）。設定檔旁邊（PR 的 checkout）以下的每一層都不准是連結；
+        //   設定檔外面的絕對路徑是操作者自己寫的，只看它自己。
+        var linkedPaths = new List<(string Given, string Link)>();
+        string Linked(string given, string resolved)
+        {
+            if ((XamlFit.Core.PathLinks.FirstLink(resolved, baseDir) ?? XamlFit.Core.PathLinks.FirstLink(resolved)) is { } link)
+                linkedPaths.Add((given, link));
+            return resolved;
+        }
 
         if (!o.WasGiven("--default-font") && config.DefaultFontFamily is { } fam) { o.DefaultFont = fam; o._defaultFontPinned = true; }
         if (!o.WasGiven("--default-size") && config.DefaultFontSize is { } size) o.DefaultSize = size;
@@ -363,6 +381,13 @@ internal sealed class CommonOptions
                                        "point it at a local file (the config file's own folder is on a network share)");
             return 2;
         }
+        if (linkedPaths.Count > 0)
+        {
+            foreach (var (given, link) in linkedPaths)
+                Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(given)} goes through a symbolic link " +
+                                       $"({CheckDiagnostics.ConsoleSafe(link)}) — refusing to follow it (a link in the checkout can point outside it)");
+            return 2;
+        }
         return 0;
     }
 
@@ -392,13 +417,24 @@ internal sealed class CommonOptions
             //   於是打錯路徑的人拿到的是用**別的**度量檔算出來的結果，而且沒有任何提示。
             if (!File.Exists(o.MetricsPath))
             {
-                error = $"metrics file not found: {o.MetricsPath}";
+                // 路徑可以來自設定檔（PR 的一部分）：逃掉再印（2026-12-25 稽核 F7）
+                error = $"metrics file not found: {CheckDiagnostics.ConsoleSafe(o.MetricsPath)}";
                 return new FontResolver([]);
             }
             path = o.MetricsPath;
         }
         else
         {
+            // ⚠ 自動找到的度量檔是 checkout 裡的檔：是符號連結的話不跟（2026-12-25 稽核 F33）。
+            //   先問連結 —— MetricsFile.Find 用 File.Exists，那會跟著連結走。
+            foreach (var folder in (ReadOnlySpan<string>)[o.Root ?? ".", "."])
+                foreach (var name in MetricsFile.FileNames)
+                    if (XamlFit.Core.PathLinks.IsLink(Path.Combine(folder, name)))
+                    {
+                        error = $"{CheckDiagnostics.ConsoleSafe(Path.Combine(folder, name))} is a symbolic link — refusing to follow it " +
+                                "(a link in the checkout can point outside it); pass --metrics with the real file";
+                        return new FontResolver([]);
+                    }
             // 找 xamlfit.fonts.json.gz 或 xamlfit.fonts.json（先 <root> 旁邊、再目前的資料夾；兩個都有用比較新的）
             path = MetricsFile.Find(o.Root ?? ".", ".") ?? MetricsFile.DefaultFileName;
         }
@@ -423,10 +459,22 @@ internal sealed class CommonOptions
         }
         catch (Exception ex)
         {
-            error = $"cannot read metrics file {path}: {ex.Message}";
+            // ⚠ 例外訊息帶著度量檔裡的字（JSON 剖析器引用的屬性名、家族名）：度量檔在 CI 上是 PR 的一部分（2026-12-25 稽核 F7）
+            error = $"cannot read metrics file {CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(ex.Message)}";
             return new FontResolver([]);
         }
     }
+
+    /// <summary>
+    /// 掃描根或 resx 資料夾（或目前的資料夾以下、它上面的某一層）是符號連結時回一句 exit 2 的話；不是回 null。
+    /// ⚠ 2026-12-25 稽核 F14：掃描時子資料夾與檔案早就不跟連結，起點本身卻沒問 —— PR 把 <c>src/App</c> 換成指向 runner 上
+    ///   別處的連結，整棵別人的樹就被讀進來、字面文字變成 finding 印在 PR 留言裡。規則見 <see cref="XamlFit.Core.PathLinks"/>。
+    /// </summary>
+    public static string? LinkedDirectory(string path, string what) =>
+        XamlFit.Core.PathLinks.FirstLink(path) is { } link
+            ? $"{what} goes through a symbolic link: {CheckDiagnostics.ConsoleSafe(link)} — refusing to follow it " +
+              "(a link in the checkout can point outside it); pass the real path instead"
+            : null;
 
     public static string ToolVersion() =>
         typeof(CommonOptions).Assembly

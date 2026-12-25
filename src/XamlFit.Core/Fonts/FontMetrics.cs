@@ -161,9 +161,12 @@ public sealed class FontMetrics
         return true;
     }
 
-    public ArabicShapes? ArabicFor(string? language) =>
+    public ArabicShapes? ArabicFor(string? language) => ArabicForSystem(ArabicShapes.LanguageSystem(language));
+
+    /// <summary><see cref="ArabicFor"/>，語言系統已經算好（<see cref="ArabicShapes.LanguageSystem"/>）：量一段文字時每個字母都要查，語言只算一次。</summary>
+    internal ArabicShapes? ArabicForSystem(string languageSystem) =>
         Arabic is null ? null
-        : Arabic.TryGetValue(ArabicShapes.LanguageSystem(language), out var s) ? s
+        : Arabic.TryGetValue(languageSystem, out var s) ? s
         : Arabic.TryGetValue("dflt", out var d) ? d : null;
 
     /// <summary>這支字型畫不畫得出這個碼位；畫得出就給前進寬度（字型單位）。</summary>
@@ -540,6 +543,10 @@ public static class TextMeasure
         var offsets = new int[cps.Count];   // UTF-16 位置
         for (int k = 0, o = 0; k < cps.Count; o += cps[k] > 0xFFFF ? 2 : 1, k++) offsets[k] = o;
         var otLanguage = OpenTypeLanguage.Tag(language);
+        // ⚠ 語言系統在這裡算一次，不要搬回迴圈裡：2026-12-25 稽核之前每個阿拉伯字母、每個印度系叢集都把整個 xml:lang 切開再轉小寫一次，
+        //   幾 MB 的 xml:lang 配幾 MB 的文字就是兩者相乘。兩個都只看 language，在這一次量測裡不變，結果一樣。
+        var arabicSystem = ArabicShapes.LanguageSystem(language);
+        var indicLanguage = IndicClusters.LanguageSystem(language);
         var prevSwapped = false;           // 前一個字依語言換了字形（字距只套會變寬的）
         var prevIndex = -1;
         var markSinceBase = false;         // 前一個字之後夾過組合符號
@@ -644,7 +651,7 @@ public static class TextMeasure
                 var joinsPrevious = forms[i] is ArabicJoining.Medial or ArabicJoining.Final;
                 if (joinsPrevious && lastArabicFace is not null && !ReferenceEquals(lastArabicFace, face)) complex = true;
                 lastArabicFace = face;
-                if (face.ArabicFor(language) is not { } shapes || !shapes.Forms.TryGetValue(cp, out var formAdvances))
+                if (face.ArabicForSystem(arabicSystem) is not { } shapes || !shapes.Forms.TryGetValue(cp, out var formAdvances))
                 {
                     complex = true;
                     totalUnits += advance * scale;
@@ -683,7 +690,7 @@ public static class TextMeasure
                 var length = IndicClusters.Match(cps, i, indic);
                 IReadOnlyDictionary<string, int>? clusters = null;
                 if (face.Indic is { } indicData
-                    && !(IndicClusters.LanguageSystem(language) is { } indicLang && indicData.TryGetValue(IndicClusters.DataKey(indic, indicLang), out clusters)))
+                    && !(indicLanguage is { } indicLang && indicData.TryGetValue(IndicClusters.DataKey(indic, indicLang), out clusters)))
                     indicData.TryGetValue(indic.Tag, out clusters);
                 if (length == 0 || clusters is null)
                 {

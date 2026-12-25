@@ -565,8 +565,9 @@ public static class IndicClusters
         cluster.Count == 2 && cluster[1] == s.Virama && s.Consonants.Contains(cluster[0]) ? cluster[0] : -1;
 
     /// <summary>WPF 依元素的語言挑 OpenType 語言系統：馬拉地文的 ल、श 字形不一樣（Nirmala UI 的 MAR）。</summary>
+    // 鍵都是兩三個字；轉小寫不改長度，更長的第一段直接當成沒有（見 OpenTypeLanguage.PrimarySubtag）
     public static string? LanguageSystem(string? language) =>
-        (language ?? "").Split('-', '_')[0].ToLowerInvariant() switch
+        OpenTypeLanguage.PrimarySubtag(language) is { Length: <= 3 } primary ? primary.ToString().ToLowerInvariant() switch
         {
             "mr" => "MAR",
             "hi" => "HIN",
@@ -587,7 +588,7 @@ public static class IndicClusters
             "my" => "BRM",
             "bo" => "TIB",
             _ => null,
-        };
+        } : null;
 
     /// <summary>度量檔裡的鍵：文字系統，或「文字系統/語言系統」。</summary>
     public static string DataKey(Script s, string? languageSystem) => languageSystem is null ? s.Tag : $"{s.Tag}/{languageSystem}";

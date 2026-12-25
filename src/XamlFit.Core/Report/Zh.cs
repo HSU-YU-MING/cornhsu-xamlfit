@@ -67,6 +67,9 @@ public static class Zh
          "可以自由換行；只有單一個詞超過 @ px 才會被切掉"),
 
         // TranslationCompleteness / ResourceAudit
+        // ⚠ 排在下面兩條前面：它整句裡含著「no value in the @ string table」，後面那條先換的話會翻一半
+        ("@ more key(s) have no value in the @ string table and are not listed one by one (the report lists at most @ per language and @ in all)",
+         "還有 @ 個鍵在 @ 的字串表裡沒有值，沒有一筆一筆列出來（報告每個語言最多列 @ 筆、全部最多 @ 筆）"),
         ("no value in the @ string table, so WPF shows the source text",
          "@ 的字串表裡沒有值，所以 WPF 會顯示原文"),
 
@@ -321,12 +324,19 @@ public static class Zh
     {
         zh = n;
         if (n.Length > Longest) return false;
-        foreach (var (re, text) in Whole.Value)
-            if (re.Match(n) is { Success: true } m)
-            {
-                zh = m.Result(text);
-                return true;
-            }
+        try
+        {
+            foreach (var (re, text) in Whole.Value)
+                if (re.Match(n) is { Success: true } m)
+                {
+                    zh = m.Result(text);
+                    return true;
+                }
+        }
+        // ⚠ 2026-12-25 稽核 F35：洞吃的是掃描來的字（字型名、檔名），重複某一句的分隔符號就能讓一條多洞的樣式
+        //   回溯到逾時 —— 以前這個例外一路飛到 Program，整支工具當掉。翻不到就照英文印（類別說明那一句）；
+        //   第一條逾時就停，不再試剩下的樣式（每一條都可能再吃一秒）。
+        catch (RegexMatchTimeoutException) { zh = n; }
         return false;
     }
 
@@ -342,14 +352,18 @@ public static class Zh
         if (m.Length == 0 || m.Length > Longest) return false;
         var text = m;
         var hit = false;
-        foreach (var (re, piece) in Fragments.Value)
-            if (re.IsMatch(text))
-            {
-                text = re.Replace(text, piece);
-                hit = true;
-            }
-        if (!hit) return false;
-        text = Joiner.Value.Replace(text, "；");
+        try
+        {
+            foreach (var (re, piece) in Fragments.Value)
+                if (re.IsMatch(text))
+                {
+                    text = re.Replace(text, piece);
+                    hit = true;
+                }
+            if (!hit) return false;
+            text = Joiner.Value.Replace(text, "；");
+        }
+        catch (RegexMatchTimeoutException) { return false; }   // 同 TryNote：照英文印，不要當掉（2026-12-25 稽核 F35）
         zh = text;
         return true;
     }

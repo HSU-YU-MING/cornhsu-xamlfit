@@ -69,7 +69,20 @@ public static class OpenTypeLanguage
     public static string? Tag(string? language)
     {
         if (string.IsNullOrEmpty(language)) return null;
-        var primary = language.Split('-', '_')[0];
-        return Tags.TryGetValue(primary, out var tag) ? tag : null;
+        var primary = PrimarySubtag(language);
+        // 表裡當得了第一段的鍵都不超過 3 個字（「ky-KG」「sr-Latn」本身有 -，第一段永遠對不上）：更長的不用配置字串去查
+        return primary.Length <= 3 && Tags.TryGetValue(primary.ToString(), out var tag) ? tag : null;
+    }
+
+    /// <summary>
+    /// 語言標記的第一段（第一個 - 或 _ 之前），跟 <c>language.Split('-', '_')[0]</c> 一樣，但不切整串、不配置。
+    /// ⚠ 2026-12-25 稽核：xml:lang 沒有長度上限，以前每次都把整串切開（幾 MB 的 xml:lang 每量一個字就切一次）。
+    ///   呼叫端只拿第一段跟兩三個字的語言碼比：轉小寫不改長度，所以長度不對的可以直接當成對不上。
+    /// </summary>
+    internal static ReadOnlySpan<char> PrimarySubtag(string? language)
+    {
+        var s = (language ?? "").AsSpan();
+        var end = s.IndexOfAny('-', '_');
+        return end < 0 ? s : s[..end];
     }
 }

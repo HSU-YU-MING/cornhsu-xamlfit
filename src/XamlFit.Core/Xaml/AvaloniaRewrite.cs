@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 
 namespace XamlFit.Core.Xaml;
@@ -114,6 +115,7 @@ public static class AvaloniaRewrite
             }
         }
 
+        var escaped = new Dictionary<string, XNamespace>(ReferenceEqualityComparer.Instance);
         foreach (var el in root.DescendantsAndSelf().ToList())
         {
             if (el.Name.Namespace != ava) continue;
@@ -137,7 +139,11 @@ public static class AvaloniaRewrite
 
             if (styled.TryGetValue(el, out var styleReason))
             {
-                el.Name = Unmodelled(local, styleReason);
+                // ⚠ 專案給的原因是同一個字串物件給一大群元素（整個範圍的 scope、一條規則的 Reason），而且可以很長
+                //   （StyleInclude 的 Source 原樣抄進去）：每個原因只轉義一次（資安掃描 F47）。以物件為鍵 ——
+                //   同一個物件的內容一定一樣，答案跟每次重算相同；內容一樣的不同物件只是各算一次。
+                if (!escaped.TryGetValue(styleReason, out var ns)) escaped[styleReason] = ns = UnmodelledNs(styleReason);
+                el.Name = ns.GetName(local);
                 continue;
             }
 
@@ -181,19 +187,30 @@ public static class AvaloniaRewrite
         el.SetAttributeValue("FontWeight", Layout.ThemeProfiles.WeightName(weight));
     }
 
-    private static XName Unmodelled(string local, string why) =>
-        XName.Get(local, UnmodelledNamespace + "?" + Uri.EscapeDataString(why));
+    private static XName Unmodelled(string local, string why) => UnmodelledNs(why).GetName(local);
+
+    private static XNamespace UnmodelledNs(string why) => XNamespace.Get(UnmodelledNamespace + "?" + Uri.EscapeDataString(why));
 
     /// <summary>
     /// <see cref="UnmodelledNamespace"/> 的命名空間帶的原因；不是那個命名空間就是 null。
     /// 一律以 "Avalonia: " 開頭：報告靠它把這類原因跟 WPF 的分開（宣告 chrome 解決不了它們）。
     /// </summary>
+    /// <remarks>
+    /// ⚠ 內距表每查一個元素就問一次，而同一個原因的元素共用同一個命名空間字串（XNamespace 是同一個物件）：
+    ///   解開的結果以那個字串物件為鍵記住（資安掃描 F47：原因可以很長，不能每個元素各解一次、各留一份）。
+    ///   同一個物件的內容一定一樣，答案跟每次重算相同；弱參照的表，命名空間不用了就跟著回收。
+    /// </remarks>
     public static string? UnmodelledReason(string ns)
     {
         if (!ns.StartsWith(UnmodelledNamespace, StringComparison.Ordinal)) return null;
-        var q = ns.IndexOf('?');
-        return ReasonPrefix + (q < 0 ? "XamlFit does not model this element yet" : Uri.UnescapeDataString(ns[(q + 1)..]));
+        return Unescaped.GetValue(ns, static n =>
+        {
+            var q = n.IndexOf('?');
+            return ReasonPrefix + (q < 0 ? "XamlFit does not model this element yet" : Uri.UnescapeDataString(n[(q + 1)..]));
+        });
     }
+
+    private static readonly ConditionalWeakTable<string, string> Unescaped = new();
 
     /// <summary>Avalonia 這一趟擋下來的原因的開頭。</summary>
     public const string ReasonPrefix = "Avalonia: ";

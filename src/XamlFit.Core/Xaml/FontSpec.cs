@@ -38,7 +38,7 @@ public readonly record struct FontSpec(
             var r = drawnBy is not null && drawnBy.TryGetValue(property, out var own) && own.Kind != ResolveKind.NotSet ? own
                 : headerKey is null ? styles.ResolveEx(el, property, inheritable: true)
                 : HeaderFont(property);
-            if (r.IsUnreadable) { unreadable ??= $"{property} is not statically readable ({r.Why})"; return fallback; }
+            if (r.IsUnreadable) { unreadable ??= $"{property} is not statically readable ({Clip(r.Why, MaxQuotedReason)})"; return fallback; }
             return r.IsValue ? r.Value! : fallback;
         }
 
@@ -61,25 +61,25 @@ public readonly record struct FontSpec(
         if (sizeText.Length > 0)
         {
             if (TryFontSize(sizeText, out var s)) size = s;
-            else unreadable ??= $"FontSize=\"{sizeText}\" is not a size this tool can read";
+            else unreadable ??= $"FontSize=\"{Clip(sizeText)}\" is not a size this tool can read";
         }
 
         // 度量檔裡每個家族只當成正常寬度的字面；壓縮／加寬的字面是另一組前進寬度
         if (stretch.Length > 0 && !WidthLike(stretch, "Normal", "Medium", "5"))
-            unreadable ??= $"FontStretch=\"{stretch}\" selects a face this tool does not measure";
+            unreadable ??= $"FontStretch=\"{Clip(stretch)}\" selects a face this tool does not measure";
 
         // ⚠ LayoutOracle 實測：Display 模式把每個字的寬度對齊到整數像素，跟線性加總（Ideal 模式，WPF 的預設）差到 −37% ~ +45%。
         //   要用字型 hdmx 表裡各像素大小的 hinting 寬度量（WpfOracle --display：有資料的大小每一組都一樣），沒有就量不到。
         var display = WidthLike(formatting, "Display");
         if (formatting.Length > 0 && !display && !WidthLike(formatting, "Ideal"))
-            unreadable ??= $"TextFormattingMode=\"{formatting}\" is not statically readable";
+            unreadable ??= $"TextFormattingMode=\"{Clip(formatting)}\" is not statically readable";
 
         // 字距是照 WPF 的預設（開著）量的；關掉時字會比我們量的寬 —— 不猜
         if (kerning.Length > 0 && !WidthLike(kerning, "True"))
             unreadable ??= "Typography.Kerning is turned off, which this tool does not model";
 
         if (weightText.Length > 0 && !FontResolver.TryParseWeight(weightText, out _))
-            unreadable ??= $"FontWeight=\"{weightText}\" is not a weight this tool can read";
+            unreadable ??= $"FontWeight=\"{Clip(weightText)}\" is not a weight this tool can read";
 
         // xml:lang 與 Language 是同一個屬性，會繼承。App 在程式碼裡改預設值（常見於在地化的 App）時這裡看不到 ——
         // 設定檔的 elementLanguage 處理那種情形。
@@ -96,7 +96,8 @@ public readonly record struct FontSpec(
         var language = defaultLanguage;
         for (var cur = el; cur is not null; cur = cur.Parent)
         {
-            var raw = cur.Attribute(System.Xml.Linq.XNamespace.Xml + "lang")?.Value ?? cur.Attribute("Language")?.Value;
+            // 資安稽核 F49：大元素（十萬個屬性的根元素）的屬性查找有索引，不是每個位置都從頭掃
+            var raw = XmlLookup.Attribute(cur, XmlLang)?.Value ?? XmlLookup.Attribute(cur, LanguageAttribute)?.Value;
             if (raw is null) continue;
             if (raw.TrimStart().StartsWith('{')) unreadable ??= "Language is not statically readable";
             else language = raw.Trim();
@@ -110,6 +111,23 @@ public readonly record struct FontSpec(
             Display = display,
         };
     }
+
+    private static readonly XName XmlLang = XNamespace.Xml + "lang";
+    private static readonly XName LanguageAttribute = "Language";
+
+    /// <summary>值的原文寫進原因時最多幾個字元。真實的字型屬性值是幾個字；原因字串會跟著每個位置進報告與記憶體。</summary>
+    internal const int MaxQuotedValue = 200;
+
+    /// <summary>引用另一個原因（<see cref="Resolved.Why"/>）時最多幾個字元。真實的原因最長幾百字（宿主視窗們的值、檔名）。</summary>
+    internal const int MaxQuotedReason = 2_000;
+
+    /// <summary>
+    /// ⚠ 資安稽核 F46：容器或樣式上一個幾 MB 的 FontSize，每個繼承它的位置都把整串複製進自己的原因 ——
+    ///   兩萬個位置就是幾十 GB。超過上限的只留開頭，並寫出原本多長；正常長度的值原樣照舊。
+    /// </summary>
+    internal static string? Clip(string? text, int max = MaxQuotedValue) =>
+        text is null || text.Length <= max ? text
+            : text[..max] + "... (" + text.Length.ToString(CultureInfo.InvariantCulture) + " characters)";
 
     private static bool WidthLike(string v, params string[] options)
     {
@@ -212,11 +230,13 @@ public static class TextRules
     ///   <c>&amp;#x0d;</c> 換行。第一版只看元素自己的屬性，把換行吃掉、兩行當成一長行量 ——
     ///   連帶把旁邊的欄算窄，報出一個假的溢出。
     /// </summary>
+    private static readonly XName XmlSpace = XNamespace.Xml + "space";
+
     public static string ElementText(System.Xml.Linq.XElement element)
     {
         for (var e = element; e is not null; e = e.Parent)
         {
-            var space = e.Attribute(System.Xml.Linq.XNamespace.Xml + "space")?.Value;
+            var space = XmlLookup.Attribute(e, XmlSpace)?.Value;
             if (space == "preserve") return element.Value;
             if (space == "default") break;
         }
@@ -256,6 +276,9 @@ public static class TextRules
     /// </summary>
     public static bool HasPlaceholder(string text)
     {
+        // ⚠ 資安稽核 F38：每個 { 都往後找 }。沒有 } 時每次都掃到字串尾，「a{a{a{…」是大括號個數的平方。
+        //   記住找到的那個 }（或「後面沒有了」）：它之前沒有別的 }，下一個 { 只要還在它前面，答案就是它
+        var nextClose = -2;   // -2：還沒找過；-1：後面沒有 }
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
@@ -263,7 +286,8 @@ public static class TextRules
             if (c == '{')
             {
                 if (i + 1 < text.Length && text[i + 1] == '{') { i++; continue; }   // {{ 是跳脫
-                var close = text.IndexOf('}', i + 1);
+                if (nextClose == -2 || (nextClose >= 0 && nextClose < i + 1)) nextClose = text.IndexOf('}', i + 1);
+                var close = nextClose;
                 if (close > i + 1 && close - i <= 40 && IsPlaceholderBody(text.AsSpan(i + 1, close - i - 1)))
                     return true;
             }

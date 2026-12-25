@@ -24,6 +24,13 @@ public sealed record GridPanel(string? ColumnCount, string? StarColumns, string?
     private const string Wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
     /// <summary>
+    /// 欄數屬性最多讀到多少（資安稽核 F40）。超過的跟讀不出來一樣：不改寫，元素維持「不認得的控制項」（量不到，有原因）。
+    /// ⚠ 沒有上限時 ColumnCount="2147483647" 讓改寫建二十億個欄定義（記憶體耗盡），二十萬欄也會讓 Grid 求解跑不完。
+    ///   真實的版面是個位數到幾十欄；一千欄已經遠超過任何畫面放得下的。
+    /// </summary>
+    internal const int MaxColumns = 1_000;
+
+    /// <summary>
     /// 把宣告過的元素改寫成普通的 WPF Grid（明寫欄定義與每個子元素的 Grid.Column），之後交給已驗證的 Grid 求解。
     /// 任何一個屬性讀不出來（綁定、不是數字）就整個不改 —— 它會照原樣維持「不認得的控制項」，不會被猜。
     /// </summary>
@@ -50,7 +57,7 @@ public sealed record GridPanel(string? ColumnCount, string? StarColumns, string?
 
         if (Attr(ColumnCount) is { } cc)
         {
-            if (!int.TryParse(cc.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 0) return;
+            if (!int.TryParse(cc.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 0 || n > MaxColumns) return;
             columnCount = n;
         }
         if (Attr(StarColumns) is { } sc && sc.Value.Trim().Length > 0)

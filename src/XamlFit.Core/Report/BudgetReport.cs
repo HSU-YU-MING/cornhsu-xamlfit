@@ -196,8 +196,11 @@ public static class BudgetReport
         // ⚠ 只套用在文字欄位；數字欄位是我們自己格式化出來的。
         if (neutralizeFormulas && IsFormulaLike(v)) v = "'" + v;
 
+        // ⚠ 分號也要包引號（2026-12-25 稽核 F41）：清單分隔符號是 ';' 的地區（de-DE 這些）Excel 照分號切 .csv，
+        //   沒包引號的「Save;=cmd|…」被切成兩格、第二格是公式 —— 只看第一個字的防線擋不到。
+        //   包了引號就是一格，開頭是 S。--csv-raw 不動（它的承諾是逐位元組照原樣，而這份檔不是給 Excel 開的）。
         var needsQuote = v.Contains(',') || v.Contains('"') || v.Contains('\n') || v.Contains('\r')
-                         || v.StartsWith('\'');
+                         || v.StartsWith('\'') || (neutralizeFormulas && v.Contains(';'));
         if (!needsQuote) return v;
         return '"' + v.Replace("\"", "\"\"") + '"';
     }
