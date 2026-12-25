@@ -158,22 +158,52 @@ runs:
         done
         # working-directory 是 PR 的 checkout 裡的資料夾：PR 可以把它（或它上面某一層）換成連結。
         # 進去之後 CLI 看到的目前資料夾已經是連結的另一邊，它自己的檢查查不到 —— 所以在 cd 之前、由上往下每一層都問一次。
-        # 在 workspace 外面的絕對路徑是 workflow 自己指的，只看它自己（2026-12-25 PR #76 的自動安全審查）
-        wd="${XF_WORKDIR//\\//}"; ws="${GITHUB_WORKSPACE//\\//}"
-        while [ "${#wd}" -gt 1 ] && [ "${wd%/}" != "$wd" ]; do wd="${wd%/}"; done   # 結尾有 / 時 [ -L ] 不成立
-        case "$wd" in
-          "$ws"/*) base="$ws"; rel="${wd#"$ws"/}" ;;
-          /* | [A-Za-z]:*) base=""; rel=""; [ -L "$wd" ] && refuse "working-directory is a symbolic link or junction (give the real path)" ;;
-          *) base="."; rel="$wd" ;;
-        esac
-        if [ -n "$base" ]; then
-          p="$base"
-          IFS='/' read -ra parts <<< "$rel"
+        # 在 workspace 外面的絕對路徑是 workflow 自己指的，只看它自己（2026-12-25 PR #76 的自動安全審查）。
+        # ⚠ 不能比字串：`{out}/../ws/lnk`、`ws//lnk`、大小寫不同的寫法都會漏。照 runner 實際 chdir 的順序逐段走（`..` 也照走，
+        #   連結一出現就擋，所以後面的 `..` 一定是實體的上一層），每走一步把**字面上收好的**路徑拿去跟 workspace 比（不分大小寫）
+        norm() {
+          local lead="" rest="$1" out=() part parts
+          case "$1" in [A-Za-z]:*) lead="${1:0:2}"; rest="${1:2}" ;; esac
+          IFS='/' read -ra parts <<< "$rest"
           for part in "${parts[@]}"; do
-            if [ -z "$part" ] || [ "$part" = "." ]; then continue; fi
-            p="$p/$part"
-            if [ -L "$p" ]; then refuse "working-directory goes through a symbolic link or junction ($p); give the real path"; break; fi
+            case "$part" in
+              '' | .) ;;
+              ..) if [ "${#out[@]}" -gt 0 ]; then unset "out[$((${#out[@]} - 1))]"; out=("${out[@]}"); fi ;;
+              *) out+=("$part") ;;
+            esac
           done
+          local IFS=/
+          printf '%s/%s' "$lead" "${out[*]}"
+        }
+        wd="${XF_WORKDIR//\\//}"; ws="${GITHUB_WORKSPACE//\\//}"
+        # Git Bash：/d/a/... 與 D:/a/... 是同一個地方。⚠ 只改寫字面，不要用 cygpath -m：它會把連結解開（lnk/ 變成目標、lnk/.. 變成 ws/），
+        # 解開之後就查不到連結了（實測）
+        if command -v cygpath > /dev/null 2>&1; then
+          case "$wd" in /[A-Za-z] | /[A-Za-z]/*) wd="${wd:1:1}:${wd:2}" ;; esac
+          case "$ws" in /[A-Za-z] | /[A-Za-z]/*) ws="${ws:1:1}:${ws:2}" ;; esac
+        fi
+        case "$wd" in /* | [A-Za-z]:*) ;; *) wd="$ws/$wd" ;; esac   # 相對路徑：runner 從 workspace 算
+        wsn="$(norm "$ws")"
+        case "$wd" in [A-Za-z]:*) p="${wd:0:2}"; rest="${wd:2}" ;; *) p=""; rest="$wd" ;; esac
+        inside=false
+        shopt -s nocasematch
+        IFS='/' read -ra parts <<< "$rest"
+        for part in "${parts[@]}"; do
+          if [ -z "$part" ] || [ "$part" = "." ]; then continue; fi
+          p="$p/$part"
+          if [ "$part" = ".." ]; then continue; fi
+          case "$(norm "$p")" in
+            "$wsn" | "$wsn"/) inside=true ;;
+            "$wsn"/*)
+              inside=true
+              if [ -L "$p" ]; then refuse "working-directory goes through a symbolic link or junction ($p); give the real path"; break; fi
+              ;;
+            *) inside=false ;;
+          esac
+        done
+        shopt -u nocasematch
+        if [ "$inside" = false ] && [ -n "$p" ] && [ -L "$p" ]; then
+          refuse "working-directory is a symbolic link or junction (give the real path)"
         fi
         if [ "$bad" -ne 0 ]; then exit 2; fi
 

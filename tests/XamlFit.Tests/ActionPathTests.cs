@@ -184,6 +184,14 @@ public class ActionPathTests
     [InlineData("{ws}", false)]
     [InlineData("{out}/../ws/lnk", true)]     // workspace 外面的絕對路徑只看自己：它自己就是那個連結
     [InlineData("{out}/../ws/lnk/", true)]    // 結尾有 / 時 [ -L ] 不成立，要先去掉
+    [InlineData("{out}/../ws/lnk/sub", true)] // 第二輪審查：字面上不在 workspace 底下，收好之後在
+    [InlineData("{ws}//lnk", true)]
+    [InlineData("{ws}/./lnk/sub", true)]
+    [InlineData("{ws}/lnk/..", true)]         // runner 的 chdir 照實體走：lnk/.. 是 out 的上一層，不是 ws
+    [InlineData("{ws}/real/../real", false)]
+    [InlineData("lnk/sub", true)]             // 相對路徑由 workspace 算
+    [InlineData("real", false)]
+    [InlineData("{WS}/lnk/sub", true)]        // 大小寫不同（只在不分大小寫的 Windows 上跑）
     public void Validate_refuses_a_working_directory_that_goes_through_a_link(string spelling, bool refused)
     {
         var temp = Directory.CreateTempSubdirectory("xf-wd").FullName;
@@ -196,7 +204,8 @@ public class ActionPathTests
             if (!TryDirLink(Path.Combine(ws, "lnk"), outside)) return;
 
             string Unix(string p) => p.Replace('\\', '/');
-            var wd = spelling.Replace("{ws}", Unix(ws)).Replace("{out}", Unix(outside));
+            if (spelling.Contains("{WS}") && !OperatingSystem.IsWindows()) return;
+            var wd = spelling.Replace("{ws}", Unix(ws)).Replace("{WS}", Unix(ws).ToUpperInvariant()).Replace("{out}", Unix(outside));
             var r = Run("Validate inputs", Unix(ws), wd, ".", "unused.txt", "", env: new Dictionary<string, string>
             {
                 ["XF_ARTIFACT_NAME"] = "xamlfit-report",

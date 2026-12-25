@@ -163,6 +163,26 @@ public class PathLinksTests : IDisposable
     }
 
     [Fact]
+    public void A_link_above_the_checkout_does_not_drop_the_checkout_anchor()
+    {
+        // 第二輪審查：自架 runner 把工作資料夾放在機器層級的連結底下。第一版碰到連結就放棄 checkout，
+        // 退回只看最後一段 —— checkout 裡 PR 放的 reports 連結又查不到了
+        var work = Directory.CreateDirectory(Path.Combine(_outside, "work")).FullName;
+        var real = Directory.CreateDirectory(Path.Combine(work, "App")).FullName;
+        Directory.CreateDirectory(Path.Combine(real, ".git"));
+        Directory.CreateDirectory(Path.Combine(real, "sub"));
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_outside, "elsewhere")).FullName;
+        var machine = Path.Combine(_root, "machine");
+        if (!TryDirLink(machine, work, "checkout 上面的機器層級連結")) return;
+        if (!TryDirLink(Path.Combine(real, "reports"), elsewhere, "checkout 裡的報告資料夾連結")) return;
+        var checkout = Path.Combine(machine, "App");
+
+        Assert.Equal(checkout, PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json")));
+        Assert.Equal(Path.Combine(checkout, "reports"),
+            PathLinks.FirstLinkFrom(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
+    }
+
+    [Fact]
     public void Finding_the_checkout_does_not_look_through_a_link()
     {
         // 連結的另一邊有 .git：不能把它當成 checkout（那是 PR 放的連結，從下往上用 Directory.Exists 問就穿過去了）

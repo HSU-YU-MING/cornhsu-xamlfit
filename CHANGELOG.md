@@ -90,6 +90,7 @@ This project follows [Semantic Versioning](https://semver.org/).
     路徑在目前的資料夾外面時（Action 的 `working-directory: sub` 配 `--sarif ../reports/r.json`），從它所在的 checkout
     （往上最外層有 `.git` 的資料夾）起每一層都查；找不到 `.git` 就照舊只看最後一段。
     Action 的 `working-directory` 本身或它上面某一層是連結時，在安裝之前就 exit 2（進去之後工具已經在連結的另一邊，查不到）。
+    寫法不同（`..`、`//`、`./`、大小寫）照樣擋：照實際進資料夾的順序逐段查，不比字串。
   - **度量檔讀檔本身也有 256 MB 上限**，管線與裝置（設定檔寫 `/dev/stdout` 這種）直接拒讀，不再卡到 CI 逾時。
   - **重複定義灌出來的組合有上限，超過的位置是「量不到」（說明為什麼）**：樣式的 `BasedOn` 鏈最多走 1,000 步、
     範本巢狀求值 1,024 次、UserControl 的放置關係 64 層、`gridPanels` 最多 1,000 欄、度量檔展開 16,777,216 筆、
