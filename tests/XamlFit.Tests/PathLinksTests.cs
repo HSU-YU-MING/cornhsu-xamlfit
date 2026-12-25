@@ -158,8 +158,8 @@ public class PathLinksTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "reports"));
 
         Assert.Null(PathLinks.FirstLinkFrom(Path.Combine(_root, "reports", "r.json"), cwd));
-        Assert.Equal(_root, PathLinks.CheckoutAbove(Path.Combine(_root, "reports", "r.json")));
-        Assert.Equal(_root, PathLinks.CheckoutAbove(_root));
+        Assert.Equal((_root, (string?)null), PathLinks.CheckoutAbove(Path.Combine(_root, "reports", "r.json")));
+        Assert.Equal((_root, (string?)null), PathLinks.CheckoutAbove(_root));
     }
 
     [Fact]
@@ -177,23 +177,51 @@ public class PathLinksTests : IDisposable
         if (!TryDirLink(Path.Combine(real, "reports"), elsewhere, "checkout 裡的報告資料夾連結")) return;
         var checkout = Path.Combine(machine, "App");
 
-        Assert.Equal(checkout, PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
-        Assert.Null(PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json")));   // 不知道目前的資料夾：連結一律不穿過
+        Assert.Equal((checkout, (string?)null), PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
+        // 不知道目前的資料夾：那個連結來路不明，照樣找到 checkout、同時回報它
+        Assert.Equal((checkout, machine), PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json")));
         Assert.Equal(Path.Combine(checkout, "reports"),
             PathLinks.FirstLinkFrom(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
     }
 
     [Fact]
-    public void A_link_that_is_not_above_the_working_directory_is_not_probed_through()
+    public void A_checkout_under_a_link_that_is_not_above_the_working_directory_reports_the_link()
     {
-        // 第三輪審查：連結不在目前的資料夾上面，就可能是 PR 放的。穿過去找 .git 會碰到連結的另一邊（UNC 的話當場連出去）
+        // 第三、四輪審查：連結不在目前的資料夾上面，就可能是 PR 放的。底下找到 checkout 時不能把它當錨點（那個連結就查不到了）
         Directory.CreateDirectory(Path.Combine(_outside, "sub", ".git"));
         var cwd = Directory.CreateDirectory(Path.Combine(_root, "cwd")).FullName;
         var link = Path.Combine(_root, "lnk");
         if (!TryDirLink(link, _outside, "不在目前資料夾上面的連結")) return;
 
-        Assert.Null(PathLinks.CheckoutAbove(Path.Combine(link, "sub", "r.json"), cwd));
+        Assert.Equal((Path.Combine(link, "sub"), link), PathLinks.CheckoutAbove(Path.Combine(link, "sub", "r.json"), cwd));
+        Assert.Equal(link, PathLinks.FirstLinkFrom(Path.Combine(link, "sub", "r.json"), cwd));   // checkout 在來路不明的連結底下：報連結
     }
+
+    [Fact]
+    public void A_physical_working_directory_does_not_turn_a_machine_link_into_a_silent_pass()
+    {
+        // 第四輪審查：Linux 的目前資料夾是實體路徑，路徑卻照連結那邊寫 —— 「連結在不在目前資料夾上面」對不上，不能退回只看最後一段
+        var work = Directory.CreateDirectory(Path.Combine(_outside, "work")).FullName;
+        var real = Directory.CreateDirectory(Path.Combine(work, "App")).FullName;
+        Directory.CreateDirectory(Path.Combine(real, ".git"));
+        var physicalCwd = Directory.CreateDirectory(Path.Combine(real, "sub")).FullName;
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_outside, "elsewhere")).FullName;
+        var machine = Path.Combine(_root, "machine");
+        if (!TryDirLink(machine, work, "checkout 上面的機器層級連結")) return;
+        if (!TryDirLink(Path.Combine(real, "reports"), elsewhere, "checkout 裡的報告資料夾連結")) return;
+
+        Assert.NotNull(PathLinks.FirstLinkFrom(Path.Combine(machine, "App", "reports", "r.json"), physicalCwd));
+    }
+
+    [Theory]
+    [InlineData(@"\\server\share\x", true)]
+    [InlineData("//server/share/x", true)]
+    [InlineData(@"\\?\UNC\server\share", true)]
+    [InlineData(@"C:\work", false)]
+    [InlineData("/data/work", false)]
+    [InlineData("../elsewhere", false)]
+    public void Remote_link_targets_are_recognised(string target, bool remote) =>
+        Assert.Equal(remote, PathLinks.IsRemoteTarget(target));
 
     [Fact]
     public void Finding_the_checkout_does_not_look_through_a_link()
@@ -203,7 +231,7 @@ public class PathLinksTests : IDisposable
         var link = Path.Combine(_root, "lnk");
         if (!TryDirLink(link, _outside, "通往有 .git 的資料夾的連結")) return;
 
-        Assert.Null(PathLinks.CheckoutAbove(Path.Combine(link, "r.json")));
-        Assert.Null(PathLinks.CheckoutAbove(link));
+        Assert.Equal((null, link), PathLinks.CheckoutAbove(Path.Combine(link, "r.json")));
+        Assert.Equal((null, null), PathLinks.CheckoutAbove(link));
     }
 }

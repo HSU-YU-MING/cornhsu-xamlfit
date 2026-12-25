@@ -50,43 +50,53 @@ public static class PathLinks
         {
             return null;
         }
+        var (checkout, unknownLink) = CheckoutAbove(full, cwd);
+        // checkout 在一個「不知道是誰放的」連結底下（不在目前的資料夾上面、或指向 UNC）：報那個連結，不要退回只看最後一段（fail closed）
+        if (unknownLink is not null && (checkout is not null || IsRemoteLink(unknownLink))) return unknownLink;
         string? anchor = null;
-        foreach (var c in new[] { cwd, CheckoutAbove(full, cwd) })
+        foreach (var c in new[] { cwd, checkout })
             if (c is not null && IsUnder(c, full) && (anchor is null || c.Length < anchor.Length))
                 anchor = c;
         return anchor is not null ? FirstLinkUnder(full, anchor) : IsLink(full) ? full : null;
     }
 
     /// <summary>
-    /// 這個路徑上面最外層有 <c>.git</c>（資料夾或檔）的那一層；沒有就 null。
+    /// 這個路徑上面最外層有 <c>.git</c>（資料夾或檔）的那一層（<c>Checkout</c>），以及途中經過的第一個「不知道是誰放的」連結
+    /// （<c>UnknownLink</c>：不在目前的資料夾上面的連結）。都沒有就是 null。
     /// **由上往下**找，第一個找到的就是最外層。本身是連結的那一層不能當 checkout（PR 可以放一個指向別的 repo 的連結）。
     /// </summary>
     /// <remarks>
-    /// ⚠ 只有**目前的資料夾上面**的連結照樣往下找（第三輪審查：其他連結可能是 PR 放的，不能穿過去探）。
+    /// ⚠ 第四輪審查：「在不在目前的資料夾上面」比的是寫出來的路徑，而 Linux 的目前資料夾是實體路徑 —— 對不上時不能退回只看
+    ///   最後一段。所以不知道是誰放的連結照樣往下找（目標是本機的才找；指向 UNC 的不碰、直接回報），找到 checkout 的話
+    ///   由 <see cref="FirstLinkFrom"/> 報那個連結（fail closed）；一路都沒有 checkout 才照舊（macOS 的 <c>/tmp</c> 不會被拒）。
+    /// ⚠ 第三輪審查：不在目前的資料夾上面的連結可能是 PR 放的，指向 UNC 的話一探就連出去 —— 那種不穿過去。
     /// ⚠ 碰到連結**不停**、照樣往下找（2026-12-25 PR #76 第二輪自動審查）：第一版碰到連結就回 null，於是 checkout 上面
     ///   只要有一個機器層級的連結（自架 runner 把工作資料夾放在連結底下），整個 checkout 錨點就消失、退回只看最後一段 ——
     ///   PR 放在 checkout 裡的 <c>reports</c> 連結又查不到了。找到 <c>.git</c> 之前經過的連結都在 checkout 外面，不是 PR 放的。
     ///   代價：沒有 checkout 的資料夾（解開的壓縮檔）裡，一個指向「另一個有 <c>.git</c> 的資料夾」的連結底下那一層會被當成 checkout。
     ///   那要 PR 事先知道機器上哪裡有別的 repo，而且掃的根本不是 checkout，這裡不擋。
     /// </remarks>
-    internal static string? CheckoutAbove(string full, string? workingDirectory = null)
+    internal static (string? Checkout, string? UnknownLink) CheckoutAbove(string full, string? workingDirectory = null)
     {
         var sep = Path.DirectorySeparatorChar;
         var root = Path.GetPathRoot(full) ?? "";
+        string? unknown = null;
         for (var i = root.Length; i < full.Length; i++)
         {
             if (full[i] != sep && full[i] != Path.AltDirectorySeparatorChar) continue;
             var level = full[..i];
             if (level.Length > root.Length && IsLink(level))
             {
-                // 目前的資料夾上面的連結是機器層級的（作業系統本來就穿過它才到得了目前的資料夾），往下照樣找；
-                // 其他的連結可能是 PR 放的：不往下探（指向 UNC 的話一探就連出去），沒有 checkout 錨點
+                // 目前的資料夾上面的連結是機器層級的（作業系統本來就穿過它才到得了目前的資料夾）
                 if (workingDirectory is not null && IsUnder(level, workingDirectory)) continue;
-                return null;
+                unknown ??= level;
+                if (IsRemoteLink(level)) return (null, unknown);   // 指向 UNC：一探就連出去，不往下
+                continue;
             }
-            if (HasGit(level.Length == 0 ? root : level)) return Trim(level.Length == 0 ? root : level);
+            if (HasGit(level.Length == 0 ? root : level)) return (Trim(level.Length == 0 ? root : level), unknown);
         }
-        return full.Length > root.Length && !IsLink(full) && HasGit(full) ? full : null;   // 路徑本身就是 checkout
+        if (full.Length > root.Length && !IsLink(full) && HasGit(full)) return (full, unknown);   // 路徑本身就是 checkout
+        return (null, unknown);
 
         static bool HasGit(string dir)
         {
@@ -139,6 +149,22 @@ public static class PathLinks
         }
         return null;
     }
+
+    /// <summary>這個連結指向網路路徑（UNC、裝置路徑）：讀連結內容本身不會連出去，往下探才會。讀不到也當成是。</summary>
+    internal static bool IsRemoteLink(string link)
+    {
+        string? target;
+        try { target = new FileInfo(link).LinkTarget; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return true;
+        }
+        return target is not null && IsRemoteTarget(target);
+    }
+
+    internal static bool IsRemoteTarget(string target) =>
+        target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal)
+        || target.Contains(@"\UNC\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>這個路徑本身是不是符號連結或 junction（不跟著它走；讀不到屬性當成是 —— 不要去碰它）。</summary>
     public static bool IsLink(string path)

@@ -194,6 +194,7 @@ public class ActionPathTests
     [InlineData("real", false)]
     [InlineData("{WS}/lnk/sub", true)]        // 大小寫不同（只在不分大小寫的 Windows 上跑）
     [InlineData("{ws}/nope", true)]           // 不存在：不知道它會變成什麼，拒收
+    [InlineData("{ws}/dang", true)]           // 懸空的連結：要報「連結」，不是「不存在」（存在要走完之後才問，-d 會跟著連結走）
     [InlineData("{ws}/real/../../ws/lnk", true)] // 出去再進來
     [InlineData("{ws}/../ws/real", false)]
     [InlineData("{ws}/real/../../outlnk/sub", false)] // 出了 workspace 之後的連結是機器層級的，放行
@@ -208,6 +209,9 @@ public class ActionPathTests
             Directory.CreateDirectory(Path.Combine(ws, "real"));
             if (!TryDirLink(Path.Combine(ws, "lnk"), outside)) return;
             if (!TryDirLink(Path.Combine(temp, "outlnk"), outside)) return;
+            var gone = Directory.CreateDirectory(Path.Combine(temp, "gone")).FullName;
+            if (!TryDirLink(Path.Combine(ws, "dang"), gone)) return;
+            Directory.Delete(gone);
 
             string Unix(string p) => p.Replace('\\', '/');
             if (spelling.Contains("{WS}") && !OperatingSystem.IsWindows()) return;
@@ -236,7 +240,7 @@ public class ActionPathTests
         {
             try
             {
-                foreach (var link in new[] { Path.Combine(temp, "ws", "lnk"), Path.Combine(temp, "outlnk") })
+                foreach (var link in new[] { Path.Combine(temp, "ws", "lnk"), Path.Combine(temp, "outlnk"), Path.Combine(temp, "ws", "dang") })
                     if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);   // 先拿掉連結本身：遞迴刪除碰到 junction 會被拒
                 Directory.Delete(temp, recursive: true);
             }

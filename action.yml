@@ -162,7 +162,7 @@ runs:
         # ⚠ 不能比字串（三輪自動審查踩過）：`{out}/../ws/lnk`、`ws//lnk`、大小寫、UNC（//server/share）、容器裡另一個名字的 workspace，
         #   比字串都會漏。現在照 runner 實際進資料夾的順序逐段走（`..` 也照走），workspace 從哪一層開始用**實體**比（-ef，
         #   再加字面比當後備），從那裡往下每一層都問 -L：連結一出現就擋，所以 workspace 底下的 `..` 一定是實體的上一層，用深度記就好。
-        #   不存在的資料夾直接拒收（不知道它會變成什麼，就不要放行）
+        #   不存在的資料夾直接拒收（不知道它會變成什麼，就不要放行）。⚠ 存在要**走完之後**才問：-d 會跟著連結走（指向 UNC 就連出去）
         wd="${XF_WORKDIR//\\//}"; ws="${GITHUB_WORKSPACE//\\//}"
         # Git Bash：/d/a/... 與 D:/a/... 是同一個地方。⚠ 只改寫字面，不要用 cygpath -m：它會把連結解開（lnk/ 變成目標、lnk/.. 變成 ws/），
         # 解開之後就查不到連結了（實測）
@@ -171,35 +171,35 @@ runs:
           case "$ws" in /[A-Za-z] | /[A-Za-z]/*) ws="${ws:1:1}:${ws:2}" ;; esac
         fi
         case "$wd" in //* | /* | [A-Za-z]:*) ;; *) wd="$ws/$wd" ;; esac   # 相對路徑：runner 從 workspace 算
-        if [ ! -d "$wd" ]; then
-          refuse "working-directory does not exist (or is not a directory)"
-        else
-          # 開頭：UNC 的 // 與磁碟代號要留著，不然後面組出來的是另一個（不存在的）路徑、-L 永遠不成立
-          case "$wd" in
-            //*) p="/"; rest="${wd:2}" ;;
-            [A-Za-z]:*) p="${wd:0:2}"; rest="${wd:2}" ;;
-            *) p=""; rest="$wd" ;;
-          esac
-          wsl="${ws%/}"
-          inside=false; depth=0
-          IFS='/' read -ra parts <<< "$rest"
-          for part in "${parts[@]}"; do
-            if [ -z "$part" ] || [ "$part" = "." ]; then continue; fi
-            p="$p/$part"
-            if [ "$part" = ".." ]; then
-              if [ "$inside" = true ]; then depth=$((depth - 1)); if [ "$depth" -lt 0 ]; then inside=false; fi; fi
-              continue
-            fi
-            if [ "$inside" = true ]; then
-              depth=$((depth + 1))
-              if [ -L "$p" ]; then refuse "working-directory goes through a symbolic link or junction ($p); give the real path"; break; fi
-            elif [ "$p" -ef "$ws" ] || { shopt -s nocasematch; [[ "$p" == "$wsl" ]]; r=$?; shopt -u nocasematch; [ "$r" -eq 0 ]; }; then
-              inside=true; depth=0
-            fi
-          done
-          if [ "$inside" = false ] && [ -L "$p" ]; then   # workspace 外面、workflow 自己指的：只看它自己
-            refuse "working-directory is a symbolic link or junction (give the real path)"
+        linked=false
+        # 開頭：UNC 的 // 與磁碟代號要留著，不然後面組出來的是另一個（不存在的）路徑、-L 永遠不成立
+        case "$wd" in
+          //*) p="/"; rest="${wd:2}" ;;
+          [A-Za-z]:*) p="${wd:0:2}"; rest="${wd:2}" ;;
+          *) p=""; rest="$wd" ;;
+        esac
+        wsl="${ws%/}"
+        inside=false; depth=0
+        IFS='/' read -ra parts <<< "$rest"
+        for part in "${parts[@]}"; do
+          if [ -z "$part" ] || [ "$part" = "." ]; then continue; fi
+          p="$p/$part"
+          if [ "$part" = ".." ]; then
+            if [ "$inside" = true ]; then depth=$((depth - 1)); if [ "$depth" -lt 0 ]; then inside=false; fi; fi
+            continue
           fi
+          if [ "$inside" = true ]; then
+            depth=$((depth + 1))
+            if [ -L "$p" ]; then refuse "working-directory goes through a symbolic link or junction ($p); give the real path"; linked=true; break; fi
+          elif [ "$p" -ef "$ws" ] || { shopt -s nocasematch; [[ "$p" == "$wsl" ]]; r=$?; shopt -u nocasematch; [ "$r" -eq 0 ]; }; then
+            inside=true; depth=0
+          fi
+        done
+        if [ "$linked" = false ] && [ "$inside" = false ] && [ -L "$p" ]; then   # workspace 外面、workflow 自己指的：只看它自己
+          refuse "working-directory is a symbolic link or junction (give the real path)"; linked=true
+        fi
+        if [ "$linked" = false ] && [ ! -d "$wd" ]; then
+          refuse "working-directory does not exist (or is not a directory)"
         fi
         if [ "$bad" -ne 0 ]; then exit 2; fi
 
