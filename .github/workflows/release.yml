@@ -3,14 +3,21 @@ name: Release
 on:
   push:
     tags: ['v[0-9]*.[0-9]*.[0-9]*']
+  # 乾跑：Actions 頁手動按。只跑 build 那個 job（建置、測試、守門腳本、打包、上傳成 artifact），
+  # 不登入 NuGet、不推、不建 Release —— 後兩個 job 只在推 tag 時跑。改了這份檔就先乾跑一次再推 tag
+  workflow_dispatch:
 
-permissions:
-  contents: read
-  id-token: write   # NuGet Trusted Publishing（OIDC）需要
+# 每個 job 自己宣告要什麼（2026-12-25 拆 job）。以前建置與測試（跑的是這次 commit 的全部程式碼與測試）
+# 跟推套件在同一個 job 裡，那幾步也拿得到 OIDC。現在只有 publish 拿得到，而它不跑 repo 的程式碼
+permissions: {}
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -20,19 +27,25 @@ jobs:
       # 版本號的唯一真相源是 tag。csproj 固定寫 0.0.0-dev，這裡覆寫。
       # tag 的 glob 只管開頭（v1.2.3 後面接什麼都觸發）：不是 SemVer 的就在這裡停，
       # 不然 `;` 之類的字會跟著 -p:Version= 變成 MSBuild 的另一個屬性
+      # 乾跑沒有 tag：用 CHANGELOG 最上面那個已發佈的版號（[Unreleased] 不算）
       - id: version
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            version=$(grep -m1 -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+            echo "乾跑：沒有 tag，照 CHANGELOG 最新的 ${version:-（沒有）} 打包。什麼都不會發佈。"
+          else
+            version="${GITHUB_REF_NAME#v}"
+          fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::tag $GITHUB_REF_NAME is not v<SemVer>"; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # ⚠ 版本號一律經 env 進 shell，不要寫成 run: 裡的 ${{ … }}（2026-12-24 稽核）。
-      #   它來自 tag 名稱，tag 的 glob 只管開頭：v1.2.3$(…) 照樣觸發，展開在 run: 裡就會被 shell 執行，
-      #   而這個 job 拿得到 OIDC 換來的發版金鑰。DataFileTests.The_release_workflow_never_interpolates_into_a_shell_script 守著。
+      #   它來自 tag 名稱，tag 的 glob 只管開頭：v1.2.3$(…) 照樣觸發，展開在 run: 裡就會被 shell 執行。
+      #   DataFileTests.The_release_workflow_never_interpolates_into_a_shell_script 守著。
       # 套件推上去之前先抽好 Release 的內容：那之後才失敗就救不回來
-      - run: bash scripts/release-notes.sh "$VERSION" > /dev/null
+      - run: bash scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/release-notes.md"
         env:
           VERSION: ${{ steps.version.outputs.version }}
 
@@ -48,6 +61,29 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
 
+      # 交給後面兩個 job 的就這一包：套件與 Release 的內容。它們不 checkout、不建置，推的就是這裡測過的那幾個檔
+      - run: cp "$RUNNER_TEMP/release-notes.md" ./artifacts/release-notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+  # 只有這個 job 拿得到 OIDC（換 NuGet 的臨時金鑰），而它只下載上面那一包、推出去
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write   # NuGet Trusted Publishing（OIDC）需要
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ./artifacts
+
       # Trusted Publishing：OIDC 換臨時金鑰，沒有長效 API key、沒有 repo secret。
       # ⚠ 釘 commit SHA，不要改回 @v1。
       - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
@@ -61,22 +97,29 @@ jobs:
 
   # GitHub Release：使用者釘確切版本，Releases 頁是看得到「這版改了什麼」的地方。內容取自 CHANGELOG。
   # 另外一個 job：推套件的那個拿得到 OIDC，不需要能寫 repo；這個能寫 repo，拿不到 OIDC。
+  # 內容是 build 抽好的那一份，所以這裡也不 checkout、不跑 repo 的腳本
   github-release:
     needs: publish
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ./artifacts
       - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}   # 沒有 checkout，gh 要明講是哪個 repo
         run: |
           set -euo pipefail
-          bash scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          notes=./artifacts/release-notes.md
+          [ -s "$notes" ] || { echo "✗ 找不到 build 備妥的 Release 內容：$notes"; exit 1; }
           # 重跑 job 時更新既有的，不報錯
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
           else
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$notes" --verify-tag
           fi
