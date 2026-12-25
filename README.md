@@ -1,6 +1,6 @@
 # <img src="https://raw.githubusercontent.com/HSU-YU-MING/cornhsu-xamlfit/main/icon.png" width="28" alt=""/> XamlFit
 
-**Static text-fit audit for WPF XAML. Computes the pixel budget of every text slot without launching the app — export limits for translators before translation, fail CI on real overflow after.**
+**Static text-fit audit for WPF, WinUI 3, UWP and Avalonia XAML. Computes the pixel budget of every text slot without launching the app — export limits for translators before translation, fail CI on real overflow after.**
 
 [![NuGet](https://img.shields.io/nuget/v/Cornhsu.XamlFit)](https://www.nuget.org/packages/Cornhsu.XamlFit)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -667,7 +667,7 @@ xamlfit resources ./src --culture ja --culture de
 
 No XAML and no font metrics: this one reads `.resx` and nothing else. It is for the part of a
 project whose strings are translated but whose screens `check` cannot measure — a library with no
-views, a resource-only project, or screens written in something other than WPF XAML.
+views, a resource-only project, or screens written in a framework `check` does not measure (.NET MAUI, Xamarin.Forms).
 
 It is a separate command on purpose. Hand such a directory to `check` and you get exit 3, because
 `check` puts "result not trustworthy" before "any findings" and there was not one measurable text

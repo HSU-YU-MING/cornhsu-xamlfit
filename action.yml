@@ -1,5 +1,5 @@
 name: 'XamlFit text-fit check'
-description: 'Static text-fit check for WPF XAML: measures every translation against its slot without launching the app, fails the PR when a string does not fit, annotates the lines.'
+description: 'Static text-fit check for WPF, WinUI 3, UWP and Avalonia XAML: measures every translation against its slot without launching the app, fails the PR when a string does not fit, annotates the lines.'
 author: 'Cornhsu'
 branding:
   icon: 'maximize-2'
