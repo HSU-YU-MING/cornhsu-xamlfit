@@ -158,8 +158,8 @@ public class PathLinksTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "reports"));
 
         Assert.Null(PathLinks.FirstLinkFrom(Path.Combine(_root, "reports", "r.json"), cwd));
-        Assert.Equal((_root, (string?)null), PathLinks.CheckoutAbove(Path.Combine(_root, "reports", "r.json")));
-        Assert.Equal((_root, (string?)null), PathLinks.CheckoutAbove(_root));
+        Assert.Equal((_root, (string?)null, (string?)null), PathLinks.CheckoutAbove(Path.Combine(_root, "reports", "r.json")));
+        Assert.Equal((_root, (string?)null, (string?)null), PathLinks.CheckoutAbove(_root));
     }
 
     [Fact]
@@ -177,9 +177,9 @@ public class PathLinksTests : IDisposable
         if (!TryDirLink(Path.Combine(real, "reports"), elsewhere, "checkout 裡的報告資料夾連結")) return;
         var checkout = Path.Combine(machine, "App");
 
-        Assert.Equal((checkout, (string?)null), PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
+        Assert.Equal((checkout, (string?)null, (string?)null), PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
         // 不知道目前的資料夾：那個連結來路不明，照樣找到 checkout、同時回報它
-        Assert.Equal((checkout, machine), PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json")));
+        Assert.Equal((checkout, machine, (string?)null), PathLinks.CheckoutAbove(Path.Combine(checkout, "reports", "r.json")));
         Assert.Equal(Path.Combine(checkout, "reports"),
             PathLinks.FirstLinkFrom(Path.Combine(checkout, "reports", "r.json"), Path.Combine(checkout, "sub")));
     }
@@ -193,7 +193,7 @@ public class PathLinksTests : IDisposable
         var link = Path.Combine(_root, "lnk");
         if (!TryDirLink(link, _outside, "不在目前資料夾上面的連結")) return;
 
-        Assert.Equal((Path.Combine(link, "sub"), link), PathLinks.CheckoutAbove(Path.Combine(link, "sub", "r.json"), cwd));
+        Assert.Equal((Path.Combine(link, "sub"), link, (string?)null), PathLinks.CheckoutAbove(Path.Combine(link, "sub", "r.json"), cwd));
         Assert.Equal(link, PathLinks.FirstLinkFrom(Path.Combine(link, "sub", "r.json"), cwd));   // checkout 在來路不明的連結底下：報連結
     }
 
@@ -217,6 +217,8 @@ public class PathLinksTests : IDisposable
     [InlineData(@"\\server\share\x", true)]
     [InlineData("//server/share/x", true)]
     [InlineData(@"\\?\UNC\server\share", true)]
+    [InlineData("//?/UNC/server/share", true)]
+    [InlineData(@"\??\UNC\server\share", true)]
     [InlineData(@"C:\work", false)]
     [InlineData("/data/work", false)]
     [InlineData("../elsewhere", false)]
@@ -231,7 +233,43 @@ public class PathLinksTests : IDisposable
         var link = Path.Combine(_root, "lnk");
         if (!TryDirLink(link, _outside, "通往有 .git 的資料夾的連結")) return;
 
-        Assert.Equal((null, link), PathLinks.CheckoutAbove(Path.Combine(link, "r.json")));
-        Assert.Equal((null, null), PathLinks.CheckoutAbove(link));
+        Assert.Equal(((string?)null, link, (string?)null), PathLinks.CheckoutAbove(Path.Combine(link, "r.json")));
+        Assert.Equal(((string?)null, (string?)null, (string?)null), PathLinks.CheckoutAbove(link));
+    }
+
+    // ───── 第五輪審查：連結一跳接一跳 ─────
+
+    /// <summary>測試用的「網路上」：Windows 上建不了指向 UNC 的連結（junction 不能指向網路），拿一個本機資料夾的名字代替。</summary>
+    private static bool FakeRemote(string target) => target.Contains("remote-share", StringComparison.Ordinal);
+
+    [Fact]
+    public void A_local_link_that_leads_to_a_remote_link_reports_the_remote_one()
+    {
+        // 先是本機的連結，往下一層是連到網路上的連結。以前回報（並重新問）的是第一個，它是本機的 → 放行，接著就穿過第二個連出去了
+        var cwd = Directory.CreateDirectory(Path.Combine(_root, "cwd")).FullName;
+        var mid = Directory.CreateDirectory(Path.Combine(_outside, "mid")).FullName;
+        var share = Directory.CreateDirectory(Path.Combine(_outside, "remote-share")).FullName;
+        var hop = Path.Combine(_root, "hop");
+        if (!TryDirLink(hop, mid, "第一跳（本機）")) return;
+        if (!TryDirLink(Path.Combine(mid, "x"), share, "第二跳（當成網路上）")) return;
+        var second = Path.Combine(hop, "x");
+
+        Assert.Equal(((string?)null, hop, second), PathLinks.CheckoutAbove(Path.Combine(second, "r.json"), cwd, FakeRemote));
+        Assert.Equal(second, PathLinks.FirstLinkFrom(Path.Combine(second, "r.json"), cwd, FakeRemote));
+    }
+
+    [Fact]
+    public void A_link_whose_target_goes_through_a_remote_link_is_remote()
+    {
+        // 目標的字面是本機的路徑，但那條路徑上有一層是連到網路上的連結
+        var share = Directory.CreateDirectory(Path.Combine(_outside, "remote-share", "sub")).FullName;
+        var via = Path.Combine(_outside, "via");
+        if (!TryDirLink(via, Path.GetDirectoryName(share)!, "目標路徑上的連結（當成網路上）")) return;
+        var link = Path.Combine(_root, "lnk");
+        if (!TryDirLink(link, Path.Combine(via, "sub"), "指向那條路徑的連結")) return;
+
+        Assert.False(FakeRemote(new FileInfo(link).LinkTarget!));   // 只看這一跳是看不出來的
+        Assert.True(PathLinks.IsRemoteLink(link, FakeRemote));
+        Assert.False(PathLinks.IsRemoteLink(link));                 // 真的判斷：兩跳都是本機的
     }
 }
