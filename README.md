@@ -1148,11 +1148,12 @@ path wrong".
 Comments and trailing commas are allowed. Relative paths are relative to the config file. `metrics`
 and `resx` may be relative (`../` included) or local absolute paths, but not network (UNC) paths
 such as `\\server\share`, `//server/share` or `\??\UNC\server\share` — that is exit 2, because on CI
-the config file is part of the pull request. For the same reason a config file **found next to the
-scanned root** may not point `metrics` or `resx` outside the git checkout it sits in (exit 2, naming
-the path); `../` that stays inside the checkout is fine, and with no `.git` above it nothing is
-confined. To use a file outside the checkout, say so yourself: `--metrics`, `--resx`, or the same
-config passed with `--config`.
+the config file is part of the pull request. For the same reason a config file **inside a git
+checkout** — found next to the scanned root or named with `--config` (the Action's `config` input) —
+may not point `metrics` or `resx` outside that checkout (exit 2, naming the path); `../` that stays
+inside the checkout is fine, and with no `.git` above the config file nothing is confined. To use a
+file outside the checkout, say so yourself: `--metrics` or `--resx` (the Action's `metrics` and `resx`
+inputs).
 **Command-line flags always win over the file.** A misspelled property is an **error**, not a
 silent skip: the run exits 2 and names it.
 

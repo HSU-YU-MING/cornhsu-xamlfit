@@ -47,9 +47,9 @@ internal static class Usage
               --min-coverage <n>   Resolution floor, 0-100. Below it: exit 3.
                                    Default 0 for budget (an export, not a gate), 60 for check.
               --config <path>      Config file (default: xamlfit.config.json next to <root>).
-                                   Command-line flags always win over the file. A config found
-                                   next to <root> may not point metrics or resx outside the git
-                                   checkout (exit 2): pass --config, --metrics or --resx for that.
+                                   Command-line flags always win over the file. A config inside a
+                                   git checkout (found or named) may not point metrics or resx
+                                   outside that checkout (exit 2): pass --metrics or --resx for that.
               --exclude <fragment> Do not scan XAML whose project-relative path contains this.
                                    Repeatable, case-insensitive; the config's "exclude" adds to it.
                                    A folder whose path contains it is not entered at all, so a style

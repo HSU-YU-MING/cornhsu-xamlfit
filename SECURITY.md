@@ -78,12 +78,14 @@ makes a Windows runner authenticate to that machine with its own identity — an
 file that decompresses to more than 256 MB (the largest real export measured is about 38 MB of JSON;
 a few kilobytes of gzip can otherwise expand to gigabytes and exhaust the runner's memory). Local
 absolute paths and `../` are still accepted as long as they stay inside the git checkout the config
-file sits in: a shared metrics file one folder up is a normal monorepo layout. A config file **found
-next to the scanned root** may not point `metrics` or `resx` outside that checkout (exit 2, naming
-the path; 2026-12-26 attack-surface analysis, F101) — on CI the checkout is the pull request, and a
-path out of it reads whatever the runner happens to have. With no `.git` above the config file
-nothing is confined. To use a file outside the checkout, give it yourself: `--metrics`, `--resx`, or
-the same file passed with `--config` (those are the operator's, not the pull request's). Text from either file that reaches the console (property names in a config error,
+file sits in: a shared metrics file one folder up is a normal monorepo layout. A config file **inside
+a git checkout** may not point `metrics` or `resx` outside that checkout (exit 2, naming the path;
+2026-12-26 attack-surface analysis, F101) — on CI the checkout is the pull request, and a path out of
+it reads whatever the runner happens to have. This holds whether the file was found next to the
+scanned root or named with `--config` (the Action's `config` input): the pull request can edit a file
+in the checkout either way. With no `.git` above the config file nothing is confined. To use a file
+outside the checkout, give it yourself: `--metrics` or `--resx` (those are the operator's, not the
+pull request's). Text from either file that reaches the console (property names in a config error,
 the metrics file's `generatedOn`) is escaped like scanned text. All of this is from the 2026-12-24
 audit.
 

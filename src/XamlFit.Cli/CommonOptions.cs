@@ -287,7 +287,6 @@ internal sealed class CommonOptions
     public static int ApplyConfig(CommonOptions o)
     {
         var path = o.ConfigPath;
-        var foundBesideRoot = path is null;   // attack-surface gate F101: see Confined below
         if (path is null)
         {
             var beside = Path.Combine(o.Root ?? ".", FitConfig.DefaultFileName);
@@ -343,14 +342,17 @@ internal sealed class CommonOptions
                 linkedPaths.Add((given, link));
             return resolved;
         }
-        // ⚠ Attack-surface gate F101: a config file found by itself next to the scanned folder lies in the checkout
-        //   (on CI, in the pull request), so its metrics and resx may not point outside that checkout — otherwise the
-        //   pull request picks files anywhere on the runner and their strings land in the log, the reports and the PR comment.
-        //   ../ inside the checkout (a shared metrics file one folder up) is unchanged. --config, --metrics and --resx are the
-        //   operator's own and still take any local path. No .git above the config file: nothing changes.
-        //   The checkout is looked up only when a path from the file is actually used (no extra file probes otherwise).
+        // ⚠ Attack-surface gate F101: a config file that lies in a git checkout — found by itself next to the scanned folder,
+        //   or named with --config / the Action's config input — is on CI part of the pull request, so its metrics and resx
+        //   may not point outside that checkout — otherwise the pull request picks files anywhere on the runner and their
+        //   strings land in the log, the reports and the PR comment. What decides is where the file lies, not how it was
+        //   named: the pull request can edit a file in the checkout either way (2026-12-26, extended to --config after the
+        //   post-commit review). ../ inside the checkout (a shared metrics file one folder up) is unchanged. --metrics and
+        //   --resx are the operator's own and still take any local path; so does a config file with no .git above it
+        //   (one the workflow wrote to $RUNNER_TEMP, say). The checkout is looked up only when a path from the file is
+        //   actually used (no extra file probes otherwise).
         string? checkout = null;
-        var checkoutLooked = !foundBesideRoot;
+        var checkoutLooked = false;
         var outsidePaths = new List<string>();
         string Confined(string given, string resolved)
         {
@@ -413,8 +415,8 @@ internal sealed class CommonOptions
         {
             foreach (var p in outsidePaths)
                 Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(p)} is outside the checkout " +
-                                       $"({CheckDiagnostics.ConsoleSafe(checkout ?? "")}) — a config file found next to the scanned folder lies in the checkout " +
-                                       "(on CI, in the pull request) and may not point outside it; pass --config, --metrics or --resx to use a path outside");
+                                       $"({CheckDiagnostics.ConsoleSafe(checkout ?? "")}) — a config file in the checkout " +
+                                       "(on CI, part of the pull request) may not point outside it; pass --metrics or --resx to use a path outside");
             return 2;
         }
         return 0;
