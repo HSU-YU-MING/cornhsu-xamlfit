@@ -183,9 +183,13 @@ public static class Rules
         Head(lang.T("exit codes", "退出碼"));
         Para(lang.T(
             "0 pass   1 findings at or above --fail-on   2 usage, config or input error\n"
-            + "3 result not trustworthy (nothing could be measured, or coverage below the floor)",
+            + "3 result not trustworthy: little of the XAML is WPF, too few XAML files or a\n"
+            + "  string table could not be parsed, no localizable text, resolution below the\n"
+            + "  floor, or nothing measured (--help lists every case, per command)",
             "0 通過   1 有達到 --fail-on 的發現   2 用法、設定或輸入檔錯誤\n"
-            + "3 結果不能信（什麼都量不到，或可解析率低於下限）"));
+            + "3 結果不能信：XAML 幾乎不是 WPF、讀得進來的 XAML 檔太少或有字串表讀不進來、\n"
+            + "  一個可在地化的位置都沒有、可解析率低於下限，或什麼都量不到\n"
+            + "  （--help 逐個指令列出全部情況）"));
         o.WriteLine();
         Para(lang.T(
             "Exit 3 is the one worth reading twice: it means this run proves nothing, which is\n"
