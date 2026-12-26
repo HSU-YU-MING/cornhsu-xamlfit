@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.17.0] - 2026-12-26
 
 2026-12-24 全面稽核找到的問題。多數是「以前會亮綠燈、其實沒看到」，所以退出碼會變 —— 先讀最後的 Upgrading。
 
