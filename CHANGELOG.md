@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- **Action 的 Run check 不再讓 runner 替它進 `working-directory`。** 那一步以前寫 `working-directory:`，runner 在跑腳本**之前**
+  就切進那個資料夾；查連結（符號連結、junction）的是前面的 Validate inputs，中間隔著安裝與匯出字型兩步。今天的順序擋得住
+  （0.17.0 起經過 workspace 裡的連結、或資料夾不存在，都在安裝之前 exit 2），但「查」與「進」分在兩處，順序一搬動就變成先進、後查 ——
+  連結指到網路分享時，Windows runner 在檢查之前就已經連出去、交出憑證。現在那一步從 workspace 開始跑，自己 `cd` 進 Validate inputs
+  查過的同一條路（相對路徑從 workspace 算、`..` 交給作業系統解，跟查的時候一樣）。進不去時印 `::error` 註記、exit 2
+  （之後幾步照「CLI exit 2、沒有報告」的路走，最後一步擋），不是讓 runner 把那一步弄失敗。判定與報告沒變。（XamlContrast 2.6.1 同一條）
+
 ## [0.18.0] - 2026-12-26
 
 ### Fixed

@@ -978,6 +978,9 @@ Action 會自己裝 .NET 與工具、跑 `xamlfit check`、把每一筆 finding 
 工具是在 `$RUNNER_TEMP` 底下的空資料夾裡裝的，不在 workspace 裡：repo 裡的 `nuget.config`（每個 pull request
 都改得到）不會決定套件從哪裡來。私有 feed 請放在 runner 的使用者層級 NuGet 設定裡。
 
+`working-directory` 在任何東西進去之前就先查：它（或 workspace 裡它上面的某一層）是符號連結或 junction（pull request
+放得進來）、或根本不存在時，Action 以 exit 2 停下，不跟著走。請給實際的資料夾。
+
 壓掉單一位置要寫理由 —— 理由必填，而且被壓掉的會計數：
 
 ```xml

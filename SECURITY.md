@@ -134,6 +134,14 @@ produced.
 script, so an input wired to something a pull request author controls stays a string.
 `DataFileTests.The_action_never_interpolates_an_input_into_a_shell_script` keeps it that way.
 
+`working-directory` is a folder in the checkout, so a pull request can replace it (or a folder above
+it) with a symbolic link or directory junction — and on Windows, entering a link to a network share
+makes the runner authenticate there. `Validate inputs` walks the path segment by segment and stops
+with exit 2, before anything is installed, at a link inside the workspace or a folder that does not
+exist. The step that runs the check sets no `working-directory:` (the runner would enter the folder
+before the script runs); it enters the path that was checked itself, and a folder it cannot enter
+is an error annotation and exit 2. `ActionPathTests` covers both steps.
+
 ### Paths in the output
 
 JSON, SARIF and CSV reports contain paths relative to the scan root. `--msbuild` output uses full

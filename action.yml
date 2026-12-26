@@ -158,6 +158,7 @@ runs:
         done
         # working-directory 是 PR 的 checkout 裡的資料夾：PR 可以把它（或它上面某一層）換成連結。
         # 進去之後 CLI 看到的目前資料夾已經是連結的另一邊，它自己的檢查查不到 —— 所以在 cd 之前、由上往下每一層都問一次。
+        # （真正 cd 進去的是 Run check 自己，那一步刻意不寫 working-directory:，見那裡的註解）
         # 在 workspace 外面的絕對路徑是 workflow 自己指的，只看它自己（2026-12-25 PR #76 的自動安全審查）。
         # ⚠ 不能比字串（三輪自動審查踩過）：`{out}/../ws/lnk`、`ws//lnk`、大小寫、UNC（//server/share）、容器裡另一個名字的 workspace，
         #   比字串都會漏。現在照 runner 實際進資料夾的順序逐段走（`..` 也照走），workspace 從哪一層開始用**實體**比（-ef，
@@ -261,9 +262,13 @@ runs:
     - name: Run check
       id: check
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
+      # ⚠ 刻意不寫 working-directory:（XamlContrast 2.6.1 同一條）。寫了的話 runner 在跑這段腳本**之前**就切進那個資料夾，
+      #   查連結（Validate inputs）跟「進去」就分在兩步、中間隔著安裝與匯出字型 —— 哪天順序被搬動、或中間多一步，
+      #   就變成「先進、後查」：連結指到網路分享時，Windows runner 在檢查之前就已經連出去、交出憑證了。
+      #   所以這一步從 workspace 開始跑，自己 cd 進去；走得到這裡表示 Validate inputs 已經逐層查過、沒有連結
       env:
         XF_ROOT: ${{ inputs.root }}
+        XF_WORKDIR: ${{ inputs.working-directory }}
         XF_RESX: ${{ inputs.resx }}
         XF_PSEUDO: ${{ inputs.pseudo }}
         XF_METRICS: ${{ inputs.metrics }}
@@ -275,6 +280,18 @@ runs:
         XF_SARIF: ${{ inputs.sarif }}
       run: |
         set +e
+        # 自己進去（見這一步開頭的註解），進的是 Validate inputs 查過的那條路：反斜線換成斜線、相對路徑從 workspace 算、
+        # -P 把 `..` 原樣交給作業系統解，跟 Validate inputs 的 -L／-ef 查的時候一樣（bash 預設的 cd 會先照字面消掉 `..`：
+        # Linux 上 workspace 外面某個連結後面的 `..` 就落到另一個沒查過的地方；Windows 的路徑本來就照字面解，兩種一樣）。
+        # 進不去（不存在）跟 CLI 的用法錯誤同一條路：exit=2、沒有報告，交給最後的 Enforce gate。
+        # 排在 ::stop-commands:: 之前，註記才會生效；訊息不印路徑（cd 自己的錯誤訊息也吞掉，它會把值原樣印出）
+        wd="${XF_WORKDIR//\\//}"
+        case "$wd" in /* | [A-Za-z]:*) ;; *) wd="${GITHUB_WORKSPACE:-.}/$wd" ;; esac
+        if ! cd -P -- "$wd" 2> /dev/null; then
+          echo "::error title=XamlFit action::working-directory does not exist or cannot be entered"
+          echo "exit=2" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         [ -n "$XF_EXPORTED" ] && XF_METRICS="$XF_EXPORTED"
         args=(check --json "$RUNNER_TEMP/xamlfit-report.json" --md "$RUNNER_TEMP/xamlfit-report.md")
         [ "$XF_SARIF" = "true" ] && args+=(--sarif "$RUNNER_TEMP/xamlfit.sarif")

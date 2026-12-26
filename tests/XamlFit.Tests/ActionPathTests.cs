@@ -271,12 +271,116 @@ public class ActionPathTests
         }
     }
 
+    /// <summary>step 的整段（從 `- name:` 到下一步之前），看 step 層級的鍵用。</summary>
+    private static string Step(string step)
+    {
+        var m = Regex.Match(ActionYml, $@"^    - name: {Regex.Escape(step)}\n(?:(?!    - name: ).*\n)*", RegexOptions.Multiline);
+        Assert.True(m.Success, $"action.yml: step `{step}` not found");
+        return m.Value;
+    }
+
+    /// <summary>
+    /// Run check 刻意不寫 `working-directory:`（XamlContrast 2.6.1 同一條）：寫了的話 runner 在跑腳本**之前**就切進去，
+    /// 查連結（Validate inputs）跟「進去」分在兩步，順序一被搬動就變成先進、後查 —— 連結指到網路分享時，Windows runner
+    /// 在檢查之前就已經連出去、交出憑證了。這裡釘住：沒有一步讓 runner 替我們進 working-directory；查連結的那一步排在前面、
+    /// 自己從 workspace 跑；Run check 自己 cd，排在 `::stop-commands::` 與 CLI 之前。
+    /// </summary>
+    [Fact]
+    public void The_check_step_enters_the_working_directory_itself_after_validate_checked_it()
+    {
+        Assert.DoesNotMatch(@"(?m)^\s+working-directory:\s*\$\{\{\s*inputs\.working-directory", ActionYml);
+        Assert.DoesNotMatch(@"(?m)^      working-directory:", Step("Validate inputs"));
+        Assert.DoesNotMatch(@"(?m)^      working-directory:", Step(Check));
+        Assert.Contains("if [ -L \"$p\" ]; then refuse", Script("Validate inputs"), StringComparison.Ordinal);
+        Assert.True(ActionYml.IndexOf("    - name: Validate inputs\n", StringComparison.Ordinal) < ActionYml.IndexOf($"    - name: {Check}\n", StringComparison.Ordinal));
+        var script = Script(Check);
+        var cd = script.IndexOf("cd -P -- \"$wd\"", StringComparison.Ordinal);
+        Assert.True(cd >= 0, "Run check does not cd into the working directory itself");
+        Assert.True(cd < script.IndexOf("echo \"::stop-commands::", StringComparison.Ordinal), "the cd must come before ::stop-commands::, or its annotation is not read");
+        Assert.True(cd < script.IndexOf("\"$RUNNER_TEMP/xamlfit-tool/xamlfit\"", StringComparison.Ordinal), "the cd must come before the CLI runs");
+    }
+
+    /// <summary>
+    /// Run check 自己進的資料夾，要是 Validate inputs 查過的那一個：相對路徑從 workspace 算（不是從這一步剛好在的地方）、
+    /// 反斜線當分隔、`..` 照實體走（runner 的 chdir 與 Validate inputs 的 -L 都是照實體的）。
+    /// 進不去的：exit=2、沒有報告、CLI 沒跑，註記不印那個值 —— 之後幾步照「CLI exit 2、沒有報告」的路走，Enforce gate 擋。
+    /// workspace 外面那個連結建不了的機器上，那一案略過（印出來）。
+    /// </summary>
+    [Theory]
+    [InlineData(".", "ws")]
+    [InlineData("", "ws")]
+    [InlineData("sub", "ws/sub")]
+    [InlineData("./sub//deeper/.", "ws/sub/deeper")]
+    [InlineData(@"sub\deeper", "ws/sub/deeper")]
+    [InlineData("sub/../sub/deeper", "ws/sub/deeper")]
+    [InlineData("{ws}/sub", "ws/sub")]
+    // workspace 外面的連結後面的 ..：交給作業系統解，跟 Validate inputs 查的時候一樣。Linux／macOS 照實體（far/ws/sub）；
+    // bash 預設的 cd 照字面消掉 .. 會回到 ws/sub —— 那不是查過的那條路。Windows 的路徑本來就照字面解（{far} 換成 ws）
+    [InlineData("{lnk}/../ws/sub", "{far}/ws/sub")]
+    [InlineData("nope", null)]
+    [InlineData("sub/nope", null)]
+    public void The_check_runs_in_the_working_directory(string spelling, string? expected)
+    {
+        var temp = Directory.CreateTempSubdirectory("xf-cd").FullName;
+        try
+        {
+            var ws = Path.Combine(temp, "ws");
+            Directory.CreateDirectory(Path.Combine(ws, "sub", "deeper"));
+            Directory.CreateDirectory(Path.Combine(temp, "far", "ws", "sub"));
+            var deep = Directory.CreateDirectory(Path.Combine(temp, "far", "deep")).FullName;
+            if (spelling.Contains("{lnk}", StringComparison.Ordinal) && !TryDirLink(Path.Combine(temp, "lnk"), deep)) return;
+
+            string Unix(string p) => p.Replace('\\', '/');
+            var wd = spelling.Replace("{ws}", Unix(ws)).Replace("{lnk}", Unix(Path.Combine(temp, "lnk")));
+            // CLI 換成只在目前資料夾留個記號的 stub
+            var r = Run(Check, Unix(ws), wd, ".", "unused.txt", "", readBack: "github-output", setup: runnerTemp =>
+            {
+                var tool = Path.Combine(runnerTemp, "xamlfit-tool", "xamlfit");
+                Directory.CreateDirectory(Path.GetDirectoryName(tool)!);
+                File.WriteAllText(tool, "#!/usr/bin/env bash\n: > cli-was-here\n");
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            });
+
+            Assert.True(r.Exit == 0, r.Output);
+            expected = expected?.Replace("{far}/ws", OperatingSystem.IsWindows() ? "ws" : "far/ws");
+            var marked = new[] { "ws", "ws/sub", "ws/sub/deeper", "far/ws/sub", "far/deep" }
+                .Where(d => File.Exists(Path.Combine(temp, d, "cli-was-here"))).ToList();
+            if (expected is null)
+            {
+                Assert.Equal("exit=2\n", r.Report);
+                Assert.Empty(marked);
+                Assert.Contains("::error title=XamlFit action::working-directory does not exist or cannot be entered", r.Output, StringComparison.Ordinal);
+                Assert.DoesNotContain("::stop-commands::", r.Output, StringComparison.Ordinal);
+                Assert.DoesNotContain("nope", r.Output, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal("exit=0\n", r.Report);
+                Assert.Equal([expected], marked);
+            }
+        }
+        finally
+        {
+            try
+            {
+                var link = Path.Combine(temp, "lnk");
+                if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);   // 先拿掉連結本身：遞迴刪除碰到 junction 會被拒
+                Directory.Delete(temp, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private const string Check = "Run check";
+
     private static StepRun Run(string step, string workspace, string workingDirectory, string root, string reportName, string report, bool stubJq = false,
-        IReadOnlyDictionary<string, string>? env = null, string? readBack = null)
+        IReadOnlyDictionary<string, string>? env = null, string? readBack = null, Action<string>? setup = null)
     {
         var temp = Directory.CreateTempSubdirectory("xf-action").FullName;
         try
         {
+            setup?.Invoke(temp);
             string Unix(string p) => p.Replace('\\', '/');
             string Text(string name) => Path.Combine(temp, name) is var f && File.Exists(f) ? File.ReadAllText(f).Replace("\r\n", "\n") : "";
             var stub = stubJq
@@ -305,6 +409,7 @@ public class ActionPathTests
             };
             foreach (var a in new[] { "--noprofile", "--norc", "-eo", "pipefail", Unix(script) }) psi.ArgumentList.Add(a);
             psi.Environment["RUNNER_TEMP"] = Unix(temp);
+            psi.Environment["GITHUB_OUTPUT"] = Unix(Path.Combine(temp, "github-output"));
             psi.Environment["GITHUB_WORKSPACE"] = workspace;
             psi.Environment["XF_ROOT"] = root;
             psi.Environment["XF_WORKDIR"] = workingDirectory;

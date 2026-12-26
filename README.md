@@ -1238,6 +1238,10 @@ The tool is installed from an empty folder under `$RUNNER_TEMP`, not from your w
 `nuget.config` in the repository (which is part of every pull request) does not decide where the
 package comes from. A private feed belongs in the runner's user-level NuGet config.
 
+`working-directory` is checked before anything enters it: if it, or a folder above it inside the
+workspace, is a symbolic link or junction (a pull request can commit one), or it does not exist,
+the action stops with exit 2 instead of following it. Pass the real folder.
+
 Suppress a single slot with a reason — the reason is required, and suppressed slots are counted:
 
 ```xml
