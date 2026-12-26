@@ -531,11 +531,11 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
-      - uses: HSU-YU-MING/cornhsu-xamlfit@v0.16.0
+      - uses: HSU-YU-MING/cornhsu-xamlfit@v0.17.0
         with:
           root: src/MyApp
           resx: src/MyApp/Resources
-          version: 0.16.0
+          version: 0.17.0
           export-fonts: Segoe UI, Microsoft JhengHei UI
 ```
 
@@ -1186,11 +1186,11 @@ permissions:
   security-events: write          # only with sarif: true
 steps:
   - uses: actions/checkout@v7
-  - uses: HSU-YU-MING/cornhsu-xamlfit@v0.16.0
+  - uses: HSU-YU-MING/cornhsu-xamlfit@v0.17.0
     with:
       root: src/MyApp
       resx: src/MyApp/Resources
-      version: 0.16.0              # pin the tool too
+      version: 0.17.0              # pin the tool too
       sarif: true                 # upload to code scanning
 ```
 
