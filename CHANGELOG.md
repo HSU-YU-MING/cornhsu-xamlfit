@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.18.0] - 2026-12-26
 
 ### Fixed
 - **`--rules` 的 exit 3 還只寫「什麼都量不到，或可解析率低於下限」**：0.17.0 把 README 與 `--help` 的清單補齊了，
