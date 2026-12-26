@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **`--rules` 的 exit 3 還只寫「什麼都量不到，或可解析率低於下限」**：0.17.0 把 README 與 `--help` 的清單補齊了，
+  這一份沒跟著改 —— 因為 XAML 幾乎不是 WPF、讀得進來的 XAML 檔太少、字串表讀不進來、一個可在地化的位置都沒有
+  而 exit 3 的人，在 `--rules` 裡找不到原因。現在列出這幾種，並指向 `--help` 看每個指令的完整清單。判定沒變。
+
 ## [0.17.0] - 2026-12-26
 
 2026-12-24 全面稽核找到的問題。多數是「以前會亮綠燈、其實沒看到」，所以退出碼會變 —— 先讀最後的 Upgrading。
