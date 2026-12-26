@@ -28,10 +28,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   `fonts export --out` 不建資料夾、`--family` 部分對到會點名）標明已過時。
 
 ### Security
-- **根目錄旁邊自動找到的設定檔不准把 `metrics`／`resx` 指到 git checkout 外面**（exit 2，點名那個路徑）。在 CI 上那份設定檔
-  是 PR 的一部分：以前它可以寫 `"resx": ["/home/runner/別的地方"]`，那底下每一份 `.resx` 的鍵與字串就印進 log、JSON 報告與
-  PR 留言。留在 checkout 裡的 `../` 照收；往上找不到 `.git` 就什麼都不擋；`--config`、`--metrics`、`--resx` 是操作者自己給的，
-  照收。（2026-12-26 攻擊面分析 F101）
+- **git checkout 裡的設定檔不准把 `metrics`／`resx` 指到那個 checkout 外面**（exit 2，點名那個路徑）—— 根目錄旁邊自動找到的、
+  用 `--config`（或 Action 的 `config` input）指名的都一樣，看的是檔案在哪，不是怎麼找到的。在 CI 上那份設定檔是 PR 的一部分：
+  以前它可以寫 `"resx": ["/home/runner/別的地方"]`，那底下每一份 `.resx` 的鍵與字串就印進 log、JSON 報告與 PR 留言。
+  留在 checkout 裡的 `../` 照收；設定檔往上找不到 `.git`（例如 workflow 自己寫在 `$RUNNER_TEMP` 的）就什麼都不擋；
+  `--metrics`、`--resx` 是操作者自己給的，照收。（2026-12-26 攻擊面分析 F101；`--config` 那一半是提交後的安全審查補的）
 - **命令列點名的輸入檔經過連結就不跟**（exit 2）：`--baseline`、`--config`、`--metrics`（含 `fonts list --metrics`，以及
   `fonts list` 在目前資料夾找到的 `xamlfit.fonts.json`）、`--screen`、`--expect-fingerprint`、`--expectations`，檔案本身或
   上面某一層是**掃描根、目前的資料夾或 git checkout 裡**的符號連結／junction 時。路徑是操作者給的，連結卻可能是 PR 放的：
@@ -41,8 +42,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### Upgrading
 - **commit 在 repo 裡的 `xamlfit.config.json` 把 `metrics` 或 `resx` 指到 checkout 外面的，從「照讀」變成 exit 2。**
   這是相容性的破壞：例如 monorepo 把共用的度量檔放在 checkout 的上一層、或設定檔寫了 runner 上的絕對路徑。
-  改成在命令列給（`--metrics`、`--resx`），或用 `--config` 指同一份設定檔（Action 的 `config` input 也一樣）——
-  那樣就是你自己的決定，不是 PR 的。
+  用 `--config`（或 Action 的 `config` input）指名同一份設定檔也一樣 exit 2：檔案還在 checkout 裡，PR 照樣改得到它。
+  改成在命令列給（`--metrics`、`--resx`，Action 是 `metrics`、`resx` input）—— 那些寫在 workflow 裡，是你自己的決定，不是 PR 的。
 - **`--baseline`、`--config`、`--metrics` 與 `screen` 的三種輸入，經過 checkout（或目前資料夾、掃描根）裡的連結時從照讀變成 exit 2**：
   給實際的路徑。
 - **`check`／`budget --only` 可能從 0 或 1 變成 3**：專案裡 WPF 不到 10% 時，點名哪個檔都一樣不可信。

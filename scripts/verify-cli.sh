@@ -906,8 +906,8 @@ not_in_output() {   # not_in_output <字樣> <說明>
   fi
 }
 
-# F101：根目錄旁邊自動找到的設定檔在 checkout 裡（CI 上就是 PR 的一部分），metrics／resx 不准指到 checkout 外面。
-# --config、--metrics、--resx 是操作者自己的，照收；往上找不到 .git 就什麼都不擋。
+# F101：checkout 裡的設定檔（CI 上就是 PR 的一部分），不管是根目錄旁邊自動找到的還是 --config 指名的，
+# metrics／resx 都不准指到 checkout 外面。--metrics、--resx 是操作者自己的，照收；往上找不到 .git 就什麼都不擋。
 mkdir -p "$TMP/f101/repo/.git" "$TMP/f101/repo/app/Resources" "$TMP/f101/outside"
 cp "$DEMO"/*.xaml "$DEMO/xamlfit.fonts.json" "$TMP/f101/repo/app/"
 cp "$RESX"/*.resx "$TMP/f101/repo/app/Resources/"
@@ -917,8 +917,10 @@ cp "$DEMO/xamlfit.fonts.json" "$TMP/f101/repo/shared.fonts.json"
 printf '{ "defaultFontFamily": "XamlFit Demo Sans", "resx": ["../../outside"] }\n' > "$TMP/f101/repo/app/xamlfit.config.json"
 run 2 "a config found beside the root may not point resx outside the checkout" check "$TMP/f101/repo/app"
 expect_output 'is outside the checkout'
-expect_output 'pass --config, --metrics or --resx'
-run 1 "the same config passed with --config is the operator's own" check "$TMP/f101/repo/app" --config "$TMP/f101/repo/app/xamlfit.config.json"
+expect_output 'pass --metrics or --resx'
+not_in_output 'pass --config' "the message no longer offers --config as the way out"
+run 2 "the same config named with --config is confined too (it is still in the checkout)" check "$TMP/f101/repo/app" --config "$TMP/f101/repo/app/xamlfit.config.json"
+expect_output 'is outside the checkout'
 printf '{ "defaultFontFamily": "XamlFit Demo Sans", "resx": ["Resources"], "metrics": "../../outside/m.json" }\n' > "$TMP/f101/repo/app/xamlfit.config.json"
 run 2 "a config found beside the root may not point metrics outside the checkout" check "$TMP/f101/repo/app"
 expect_output 'is outside the checkout'
@@ -931,6 +933,7 @@ mkdir -p "$TMP/f101/norepo/app"
 cp "$DEMO"/*.xaml "$DEMO/xamlfit.fonts.json" "$TMP/f101/norepo/app/"
 printf '{ "defaultFontFamily": "XamlFit Demo Sans", "resx": ["../../outside"] }\n' > "$TMP/f101/norepo/app/xamlfit.config.json"
 run 1 "with no .git above the config nothing is confined" check "$TMP/f101/norepo/app"
+run 1 "a config with no .git above it, named with --config, is not confined either" check "$TMP/f101/repo/app" --config "$TMP/f101/norepo/app/xamlfit.config.json"
 
 # F205：組合不合理的旗標在讀設定檔之前就擋（以前 --source-only 配 --pseudo 要掃完整個專案才說）。
 # 退出碼一樣是 2，差在先說哪一句：壞掉的設定檔不該蓋過用法錯誤。

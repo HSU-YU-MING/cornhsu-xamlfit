@@ -905,9 +905,10 @@ xamlfit check src/MyApp --only Views/Dialogs                   # 只報這些
 
 可以寫註解與尾逗號。相對路徑是相對於設定檔。`metrics` 與 `resx` 可以是相對路徑（含 `../`）或本機的
 絕對路徑，但不能是網路（UNC）路徑，例如 `\\server\share`、`//server/share` 或 `\??\UNC\server\share` —— 那是 exit 2，因為在 CI 上
-設定檔是 pull request 的一部分。同一個理由，**在掃描根目錄旁邊自動找到的**設定檔不能把 `metrics`、`resx`
-指到它所在的 git checkout 外面（exit 2，點名那個路徑）；留在 checkout 裡的 `../` 照收，往上找不到 `.git`
-就什麼都不擋。要用 checkout 外面的檔就自己講：`--metrics`、`--resx`，或用 `--config` 指同一份設定檔。
+設定檔是 pull request 的一部分。同一個理由，**放在 git checkout 裡的**設定檔 —— 不管是在掃描根目錄旁邊自動找到的，
+還是用 `--config`（Action 的 `config` input）指名的 —— 都不能把 `metrics`、`resx` 指到那個 checkout 外面
+（exit 2，點名那個路徑）；留在 checkout 裡的 `../` 照收，設定檔往上找不到 `.git` 就什麼都不擋。
+要用 checkout 外面的檔就自己講：`--metrics`、`--resx`（Action 的 `metrics`、`resx` input）。
 **命令列旗標永遠優先於設定檔。**
 拼錯的屬性名是**錯誤**不是默默略過：exit 2，並且指出是哪一個。
 
