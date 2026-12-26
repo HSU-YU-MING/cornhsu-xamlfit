@@ -11,6 +11,21 @@ internal sealed record Prepared(ChromeTable Chrome, FontResolver Fonts, XamlScan
 {
     /// <summary>剖析失敗的 XAML 檔數，<c>--only</c> 縮小報告之前的（<see cref="CommonOptions.MostlyUnparsed"/> 用）。</summary>
     public int ParseErrorsBeforeOnly { get; init; }
+
+    /// <summary>
+    /// 不是 WPF 的 XAML 檔數，<c>--only</c> 縮小報告之前的。「幾乎都不是 WPF」那道門（exit 3）用這個，不用摘要裡的。
+    /// </summary>
+    /// <remarks>
+    /// ⚠ 2026-12-26 攻擊面分析 F301：<see cref="ScanResult.Only"/> 縮 ForeignFiles、不縮 FilesScanned，
+    ///   而 <c>BudgetSummary.AnalysedShare</c> 拿縮過的非 WPF 數去減沒縮的總檔數 —— <c>--only</c> 點名一個 WPF 檔，
+    ///   95% 都是 Avalonia 的專案就算出 100%，這道門不開火。分子分母要來自同一批檔：跟剖析失敗那道門
+    ///   （<see cref="ParseErrorsBeforeOnly"/>）一樣看整個專案（維護者 2026-12-26 定的）。摘要裡的 AnalysedShare 照舊給報告顯示。
+    /// </remarks>
+    public int ForeignFilesBeforeOnly { get; init; }
+
+    /// <summary>看得懂的方言佔全部 XAML 檔的百分比，整個專案算（<c>--only</c> 之前）。</summary>
+    public double AnalysedShareBeforeOnly(int files) =>
+        files == 0 ? 0 : 100.0 * (files - ForeignFilesBeforeOnly) / files;
 }
 
 internal static class Pipeline
@@ -147,6 +162,7 @@ internal static class Pipeline
 
         var scan = scanner.Scan(opts.Root!);
         var parseErrorsBeforeOnly = scan.ParseErrors;
+        var foreignFilesBeforeOnly = scan.ForeignFiles.Count;
 
         // --only：全專案掃完之後才篩，不是只掃那幾個檔 —— 樣式、字型、字串表與兄弟元素的
         // 寬度都在別的檔案裡，只掃一個檔會量錯（而且是靜默量錯，比沒有這個旗標糟）。
@@ -171,8 +187,26 @@ internal static class Pipeline
                                     "summary.files counts what was scanned)"));
         }
 
-        return new Prepared(chrome, fonts, scanner, scan) { ParseErrorsBeforeOnly = parseErrorsBeforeOnly };
+        return new Prepared(chrome, fonts, scanner, scan)
+        {
+            ParseErrorsBeforeOnly = parseErrorsBeforeOnly,
+            ForeignFilesBeforeOnly = foreignFilesBeforeOnly,
+        };
     }
+
+    /// <summary>
+    /// 重掃的結果再套一次 <c>--only</c>。
+    /// </summary>
+    /// <remarks>
+    /// ⚠ 2026-12-26 攻擊面分析 F303：<see cref="XamlScanner.Rescan"/> 從全專案重建結果，而 <c>--only</c> 只在
+    ///   <see cref="Prepare"/> 套過一次 —— 同一排有資源字串的兄弟、<c>elementLanguage: "culture"</c>、某個語言的預設字型不同時，
+    ///   check 與 budget 會重掃，然後把 <c>--only</c> 以外的位置與 finding 一起報出來（check 還可能因此 exit 1）。
+    ///   每一次重掃都要經過這裡。對得到的檔跟第一次一樣（同一批檔），所以不再檢查 unmatched。
+    ///   「幾乎都不是 WPF」與剖析失敗那兩道門看的是 <see cref="Prepared.ForeignFilesBeforeOnly"/>／<see cref="Prepared.ParseErrorsBeforeOnly"/>，
+    ///   不受這裡縮小影響。
+    /// </remarks>
+    public static ScanResult Narrowed(ScanResult rescanned, CommonOptions opts) =>
+        opts.Only.Count > 0 ? rescanned.Only(opts.Only, opts.Root!, out _) : rescanned;
 
 
     /// <summary>把一個語言的字串疊在來源語言上面：那個語言沒翻的鍵，執行期顯示的就是來源語言的字。</summary>

@@ -84,4 +84,46 @@ public class EnumerationTests : IDisposable
             .Select(Path.GetFileName).ToList();
         Assert.Equal(["Main.xaml"], found);
     }
+
+    // 2026-12-26 攻擊面分析第三階段：Usage、README 說 --exclude 的資料夾「根本不進去」，程式卻照走、只濾檔案。
+    // 結果一樣所以以前的測試看不出來 —— 這裡看的是「進了哪些資料夾」。
+    [Fact]
+    public void Excluded_folders_are_not_entered()
+    {
+        Write("Legacy/Old/Deep/Gone.xaml");
+        Write("Views/Main.xaml");
+        Write("Views/LegacyDialog.xaml");   // 檔名含片段：檔案那一道照樣濾掉
+
+        var entered = new List<string>();
+        var found = XamlScanner.EnumerateFiltered(_root, [".xaml"], ["Legacy"], onDirectoryEntered: entered.Add)
+            .Select(Path.GetFileName).ToList();
+
+        Assert.Equal(["Main.xaml"], found);
+        Assert.DoesNotContain(entered, d => d.Contains("Legacy", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(entered, d => d.EndsWith("Views", StringComparison.Ordinal));
+    }
+
+    // 剪掉資料夾不能改變找到的檔：片段跨在資料夾與檔名之間時資料夾比不到，照舊進去、由檔案那一道濾。
+    [Theory]
+    [InlineData("Legacy")]
+    [InlineData("/Legacy/")]
+    [InlineData("acy/Old")]
+    [InlineData("Old/Gone")]
+    [InlineData("/")]
+    [InlineData(".xaml")]
+    [InlineData("Views")]
+    public void Pruning_finds_exactly_the_files_the_file_filter_would(string fragment)
+    {
+        Write("Legacy/Old/Gone.xaml");
+        Write("Legacy/Keep.xaml");
+        Write("Views/Main.xaml");
+        Write("Views/Old/Gone.xaml");
+        Write("Top.xaml");
+
+        var all = XamlScanner.EnumerateFiltered(_root, ".xaml", []);
+        var expected = all.Where(f => !("/" + Path.GetRelativePath(_root, f).Replace('\\', '/'))
+            .Contains(fragment, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        Assert.Equal(expected, XamlScanner.EnumerateFiltered(_root, ".xaml", [fragment]));
+    }
 }

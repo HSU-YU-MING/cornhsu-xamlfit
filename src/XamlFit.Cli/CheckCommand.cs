@@ -34,20 +34,11 @@ internal static class CheckCommand
             return 2;
         }
 
-        // ⚠ 設定檔要在「必填參數檢查」**之前**套用。
-        //   反過來的話，設定檔裡寫了 resx 也永遠不會生效 —— 檢查會先把人擋掉。
-        if (CommonOptions.ApplyConfig(opts) is var cfgCode and not 0) return cfgCode;
-
-        // 設定檔的 resx 是 PR 的一部分：路徑原樣印出去就是一行 CI 指令（2026-12-25 稽核 F2）
-        foreach (var dir in opts.ResxDirs)
-        {
-            if (CommonOptions.LinkedDirectory(dir, "--resx directory") is { } linkedResx) { Console.Error.WriteLine(linkedResx); return 2; }
-            if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {CheckDiagnostics.ConsoleSafe(dir)}"); return 2; }
-        }
-
         // --write-baseline 只做一件事：記下這一次的全部發現。2026-12-24 稽核之前，配 --baseline 時舊 baseline
         // 被默默忽略、配報告旗標時報告一份都沒寫，兩種都 exit 0。四支同一套：組合不合理就是用法錯誤（exit 2），
         // 在讀任何東西之前就擋 —— 不要跑完才說。
+        // ⚠ 這三道排在套用設定檔之前（2026-12-26 攻擊面分析 F205：以前在讀設定檔之後，--source-only 配 --pseudo
+        //   甚至在掃完整個專案、讀完字串表之後才說）。三個旗標設定檔都設不到（FitConfig 沒有這幾個鍵），所以先擋不會漏掉什麼。
         if (opts.WriteBaselinePath is not null && opts.BaselinePath is not null)
         {
             Console.Error.WriteLine("--write-baseline and --baseline cannot be combined: the new baseline records every finding, " +
@@ -59,6 +50,24 @@ internal static class CheckCommand
             Console.Error.WriteLine("--write-baseline writes only the baseline: run --json, --md, --sarif or --msbuild separately");
             return 2;
         }
+        if (opts.SourceOnly && opts.Pseudo)
+        { Console.Error.WriteLine("--source-only and --pseudo cannot be combined"); return 2; }
+
+        // ⚠ 設定檔要在「必填參數檢查」**之前**套用。
+        //   反過來的話，設定檔裡寫了 resx 也永遠不會生效 —— 檢查會先把人擋掉。
+        if (CommonOptions.ApplyConfig(opts) is var cfgCode and not 0) return cfgCode;
+
+        // 設定檔的 resx 是 PR 的一部分：路徑原樣印出去就是一行 CI 指令（2026-12-25 稽核 F2）
+        foreach (var dir in opts.ResxDirs)
+        {
+            if (CommonOptions.LinkedDirectory(dir, "--resx directory") is { } linkedResx) { Console.Error.WriteLine(linkedResx); return 2; }
+            if (!Directory.Exists(dir)) { Console.Error.WriteLine($"--resx directory not found: {CheckDiagnostics.ConsoleSafe(dir)}"); return 2; }
+        }
+
+        // baseline 常是 commit 在 repo 裡的檔（README 的 Action 範例）：PR 把它換成連結就讀到 runner 上別的檔（F201）。
+        // 先問連結、再問存在 —— File.Exists 會跟著連結走
+        if (opts.BaselinePath is not null && CommonOptions.LinkedInput(opts.BaselinePath, "--baseline", opts.Root) is { } linkedBaseline)
+        { Console.Error.WriteLine(linkedBaseline); return 2; }
         if (opts.BaselinePath is not null && !File.Exists(opts.BaselinePath))
         { Console.Error.WriteLine($"baseline not found: {CheckDiagnostics.ConsoleSafe(opts.BaselinePath)}"); return 2; }
 
@@ -79,9 +88,6 @@ internal static class CheckCommand
 
         // ⚠ 什麼字串表都沒有、又不是 --pseudo：使用者多半是忘了給 --resx。
         //   照樣跑下去只會檢查寫死的文字然後亮綠燈，看起來像「譯文檢查過了」。
-        if (opts.SourceOnly && opts.Pseudo)
-        { Console.Error.WriteLine("--source-only and --pseudo cannot be combined"); return 2; }
-
         if (opts.SourceOnly)
             cultures = cultures.Where(c => c.Culture == ResxReader.NeutralCulture).ToList();
 
@@ -121,7 +127,7 @@ internal static class CheckCommand
 
         // 同一排的兄弟也是 .resx 字串時，要有來源語言的值才量得出它們多寬
         if (neutral is { Count: > 0 } && scan.NeighbourTextUses > 0)
-            scan = prepared.Scanner.Rescan(opts.DefaultFont, neutral);
+            scan = Pipeline.Narrowed(prepared.Scanner.Rescan(opts.DefaultFont, neutral), opts);   // --only 照舊（F303）
 
         var budget = new BudgetAnalyzer(prepared.Fonts, opts.DefaultFont).Analyze(scan, prepared.Chrome.Theme, neutral);
 
@@ -174,9 +180,9 @@ internal static class CheckCommand
                 XamlFit.Core.Xaml.ScanResult localized;
                 var language = opts.ElementLanguageFollowsCulture ? culture : null;
                 if (scan.NeighbourTextUses > 0 || language is not null)
-                    localized = prepared.Scanner.Rescan(font, Pipeline.Overlay(neutral, byCulture[culture]), language);
+                    localized = Pipeline.Narrowed(prepared.Scanner.Rescan(font, Pipeline.Overlay(neutral, byCulture[culture]), language), opts);
                 else if (!scansByFont.TryGetValue(font, out localized!))
-                    scansByFont[font] = localized = prepared.Scanner.Rescan(font, null);
+                    scansByFont[font] = localized = Pipeline.Narrowed(prepared.Scanner.Rescan(font, null), opts);
 
                 parts.Add(new CheckAnalyzer(prepared.Fonts, font, opts.MarginPercent)
                     .Analyze(localized, budget,
@@ -312,7 +318,7 @@ internal static class CheckCommand
         //   而那一行必須跟其他診斷一起出現在同一次輸出裡。
         // --pseudo 報的是風險不是事實，永遠不擋 build：沒有任何一筆是「過了閘門」（MSBuild 全部是 warning）
         var gate = opts.Pseudo ? NeverGated : opts.FailOn == "warn" ? FitSeverity.Warn : FitSeverity.Fail;
-        var exitCode = DecideExit(s, reported, opts, gate, unreadableThatMatter.Count, prepared.ParseErrorsBeforeOnly);
+        var exitCode = DecideExit(s, reported, opts, gate, unreadableThatMatter.Count, prepared);
 
         // 某個語言的系統字型沒有度量：那個語言整批沒檢查，不能當成通過
         // ⚠ 字型名來自設定檔（defaultFontByCulture／defaultFontFamily）、語言碼來自設定檔與字串表的檔名 ——
@@ -380,7 +386,7 @@ internal static class CheckCommand
     private const FitSeverity NeverGated = FitSeverity.Fail + 1;
 
     private static int DecideExit(
-        CheckSummary s, IReadOnlyList<FitFinding> reported, CommonOptions opts, FitSeverity gate, int unreadableTables, int parseErrors)
+        CheckSummary s, IReadOnlyList<FitFinding> reported, CommonOptions opts, FitSeverity gate, int unreadableTables, Prepared prepared)
     {
         var L = opts.Lang;
 
@@ -388,14 +394,16 @@ internal static class CheckCommand
         //   後面每一道門（沒有位置、Resolution、量到 0 筆）都會先講出一個比較細的理由，
         //   而使用者真正該知道的是「你拿錯工具了」。Resolution 對這件事是瞎的，
         //   理由與那個 10% 怎麼來的寫在 BudgetCommand 的閘門那一段。
-        if (s.Budget.Files > 0 && s.Budget.AnalysedShare < CommonOptions.MinAnalysedShare)
+        // ⚠ 看整個專案（--only 之前的非 WPF 檔數），不看摘要的 AnalysedShare：那個的分子被 --only 縮過、分母沒有（F301）
+        var share = prepared.AnalysedShareBeforeOnly(s.Budget.Files);
+        if (s.Budget.Files > 0 && share < CommonOptions.MinAnalysedShare)
         {
-            Console.Error.WriteLine("\n" + CommonOptions.MostlyForeign(s.Budget.AnalysedShare, s.Budget.Files, L));
+            Console.Error.WriteLine("\n" + CommonOptions.MostlyForeign(share, s.Budget.Files, L));
             return 3;
         }
 
         // ⚠ 讀不進來的 XAML 太多：剩下那幾個量得出來不代表這個答案講得了這個專案（理由見 MostlyUnparsed）
-        if (CommonOptions.MostlyUnparsed(s.Budget.Files, parseErrors, opts.MinCoverage, L) is { } unparsed)
+        if (CommonOptions.MostlyUnparsed(s.Budget.Files, prepared.ParseErrorsBeforeOnly, opts.MinCoverage, L) is { } unparsed)
         {
             Console.Error.WriteLine("\n" + unparsed);
             return 3;

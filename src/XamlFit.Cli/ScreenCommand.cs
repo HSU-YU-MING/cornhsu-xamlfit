@@ -39,6 +39,13 @@ internal static class ScreenCommand
             .FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null) { Console.Error.WriteLine($"the same screen file was given twice: {CheckDiagnostics.ConsoleSafe(duplicate.First())}"); return 2; }
 
+        // 情境清單是版控裡的檔，紀錄與指紋也可能在 checkout 裡：經過符號連結就不跟（2026-12-26 攻擊面分析 F204）。
+        // 先問連結、再開檔 —— File.OpenRead 會跟著連結走（指向 /dev/zero 吃光記憶體、指向 UNC 就連出去）
+        foreach (var (input, flag) in opts.ScreenPaths.Select(p => (p, "--screen"))
+                     .Append((opts.ExpectFingerprintPath, "--expect-fingerprint"))
+                     .Append((opts.ExpectationsPath, "--expectations")))
+            if (CommonOptions.LinkedInput(input, flag, null) is { } linked) { Console.Error.WriteLine(linked); return 2; }
+
         // 三份輸入各自讀、各自講是哪一份壞了 —— 以前全部說「cannot read screen data」，
         // 情境清單寫錯的人會去查畫面資料（2026-12-24 稽核）。三種都是輸入錯誤（exit 2，共用格式 1.7）。
         // ⚠ 不是 exit 3：exit 3 的意思是「量測不可信」，而這裡連資料都還沒進來。

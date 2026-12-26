@@ -35,7 +35,7 @@ internal static class BudgetCommand
 
         // 同一排的兄弟也是 .resx 字串時，要有來源語言的值才量得出它們多寬
         if (neutral is { Count: > 0 } && scan.NeighbourTextUses > 0)
-            scan = prepared.Scanner.Rescan(opts.DefaultFont, neutral);
+            scan = Pipeline.Narrowed(prepared.Scanner.Rescan(opts.DefaultFont, neutral), opts);   // --only 照舊（F303）
 
         var result = new BudgetAnalyzer(prepared.Fonts, opts.DefaultFont).Analyze(scan, prepared.Chrome.Theme, neutral);
         var s = result.Summary;
@@ -99,7 +99,9 @@ internal static class BudgetCommand
         //   588 個是 Avalonia，整個答案建立在 1 個量到的字串上，卻回 exit 0）。
         //   線再往下拉會擋到 powertoys、scottplot 這種真的混用、WPF 那半邊答得出來的專案 ——
         //   而永遠開火的閘門會被關掉。
-        var mostlyForeign = s.Files > 0 && s.AnalysedShare < CommonOptions.MinAnalysedShare;
+        //   ⚠ 看整個專案（--only 之前的非 WPF 檔數），不看 s.AnalysedShare：那個的分子被 --only 縮過、分母沒有（F301）
+        var share = prepared.AnalysedShareBeforeOnly(s.Files);
+        var mostlyForeign = s.Files > 0 && share < CommonOptions.MinAnalysedShare;
         // 來源語言的字串表讀不進來：資源字串的「目前有多寬」整批是用缺了的表算的
         var unreadable = unreadableThatMatter.Count > 0;
         // 讀不進來的 XAML 太多（跟 check 同一道門；budget 的 --min-coverage 預設 0，所以只在設了下限時開火）
@@ -126,7 +128,7 @@ internal static class BudgetCommand
         }
 
         if (mostlyForeign)
-            Console.Error.WriteLine("\n" + CommonOptions.MostlyForeign(s.AnalysedShare, s.Files, opts.Lang));
+            Console.Error.WriteLine("\n" + CommonOptions.MostlyForeign(share, s.Files, opts.Lang));
         else if (unparsed is not null)
             Console.Error.WriteLine("\n" + unparsed);
         else if (unreadable)

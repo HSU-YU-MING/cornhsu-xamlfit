@@ -1596,7 +1596,7 @@ public sealed partial class XamlScanner
     /// </summary>
     internal static IEnumerable<string> EnumerateFiltered(
         string root, IReadOnlyList<string> extensions, IReadOnlyList<string> excludeGlobs,
-        Action<string>? onUnreadableDirectory = null)
+        Action<string>? onUnreadableDirectory = null, Action<string>? onDirectoryEntered = null)
     {
         // ⚠ 目錄剪枝，不要「列舉全部再過濾」。被排除的目錄根本不進去 ——
         //   一個帶 node_modules 的 repo 可能有十幾萬個檔案，而我們要找的只有幾十個 XAML。
@@ -1621,6 +1621,7 @@ public sealed partial class XamlScanner
             try
             {
                 if (!visited.Add(Path.GetFullPath(dir))) continue;
+                onDirectoryEntered?.Invoke(dir);   // 只給測試用：確認被排除的資料夾真的沒進去
                 subdirs = Directory.GetDirectories(dir);
                 files = Directory.GetFiles(dir);
             }
@@ -1655,6 +1656,13 @@ public sealed partial class XamlScanner
             {
                 var name = Path.GetFileName(sub);
                 if (IsExcludedDirectory(name)) continue;
+                // ⚠ --exclude 的資料夾不進去（2026-12-26 攻擊面分析第三階段：Usage、README 與 CLAUDE.md 都說「不進去」，
+                //   程式卻照走、只是把檔案一個一個濾掉 —— 結果一樣，但多走一整棵樹，被排除的資料夾讀不到時 resources 還會因此 exit 3）。
+                //   跟檔案的比對是同一件事：檔案的相對路徑是「/資料夾的相對路徑/」再接下去，所以片段出現在
+                //   「/資料夾的相對路徑/」裡，底下每一個檔都會被濾掉 —— 剪掉這個資料夾，找到的檔逐一相同。
+                //   片段跨在資料夾與檔名之間（"Old/Main"）時這裡比不到，照舊進去、由檔案那一道濾。
+                var relDir = "/" + Path.GetRelativePath(root, sub).Replace('\\', '/') + "/";
+                if (excludeGlobs.Any(g => relDir.Contains(g, StringComparison.OrdinalIgnoreCase))) continue;
                 if (IsLink(sub)) continue;
                 stack.Push(sub);
             }

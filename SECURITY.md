@@ -77,8 +77,13 @@ is joined to the config file's folder) — opening one
 makes a Windows runner authenticate to that machine with its own identity — and a gzipped metrics
 file that decompresses to more than 256 MB (the largest real export measured is about 38 MB of JSON;
 a few kilobytes of gzip can otherwise expand to gigabytes and exhaust the runner's memory). Local
-absolute paths and `../` are still accepted: a shared metrics file one folder up is a normal
-monorepo layout. Text from either file that reaches the console (property names in a config error,
+absolute paths and `../` are still accepted as long as they stay inside the git checkout the config
+file sits in: a shared metrics file one folder up is a normal monorepo layout. A config file **found
+next to the scanned root** may not point `metrics` or `resx` outside that checkout (exit 2, naming
+the path; 2026-12-26 attack-surface analysis, F101) — on CI the checkout is the pull request, and a
+path out of it reads whatever the runner happens to have. With no `.git` above the config file
+nothing is confined. To use a file outside the checkout, give it yourself: `--metrics`, `--resx`, or
+the same file passed with `--config` (those are the operator's, not the pull request's). Text from either file that reaches the console (property names in a config error,
 the metrics file's `generatedOn`) is escaped like scanned text. All of this is from the 2026-12-24
 audit.
 
@@ -102,6 +107,18 @@ can change them can already change the workflow itself. Scanning a project on a 
 normal thing to do, so refusing them would only get in the way. If your workflow builds one of these
 paths from something an outside contributor controls (a branch name, a pull request title), check it
 there.
+
+**Links in those paths (2026-12-26 attack-surface analysis, F201–F204):** `--baseline`, `--config`,
+`--metrics` (also `fonts list --metrics`, and the `xamlfit.fonts.json` that `fonts list` finds in
+the current folder), `--screen`, `--expect-fingerprint` and `--expectations` are refused (exit 2)
+when the file, or a folder above it, is a symbolic link or directory junction **inside the scanned
+root, the current folder or the git checkout**. The path is the operator's, but a link in the
+checkout is the pull request's: the README's own Action example reads a committed baseline, and a
+pull request that turns its folder into a link to somewhere else on the runner would otherwise have
+a file of its choosing read (with no size bound — a link to an endless device exhausts the job's
+memory — and, on Windows, a link to a network path makes the runner authenticate there). Pass the
+real path. A link entirely outside those three — a
+machine-level mount, a symlinked home folder — is followed as before.
 
 ### Font files
 

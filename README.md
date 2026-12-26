@@ -744,6 +744,9 @@ finally get measured.
 The recording carries `requiredWidth`, a number the exporter calculated. This command ignores it as
 an answer and recomputes the width itself, from the string and the resolved font, with the same
 metrics `check` uses. The two numbers then have to agree within `--tolerance` (0.5 DIP by default).
+That is all `--tolerance` does: overflow, clipping and text taller than what can be seen are always
+judged against a fixed 0.5 DIP margin, so loosening the cross-check for a noisy exporter never lets a
+real violation through.
 
 If they disagree, the run exits **3 — not trustworthy**. Not a finding: a finding would mean "your
 layout is wrong", and what actually happened is that the two measurements cannot both be right.
@@ -809,7 +812,7 @@ an absence of a problem — the count is how you see how many places you signed 
 | `no-policy` | the scenario list does not declare this control |
 | `unverified-fit` | the exporter says it fits and this tool could not cross-check the width |
 | `unknown-line-count` | the list says single-line, and the recording laid out no line (`lineCount` 0), so whether it is single-line cannot be told |
-| `clipped-elsewhere` | really cut off, but the control itself is wide enough — something outside it did the cutting, and the recording does not say what. Blaming this control would send someone to widen a button that is already wide enough |
+| `clipped-elsewhere` | really cut off, but the control itself is wide enough (its width covers the text within the fixed 0.5 DIP margin, whatever `--tolerance` says) — something outside it did the cutting, and the recording does not say what. Blaming this control would send someone to widen a button that is already wide enough |
 
 The last one is the only place this command knowingly lets a real clipping through the gate. Naming
 the wrong file is worse than naming none: it is counted, it is printed, and it is why the format's
@@ -1098,8 +1101,9 @@ xamlfit check src/MyApp --only Views/Dialogs                   # report only the
 They are **not** the same mechanism, and the difference matters:
 
 - `--exclude <fragment>` (repeatable, case-insensitive; the config's `"exclude"` adds to it) is a
-  **scan** filter — excluded folders are never entered. So a style or a merged dictionary defined in
-  there goes missing, and that shows up as an unresolved width, not as a pass.
+  **scan** filter — a folder whose project-relative path contains the fragment is never entered, and
+  a file whose path contains it is not read. So a style or a merged dictionary defined in there goes
+  missing, and that shows up as an unresolved width, not as a pass.
 - `--only <file|folder>` (repeatable) is a **report** filter — the whole project is still scanned,
   because styles, fonts, string tables and the widths of neighbouring elements live in other files.
   Scanning only the named file would measure it wrong, silently.
@@ -1107,8 +1111,11 @@ They are **not** the same mechanism, and the difference matters:
 Because `--only` still scans everything, `summary.files` keeps counting every file scanned, which is
 more than the report covers; the tool prints the active `--only` to stderr so the two numbers don't
 look like a contradiction. What does narrow with it: text sites, parse errors, non-WPF files and the
-`UseLayoutRounding` list. What does **not**: the blind-spot lists (missing fonts, external themes,
-the string tables). Looking at one folder fewer does not make a missing font appear — and shrinking
+`UseLayoutRounding` list — also after the passes that rescan the project (per-language fonts,
+`elementLanguage: "culture"`, rows that share a resource string). What does **not**: the blind-spot
+lists (missing fonts, external themes, the string tables), and the two "can't be trusted" checks —
+under 10% WPF and too many parse errors are judged on the whole project, so naming the one WPF file
+of a mostly-Avalonia repo is still exit 3. Looking at one folder fewer does not make a missing font appear — and shrinking
 the "what the tool could not see" list is how "not analysed" gets read as "no problem".
 
 An `--only` value that matches no XAML file is **exit 2**. It has to be: zero text sites is exit 3
@@ -1141,7 +1148,11 @@ path wrong".
 Comments and trailing commas are allowed. Relative paths are relative to the config file. `metrics`
 and `resx` may be relative (`../` included) or local absolute paths, but not network (UNC) paths
 such as `\\server\share`, `//server/share` or `\??\UNC\server\share` — that is exit 2, because on CI
-the config file is part of the pull request.
+the config file is part of the pull request. For the same reason a config file **found next to the
+scanned root** may not point `metrics` or `resx` outside the git checkout it sits in (exit 2, naming
+the path); `../` that stays inside the checkout is fine, and with no `.git` above it nothing is
+confined. To use a file outside the checkout, say so yourself: `--metrics`, `--resx`, or the same
+config passed with `--config`.
 **Command-line flags always win over the file.** A misspelled property is an **error**, not a
 silent skip: the run exits 2 and names it.
 
