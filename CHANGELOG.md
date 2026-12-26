@@ -9,6 +9,47 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **`--rules` 的 exit 3 還只寫「什麼都量不到，或可解析率低於下限」**：0.17.0 把 README 與 `--help` 的清單補齊了，
   這一份沒跟著改 —— 因為 XAML 幾乎不是 WPF、讀得進來的 XAML 檔太少、字串表讀不進來、一個可在地化的位置都沒有
   而 exit 3 的人，在 `--rules` 裡找不到原因。現在列出這幾種，並指向 `--help` 看每個指令的完整清單。判定沒變。
+- **`--only` 不再讓「幾乎都不是 WPF」那道門失效。** 分子（不是 WPF 的檔）跟著 `--only` 縮、分母（掃過的檔）不縮：
+  1 個 WPF ＋ 19 個 Avalonia 的專案，`--only` 點名那個 WPF 檔時算成 100%、exit 0。現在跟「解析失敗太多」那道門一樣
+  照整個專案判（5%，exit 3）。（2026-12-26 攻擊面分析 F301）
+- **重掃之後 `--only` 不再弄丟。** 某個語言的預設字型不同、`elementLanguage: "culture"`、同一排有共用資源字串的兄弟時，
+  `check`／`budget` 會重掃整個專案，而重掃的結果沒有再套 `--only` —— `--only` 外面的 finding 與 `--sites` 的列照樣報出來，
+  可能因此 exit 1。（F303）
+- **`screen --tolerance` 只管對帳。** 以前同一個數字也是溢出、被切、比看得到的高度高的門檻：為了一個吵的匯出端調成 20，
+  20 px 以內的溢出與高度超出全部通過，被切的變成不判的 `clipped-elsewhere`。現在違規一律照固定的 0.5 DIP 判（就是原本的預設值，
+  坑 183：不放寬）。（F302）
+- **`--source-only --pseudo`、`--write-baseline --baseline` 在讀設定檔之前就擋**（exit 2）。以前前者要掃完整個專案才說，
+  兩者都在設定檔之後：一份壞掉的設定檔會先報錯、蓋過真正的用法錯誤。（F205）
+- **`--exclude` 的資料夾真的不進去。** `--help` 與 README 一直這樣寫，程式卻是每個資料夾都走、只把路徑含那個片段的檔丟掉 ——
+  掃出來的檔一模一樣，但排除的資料夾裡有讀不了的子資料夾、或檔案多到走很久，都照樣算在這一次頭上。
+  現在相對路徑含那個片段的資料夾直接剪掉（測試比過：剪枝前後留下的檔逐一相同）。
+- 文件：`resources --culture` 的說明補上「點名之後只比點名的語言」（README 本來就這樣寫，`--help` 沒有）；
+  `docs/audit-2026-12-24-surface.md` 四處被 0.17.0 改掉的行為（`--source-only` 配 `--culture`、`--write-baseline` 的退出碼、
+  `fonts export --out` 不建資料夾、`--family` 部分對到會點名）標明已過時。
+
+### Security
+- **根目錄旁邊自動找到的設定檔不准把 `metrics`／`resx` 指到 git checkout 外面**（exit 2，點名那個路徑）。在 CI 上那份設定檔
+  是 PR 的一部分：以前它可以寫 `"resx": ["/home/runner/別的地方"]`，那底下每一份 `.resx` 的鍵與字串就印進 log、JSON 報告與
+  PR 留言。留在 checkout 裡的 `../` 照收；往上找不到 `.git` 就什麼都不擋；`--config`、`--metrics`、`--resx` 是操作者自己給的，
+  照收。（2026-12-26 攻擊面分析 F101）
+- **命令列點名的輸入檔經過連結就不跟**（exit 2）：`--baseline`、`--config`、`--metrics`（含 `fonts list --metrics`，以及
+  `fonts list` 在目前資料夾找到的 `xamlfit.fonts.json`）、`--screen`、`--expect-fingerprint`、`--expectations`，檔案本身或
+  上面某一層是**掃描根、目前的資料夾或 git checkout 裡**的符號連結／junction 時。路徑是操作者給的，連結卻可能是 PR 放的：
+  README 的 Action 範例讀的就是 commit 在 repo 裡的 baseline。連結整個在這三者外面（機器層級的掛載）照舊跟著走。
+  `fonts list --metrics X` 也不再先去碰目前資料夾的度量檔。（F201–F204）
+
+### Upgrading
+- **commit 在 repo 裡的 `xamlfit.config.json` 把 `metrics` 或 `resx` 指到 checkout 外面的，從「照讀」變成 exit 2。**
+  這是相容性的破壞：例如 monorepo 把共用的度量檔放在 checkout 的上一層、或設定檔寫了 runner 上的絕對路徑。
+  改成在命令列給（`--metrics`、`--resx`），或用 `--config` 指同一份設定檔（Action 的 `config` input 也一樣）——
+  那樣就是你自己的決定，不是 PR 的。
+- **`--baseline`、`--config`、`--metrics` 與 `screen` 的三種輸入，經過 checkout（或目前資料夾、掃描根）裡的連結時從照讀變成 exit 2**：
+  給實際的路徑。
+- **`check`／`budget --only` 可能從 0 或 1 變成 3**：專案裡 WPF 不到 10% 時，點名哪個檔都一樣不可信。
+  要看 WPF 那一塊，把掃描根指到那個子資料夾、或用 `--exclude` 排掉別的框架。
+- **`check --only` 可能從 1 變成 0**（以前 `--only` 外面的 finding 在重掃之後被報出來）；`budget --sites` 只剩 `--only` 裡的列。
+- **`screen --tolerance` 調大不再藏住違規**：以前靠大容差通過的溢出、被切、高度超出現在是 exit 1。
+  容差只放寬「這支工具重算的寬度跟匯出端差多少還算對得上」。
 
 ## [0.17.0] - 2026-12-26
 

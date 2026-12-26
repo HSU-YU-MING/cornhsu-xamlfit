@@ -47,16 +47,19 @@ internal static class Usage
               --min-coverage <n>   Resolution floor, 0-100. Below it: exit 3.
                                    Default 0 for budget (an export, not a gate), 60 for check.
               --config <path>      Config file (default: xamlfit.config.json next to <root>).
-                                   Command-line flags always win over the file.
+                                   Command-line flags always win over the file. A config found
+                                   next to <root> may not point metrics or resx outside the git
+                                   checkout (exit 2): pass --config, --metrics or --resx for that.
               --exclude <fragment> Do not scan XAML whose project-relative path contains this.
                                    Repeatable, case-insensitive; the config's "exclude" adds to it.
-                                   Excluded folders are not entered at all, so a style defined
-                                   there goes missing: that shows up as unresolved, not as a pass.
+                                   A folder whose path contains it is not entered at all, so a style
+                                   defined there goes missing: that shows up as unresolved, not as a pass.
               --only <file|folder> Report only these (repeatable). The whole project is still
                                    scanned - styles, fonts, strings and neighbouring widths live
                                    in other files - so summary.files still counts every file
-                                   scanned. A value matching no XAML file is exit 2, not an
-                                   empty run.
+                                   scanned. The under-10%-WPF and parse checks (exit 3) still
+                                   judge the whole project. A value matching no XAML file is
+                                   exit 2, not an empty run.
               --default-font <s>   Font family assumed where XAML sets none (default: Segoe UI)
               --default-size <n>   Font size assumed where XAML sets none (default: 12)
               --source-culture <c> The language the app is written in. WPF's default font follows
@@ -101,7 +104,9 @@ internal static class Usage
 
             RESOURCES
               --resx <path>        Directory to scan recursively. Repeatable. Default: <root>.
-              --culture <name>     Expect this language in each resource family. Repeatable.
+              --culture <name>     Expect this language in each resource family. Repeatable. A family
+                                   without it is a missing file; once any is named, only the named
+                                   languages are compared (other translations are not read).
                                    Default: config's "cultures", or existing translations per family.
               --config <path>      Config file (default: xamlfit.config.json in <root>).
               --fail-on <level>    'fail' (default) or 'warn' to also gate missing files or keys.
@@ -122,6 +127,8 @@ internal static class Usage
                                    The fingerprint the recordings must carry. Required.
               --tolerance <px>     How far this tool's own recomputed width may differ from the
                                    exporter's before the result is called untrustworthy (default 0.5).
+                                   Only that: overflow, clipping and text taller than what can be
+                                   seen are always judged with a fixed 0.5 DIP margin.
               --metrics <path>     Font metrics, to recompute widths (default: xamlfit.fonts.json.gz).
               --lang <id>          Language of the console output: en (default) or zh-Hant.
                                    (This command writes no report files.)
@@ -157,6 +164,11 @@ internal static class Usage
                                    (WPF's default is en-US on any Windows; "culture" = your
                                    app sets Language to the UI culture)
               "assumeDefaultTheme": true
+
+            INPUT FILES AND LINKS
+              --baseline, --config, --metrics, --screen, --expect-fingerprint and --expectations
+              are refused (exit 2) when the file, or a folder above it, is a symbolic link or
+              junction inside <root>, the current folder or the git checkout. Pass the real path.
 
             EXIT CODES
               0  pass

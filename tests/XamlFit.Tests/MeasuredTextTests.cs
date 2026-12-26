@@ -464,6 +464,71 @@ public class MeasuredTextTests
         Assert.Equal(1, result.Decided);
     }
 
+    // ── --tolerance 只管對帳（2026-12-26 攻擊面分析 F302） ──────────────────────
+    // 以前同一個數字也是違規的門檻：為了吸收一個吵的匯出端調成 20，20 px 以內的溢出、高度超出全部通過，
+    // 被切的變成沒判的 clipped-elsewhere。維護者定的：違規照固定的 ViolationMarginPx 判。
+
+    private static MeasuredFitResult RunWithTolerance(JsonObject screen, string policyJson, double tolerancePx)
+    {
+        using var screenInput = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(screen));
+        using var policyInput = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(policyJson));
+        return TextFitAudit.Run([ScreenRecording.Read(screenInput, "unit-test.json")],
+            ScenarioPolicy.Read(policyInput), Fonts(), tolerancePx);
+    }
+
+    [Fact]
+    public void A_large_tolerance_does_not_let_an_overflow_through()
+    {
+        var text = "ABABABABAB";
+        var result = RunWithTolerance(Screen(Text(text, null, actualWidth: TrueWidth(text) - 15, clipped: false)), NoEllipsis, 20);
+
+        var finding = Assert.Single(result.Violations);
+        Assert.Equal(MeasuredFitKind.TextOverflows, finding.Kind);
+        Assert.Equal(1, result.Decided);
+    }
+
+    [Fact]
+    public void A_large_tolerance_does_not_turn_a_clipping_into_clipped_elsewhere()
+    {
+        var text = "ABABABABAB";
+        var result = RunWithTolerance(Screen(Text(text, null, actualWidth: TrueWidth(text) - 15, clipped: true)), NoEllipsis, 20);
+
+        Assert.Equal(MeasuredFitKind.TextClipped, Assert.Single(result.Violations).Kind);
+        Assert.Equal(0, result.CountOf(FitGapReason.ClippedElsewhere));
+    }
+
+    [Fact]
+    public void A_large_tolerance_does_not_let_a_height_overflow_through()
+    {
+        var result = RunWithTolerance(Screen(Text("ABA", null, actualWidth: 200, clipped: false,
+            lineCount: 2, actualHeight: 37.24, availableHeight: 25,
+            continuation: new JsonArray(new JsonObject { ["break"] = "LF", ["text"] = "BAB" }))), MultiLineAllowed, 20);
+
+        Assert.Single(result.HeightViolations);
+    }
+
+    // 另一半：--tolerance 照舊決定對帳。差 3 px 的 requiredWidth，預設 0.5 是不一致（exit 3），5 就對得上。
+    [Fact]
+    public void The_tolerance_still_decides_whether_the_two_widths_agree()
+    {
+        var text = "ABAB";
+        var screen = Screen(Text(text, requiredWidth: TrueWidth(text) + 3, actualWidth: 200, clipped: false));
+
+        Assert.Single(RunWithTolerance(screen, NoEllipsis, TextFitAudit.DefaultTolerancePx).Disagreements);
+        var loose = RunWithTolerance(screen, NoEllipsis, 5);
+        Assert.Empty(loose.Disagreements);
+        Assert.Equal(1, loose.CrossChecked);
+        Assert.Equal(1, loose.Decided);
+    }
+
+    [Fact]
+    public void The_violation_margin_is_the_calibrated_default()
+    {
+        // 坑 183：0.5 是量尺本身的誤差，不是可以接受的溢出。改這個數字要另外校準，不能順手放寬
+        Assert.Equal(TextFitAudit.DefaultTolerancePx, TextFitAudit.ViolationMarginPx);
+        Assert.Equal(0.5, TextFitAudit.ViolationMarginPx);
+    }
+
     // 單行的字不走高度這條路：它的答案在寬度那一半（坑 72）。
     // 少這一條的話，「每一筆都判高度」會讓單行被切的那些多報一筆。
     [Fact]

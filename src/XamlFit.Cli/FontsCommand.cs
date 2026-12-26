@@ -259,11 +259,31 @@ internal static class FontsCommand
 
     private static int List(string[] args)
     {
-        var path = MetricsFile.Find(".") ?? MetricsFile.DefaultFileName;
+        // ⚠ 先讀完參數再找檔（2026-12-26 攻擊面分析 F203）：以前在讀參數之前就去目前的資料夾找，
+        //   連 `fonts list --metrics X` 都會先碰到資料夾裡的度量檔 —— 而那一步會跟著連結走。
+        string? given = null;
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--metrics" && i + 1 < args.Length) { path = args[++i]; continue; }
+            if (args[i] == "--metrics" && i + 1 < args.Length) { given = args[++i]; continue; }
             return Fail($"unknown argument: {Safe(args[i])}");
+        }
+
+        string path;
+        if (given is not null)
+        {
+            // 跟 check／budget／screen 的 --metrics 同一條：在目前的資料夾或 checkout 裡、經過連結就不跟
+            if (CommonOptions.LinkedInput(given, "--metrics", null) is { } linked) return Fail(linked);
+            path = given;
+        }
+        else
+        {
+            // 自動找到的度量檔是 checkout 裡的檔：是符號連結就不跟（跟 CommonOptions.LoadFonts 同一個迴圈）。
+            // 先問連結 —— MetricsFile.Find 用 File.Exists，那會跟著連結走
+            foreach (var name in MetricsFile.FileNames)
+                if (XamlFit.Core.PathLinks.IsLink(name))
+                    return Fail($"{Safe(name)} is a symbolic link — refusing to follow it " +
+                                "(a link in the checkout can point outside it); pass --metrics with the real file");
+            path = MetricsFile.Find(".") ?? MetricsFile.DefaultFileName;
         }
 
         if (!File.Exists(path)) return Fail($"metrics file not found: {Safe(path)}");

@@ -165,6 +165,18 @@ public static class TextFitAudit
     /// </summary>
     public const double DefaultTolerancePx = 0.5;
 
+    /// <summary>
+    /// 溢出、被切、比看得到的高度高這三種違規，要超過多少 DIP 才算。**固定的**，等於校準過的預設容差。
+    /// </summary>
+    /// <remarks>
+    /// ⚠ 2026-12-26 攻擊面分析 F302：以前這三處用的就是 <c>--tolerance</c>，而 <c>--tolerance</c> 寫在說明裡的只有
+    ///   「重算的寬度跟匯出端的差多少還算對得上」。為了吸收一個吵的匯出端把它調到 20，就連帶讓 20 px 以內的溢出與
+    ///   高度超出全部通過、被切的變成沒判的 clipped-elsewhere —— 沒有任何提示。維護者 2026-12-26 定：
+    ///   <c>--tolerance</c> 只管對帳，違規照這個固定值判。
+    /// ⚠ 不要調大（坑 183）：它是「量尺本身的誤差」，不是「多少溢出可以接受」。
+    /// </remarks>
+    public const double ViolationMarginPx = DefaultTolerancePx;
+
     public static MeasuredFitResult Run(IReadOnlyList<ScreenRecording> screens, ScenarioPolicy policy,
         FontResolver fonts, double tolerancePx = DefaultTolerancePx)
     {
@@ -234,7 +246,7 @@ public static class TextFitAudit
                 if (text.Clipped)
                 {
                     // 自己裝得下卻被切 → 切它的是外層，不是它（見 ClippedElsewhere）。
-                    if ((recomputed ?? text.RequiredWidth) - text.ActualWidth <= tolerancePx)
+                    if ((recomputed ?? text.RequiredWidth) - text.ActualWidth <= ViolationMarginPx)
                     {
                         result.Gaps.Add(new FitGapSite(FitGapReason.ClippedElsewhere, where, control.Id));
                         continue;
@@ -268,7 +280,7 @@ public static class TextFitAudit
 
                     // 兩個都是觀測值（匯出端在真的視窗上量的），所以這裡跟 clipped 同一條規矩：照報。
                     result.Decided++;
-                    if (text.ActualHeight - canSee > tolerancePx)
+                    if (text.ActualHeight - canSee > ViolationMarginPx)
                         result.HeightViolations.Add(new MeasuredHeightViolation(where,
                             screen.Combination.Language, control.Id, text.Text,
                             text.ActualHeight, canSee, text.LineCount, text.Clipped));
@@ -276,7 +288,7 @@ public static class TextFitAudit
                 }
 
                 var needs = recomputed ?? text.RequiredWidth;
-                if (needs - text.ActualWidth > tolerancePx)
+                if (needs - text.ActualWidth > ViolationMarginPx)
                 {
                     // 比框寬而且沒被切 → 溢出去了。匯出端自己說的也照報：報錯頂多一筆誤報，
                     // 不報就是漏報，而漏報錯在「看起來裝得下」那一邊。

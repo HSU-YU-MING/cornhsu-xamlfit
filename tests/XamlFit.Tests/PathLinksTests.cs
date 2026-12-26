@@ -240,6 +240,97 @@ public class PathLinksTests : IDisposable
         Assert.Equal(((string?)null, (string?)null, (string?)null), PathLinks.CheckoutAbove(link));
     }
 
+    // ───── 2026-12-26 攻擊面分析 F101：自動找到的設定檔不准指到 checkout 外面 ─────
+
+    [Fact]
+    public void The_checkout_of_a_path_is_the_outermost_folder_with_git()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".git"));
+        Directory.CreateDirectory(Path.Combine(_root, "src", "App", ".git"));   // 子模組：最外層的才是 checkout
+        var app = Directory.CreateDirectory(Path.Combine(_root, "src", "App", "Views")).FullName;
+
+        Assert.Equal(_root, PathLinks.CheckoutOf(app), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(_root, PathLinks.CheckoutOf(Path.Combine(app, "missing.json")), StringComparer.OrdinalIgnoreCase);
+        Assert.Null(PathLinks.CheckoutOf(_outside));   // 沒有 .git：不知道邊界在哪，閘門什麼都不擋
+    }
+
+    [Fact]
+    public void Inside_is_judged_on_whole_path_segments()
+    {
+        var repo = Path.Combine(_root, "repo");
+        Assert.True(PathLinks.IsInside(repo, repo));
+        Assert.True(PathLinks.IsInside(repo, Path.Combine(repo, "a", "..", "b", "x.json")));   // ../ 在 checkout 裡面照收
+        Assert.False(PathLinks.IsInside(repo, Path.Combine(repo, "..", "other", "x.json")));
+        Assert.False(PathLinks.IsInside(repo, repo + "2"));                                     // 前綴相同的兄弟資料夾不算
+        Assert.False(PathLinks.IsInside(repo, Path.GetPathRoot(repo)!));
+        Assert.Equal(OperatingSystem.IsWindows(), PathLinks.IsInside(repo, repo.ToUpperInvariant()));
+    }
+
+    // ───── 2026-12-26 攻擊面分析 F201–F204：命令列點名的輸入檔 ─────
+
+    [Fact]
+    public void A_plain_input_file_has_no_link()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".git"));
+        Directory.CreateDirectory(Path.Combine(_root, "build"));
+        File.WriteAllText(Path.Combine(_root, "build", "xamlfit-baseline.json"), "{}");
+
+        Assert.Null(PathLinks.InputLinkFrom(Path.Combine(_root, "build", "xamlfit-baseline.json"), _root, _root));
+        Assert.Null(PathLinks.InputLinkFrom(Path.Combine(_root, "build", "missing.json"), null, _root));
+    }
+
+    [Fact]
+    public void An_input_file_through_a_link_in_the_checkout_is_reported()
+    {
+        // README 的 Action 範例：baseline 是 commit 在 repo 裡的檔。PR 把它所在的資料夾換成連結（Windows 上用 junction 驗）
+        Directory.CreateDirectory(Path.Combine(_root, ".git"));
+        var cwd = Directory.CreateDirectory(Path.Combine(_root, "sub")).FullName;   // working-directory: sub
+        File.WriteAllText(Path.Combine(_outside, "x.json"), "{}");
+        var build = Path.Combine(_root, "build");
+        if (!TryDirLink(build, _outside, "checkout 裡的輸入資料夾連結")) return;
+
+        Assert.Equal(build, PathLinks.InputLinkFrom(Path.Combine(build, "x.json"), null, cwd));
+    }
+
+    [Fact]
+    public void An_input_file_through_a_link_under_the_working_directory_is_reported_without_a_checkout()
+    {
+        File.WriteAllText(Path.Combine(_outside, "x.json"), "{}");
+        var conf = Path.Combine(_root, "conf");
+        if (!TryDirLink(conf, _outside, "目前資料夾底下的輸入資料夾連結")) return;
+
+        Assert.Equal(conf, PathLinks.InputLinkFrom(Path.Combine(conf, "x.json"), null, _root));
+    }
+
+    [Fact]
+    public void An_input_file_through_a_link_under_the_scan_root_is_reported_without_a_checkout()
+    {
+        // 掃描根不在目前的資料夾裡、也沒有 .git：從掃描根以下每一層都查
+        File.WriteAllText(Path.Combine(_outside, "x.json"), "{}");
+        var cwd = Directory.CreateDirectory(Path.Combine(_outside, "cwd")).FullName;
+        var scanRoot = Directory.CreateDirectory(Path.Combine(_root, "App")).FullName;
+        var conf = Path.Combine(scanRoot, "conf");
+        if (!TryDirLink(conf, _outside, "掃描根底下的輸入資料夾連結")) return;
+
+        Assert.Equal(conf, PathLinks.InputLinkFrom(Path.Combine(conf, "x.json"), scanRoot, cwd));
+        // 同一個路徑，不說掃描根在哪：它整個在三者外面 → 照舊跟著走
+        Assert.Null(PathLinks.InputLinkFrom(Path.Combine(conf, "x.json"), null, cwd));
+    }
+
+    [Fact]
+    public void A_link_entirely_outside_the_scan_root_the_working_directory_and_the_checkout_is_followed()
+    {
+        // 維護者定的：不是 repo 放的連結照舊跟著走（輸出那邊的 FirstLink 連路徑自己是連結也擋，這裡不擋）
+        var cwd = Directory.CreateDirectory(Path.Combine(_outside, "cwd")).FullName;
+        var target = Directory.CreateDirectory(Path.Combine(_outside, "target")).FullName;
+        var linked = Path.Combine(_root, "linked");
+        if (!TryDirLink(linked, target, "三者外面的連結")) return;
+
+        Assert.Equal(linked, PathLinks.FirstLinkFrom(linked, cwd));
+        Assert.Null(PathLinks.InputLinkFrom(linked, null, cwd));
+        Assert.Null(PathLinks.InputLinkFrom(Path.Combine(linked, "x.json"), null, cwd));
+    }
+
     // ───── 第五輪審查：連結一跳接一跳 ─────
 
     /// <summary>測試用的「網路上」：Windows 上建不了指向 UNC 的連結（junction 不能指向網路），拿一個本機資料夾的名字代替。</summary>

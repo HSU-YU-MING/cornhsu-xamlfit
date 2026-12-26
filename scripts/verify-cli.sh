@@ -895,6 +895,153 @@ else
   echo "skipped: symbolic links cannot be created here (Git Bash copies by default); Linux CI runs these"
 fi
 
+# ===== 2026-12-26 攻擊面分析 =====
+not_in_output() {   # not_in_output <字樣> <說明>
+  if grep -Fq -- "$1" "$TMP/out"; then
+    echo "FAIL: $2 — output should not contain: $1"
+    grep -F -- "$1" "$TMP/out" | head -3 | sed 's/^/       /'
+    fail=1
+  else
+    echo "ok: $2"
+  fi
+}
+
+# F101：根目錄旁邊自動找到的設定檔在 checkout 裡（CI 上就是 PR 的一部分），metrics／resx 不准指到 checkout 外面。
+# --config、--metrics、--resx 是操作者自己的，照收；往上找不到 .git 就什麼都不擋。
+mkdir -p "$TMP/f101/repo/.git" "$TMP/f101/repo/app/Resources" "$TMP/f101/outside"
+cp "$DEMO"/*.xaml "$DEMO/xamlfit.fonts.json" "$TMP/f101/repo/app/"
+cp "$RESX"/*.resx "$TMP/f101/repo/app/Resources/"
+cp "$RESX"/*.resx "$TMP/f101/outside/"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/f101/outside/m.json"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/f101/repo/shared.fonts.json"
+printf '{ "defaultFontFamily": "XamlFit Demo Sans", "resx": ["../../outside"] }\n' > "$TMP/f101/repo/app/xamlfit.config.json"
+run 2 "a config found beside the root may not point resx outside the checkout" check "$TMP/f101/repo/app"
+expect_output 'is outside the checkout'
+expect_output 'pass --config, --metrics or --resx'
+run 1 "the same config passed with --config is the operator's own" check "$TMP/f101/repo/app" --config "$TMP/f101/repo/app/xamlfit.config.json"
+printf '{ "defaultFontFamily": "XamlFit Demo Sans", "resx": ["Resources"], "metrics": "../../outside/m.json" }\n' > "$TMP/f101/repo/app/xamlfit.config.json"
+run 2 "a config found beside the root may not point metrics outside the checkout" check "$TMP/f101/repo/app"
+expect_output 'is outside the checkout'
+run 1 "--metrics outside the checkout is the operator's own" check "$TMP/f101/repo/app" --metrics "$TMP/f101/outside/m.json"
+printf '{ "defaultFontFamily": "XamlFit Demo Sans", "resx": ["Resources"], "metrics": "../shared.fonts.json" }\n' > "$TMP/f101/repo/app/xamlfit.config.json"
+run 1 "../ that stays inside the checkout is unchanged" check "$TMP/f101/repo/app"
+printf '{ "defaultFontFamily": "XamlFit Demo Sans" }\n' > "$TMP/f101/repo/app/xamlfit.config.json"
+run 1 "--resx outside the checkout is the operator's own" check "$TMP/f101/repo/app" --resx "$TMP/f101/outside"
+mkdir -p "$TMP/f101/norepo/app"
+cp "$DEMO"/*.xaml "$DEMO/xamlfit.fonts.json" "$TMP/f101/norepo/app/"
+printf '{ "defaultFontFamily": "XamlFit Demo Sans", "resx": ["../../outside"] }\n' > "$TMP/f101/norepo/app/xamlfit.config.json"
+run 1 "with no .git above the config nothing is confined" check "$TMP/f101/norepo/app"
+
+# F205：組合不合理的旗標在讀設定檔之前就擋（以前 --source-only 配 --pseudo 要掃完整個專案才說）。
+# 退出碼一樣是 2，差在先說哪一句：壞掉的設定檔不該蓋過用法錯誤。
+run 2 "--source-only with --pseudo is refused before the config is read" check "$DEMO" --source-only --pseudo --config "$TMP/bad.json"
+expect_output '--source-only and --pseudo cannot be combined'
+not_in_output 'problem(s)' "the broken config was not read"
+run 2 "--write-baseline with --baseline is refused before the config is read" check "$DEMO" --write-baseline "$TMP/wb.json" --baseline "$TMP/bl.json" --config "$TMP/bad.json"
+expect_output '--write-baseline and --baseline cannot be combined'
+not_in_output 'problem(s)' "the broken config was not read"
+
+# F301：--only 不能讓「幾乎都不是 WPF」那道門失效。整個專案 1 個 WPF ＋ 19 個 Avalonia（5%），
+# --only 點名那一個 WPF 檔時以前算成 100%、exit 0。分子分母要來自同一批檔（整個專案，跟剖析失敗那道門一樣）。
+run 3 "budget --only on a project that is mostly not WPF" budget "$TMP/mostly-foreign" --only Main.xaml
+expect_output 'only 5.0% of the 20 XAML file(s) is WPF'
+run 3 "check --only on a project that is mostly not WPF" check "$TMP/mostly-foreign" --source-only --only Main.xaml
+expect_output 'only 5.0% of the 20 XAML file(s) is WPF'
+run 0 "--only on a half-WPF project is still answerable" budget "$TMP/mixed-enough" --only W1.xaml
+
+# F303：重掃（同一排有資源字串的兄弟、elementLanguage "culture"、某個語言的預設字型不同）不能把 --only 弄丟。
+mkdir -p "$TMP/rescan/Resources"
+cp "$DEMO/xamlfit.fonts.json" "$TMP/rescan/"
+cp "$RESX/Strings.resx" "$TMP/rescan/Resources/"
+cat > "$TMP/rescan/Row.xaml" <<'XEOF'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:Demo.Resources" Width="300" FontFamily="XamlFit Demo Sans">
+  <StackPanel Orientation="Horizontal">
+    <TextBlock Text="{x:Static p:Strings.Save}"/>
+    <TextBlock Width="100" Text="{x:Static p:Strings.Delete}"/>
+  </StackPanel>
+</Window>
+XEOF
+cat > "$TMP/rescan/Other.xaml" <<'XEOF'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Demo" Width="300" FontFamily="XamlFit Demo Sans">
+  <TextBlock Width="200" Text="Hello"/>
+</Window>
+XEOF
+run 0 "budget --only after the neighbour rescan" budget "$TMP/rescan" --resx "$TMP/rescan/Resources" --only Other.xaml --sites "$TMP/rescan/sites.csv"
+cp "$TMP/rescan/sites.csv" "$TMP/out"
+expect_output 'Other.xaml'
+not_in_output 'Row.xaml' "--sites keeps to --only after the rescan"
+printf '{ "defaultFontFamily": "XamlFit Demo Sans", "elementLanguage": "culture" }\n' > "$TMP/rescan/culture.json"
+run 3 "check --only after the per-language rescan" check "$DEMO" --resx "$RESX" --only AboutPanel.xaml --config "$TMP/rescan/culture.json"
+not_in_output 'MainWindow.xaml' "the translated findings keep to --only"
+
+# F302：--tolerance 只管對帳。違規（溢出、被切、比看得到的高度高）照固定的 0.5 判，調大 --tolerance 不會讓它們通過。
+run 1 "screen, a large --tolerance does not hide a clipping" screen --screen "$SHARED/violation.json" "${FP[@]}" --tolerance 100
+expect_output 'text-clipped'
+run 1 "screen, a large --tolerance does not hide text taller than what can be seen" screen --screen "$TMP/screen/too-tall.json" \
+  --expect-fingerprint "$TMP/screen/fp.json" --expectations "$TMP/screen/may-wrap.json" --tolerance 100
+expect_output 'text-taller-than-visible'
+
+# F201–F204：命令列點名的輸入檔經過 checkout（或目前的資料夾、掃描根）裡的連結就不跟（exit 2）。
+# 連結整個在三者外面的照舊跟著走。⚠ 用資料夾連結：Windows 上 Git Bash 的 ln -s 是複製，改用 junction（不需要權限）。
+dirlink() {   # dirlink <目標> <連結>
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) cmd //c "mklink /J $(cygpath -w "$2") $(cygpath -w "$1")" >/dev/null 2>&1 ;;
+    *) ln -s "$1" "$2" 2>/dev/null ;;
+  esac
+}
+mkdir -p "$TMP/inlinks/repo/.git" "$TMP/inlinks/norepo" "$TMP/inlinks/elsewhere"
+cp "$TMP/bl.json" "$DEMO/xamlfit.config.json" "$DEMO/xamlfit.fonts.json" "$TMP/inlinks/elsewhere/"
+cp "$SHARED/pass.json" "$SHARED/expectations.json" "$TMP/screen/fp.json" "$TMP/inlinks/elsewhere/"
+dirlink "$TMP/inlinks/elsewhere" "$TMP/inlinks/repo/build"
+dirlink "$TMP/inlinks/elsewhere" "$TMP/inlinks/norepo/build"
+if [ -L "$TMP/inlinks/repo/build" ] && [ -L "$TMP/inlinks/norepo/build" ]; then
+  IN="$TMP/inlinks/repo/build"
+  run 2 "--baseline through a link in the checkout" check "$DEMO" --resx "$RESX" --baseline "$IN/bl.json"
+  expect_output '--baseline goes through a symbolic link'
+  run 2 "--config through a link in the checkout" check "$DEMO" --resx "$RESX" --config "$IN/xamlfit.config.json"
+  expect_output '--config goes through a symbolic link'
+  run 2 "--metrics through a link in the checkout" check "$DEMO" --resx "$RESX" --metrics "$IN/xamlfit.fonts.json"
+  expect_output '--metrics goes through a symbolic link'
+  run 2 "fonts list --metrics through a link in the checkout" fonts list --metrics "$IN/xamlfit.fonts.json"
+  expect_output '--metrics goes through a symbolic link'
+  run 2 "--screen through a link in the checkout" screen --screen "$IN/pass.json" "${FP[@]}"
+  expect_output '--screen goes through a symbolic link'
+  run 2 "--expect-fingerprint through a link in the checkout" screen --screen "$SHARED/pass.json" \
+    --expect-fingerprint "$IN/fp.json" --expectations "$SHARED/expectations.json"
+  expect_output '--expect-fingerprint goes through a symbolic link'
+  run 2 "--expectations through a link in the checkout" screen --screen "$SHARED/pass.json" \
+    --expect-fingerprint "$TMP/screen/fp.json" --expectations "$IN/expectations.json"
+  expect_output '--expectations goes through a symbolic link'
+  # 連結整個在掃描根、目前的資料夾、checkout 外面：不是 repo 放的，照舊跟著走
+  OUT="$TMP/inlinks/norepo/build"
+  run 0 "--baseline through a link outside every checkout is followed" check "$DEMO" --resx "$RESX" --baseline "$OUT/bl.json"
+  run 1 "--config through a link outside every checkout is followed" check "$DEMO" --resx "$RESX" --config "$OUT/xamlfit.config.json"
+  run 0 "fonts list --metrics through a link outside every checkout is followed" fonts list --metrics "$OUT/xamlfit.fonts.json"
+  run 3 "--screen through a link outside every checkout is followed" screen --screen "$OUT/pass.json" "${FP[@]}"
+  expect_output 'unverified-fit'
+else
+  echo "skipped: folder links cannot be created here"
+fi
+# fonts list 找目前資料夾的度量檔之前先問連結（以前連 --metrics X 都會先去碰它）。
+# 自動找的那一支要在別的資料夾裡跑，所以另外起一個 shell、cd 過去。
+mkdir -p "$TMP/inlinks/cwd"
+dirlink "$TMP/inlinks/elsewhere" "$TMP/inlinks/cwd/fontsdir"
+if [ -L "$TMP/inlinks/cwd/fontsdir" ]; then
+  # 檔案連結建不了的機器上，用「度量檔名其實是資料夾連結」驗同一條路：IsLink 看的是有沒有連結目標，不管是檔還是資料夾
+  dirlink "$TMP/inlinks/elsewhere" "$TMP/inlinks/cwd/xamlfit.fonts.json"
+  (cd "$TMP/inlinks/cwd" && dotnet "$ROOT/src/XamlFit.Cli/bin/Release/net10.0/xamlfit.dll" fonts list) >"$TMP/out" 2>&1
+  got=$?
+  if [ "$got" = 2 ] && grep -Fq 'is a symbolic link' "$TMP/out"; then
+    echo "ok: fonts list refuses a metrics file in the current folder that is a link (exit 2)"
+  else
+    echo "FAIL: fonts list with a linked metrics file in the current folder — expected exit 2, got $got"; sed 's/^/       /' "$TMP/out" | tail -5; fail=1
+  fi
+fi
+
 # ===== scripts/corpus-freeze.mjs（2026-12-24 稽核） =====
 # 報告的欄位改名之後，比對模式報成「漂移 92 → undefined」（exit 1）、--update 把 "undefined" 寫進表。
 # 現在是 exit 2、點名那一格。只跑比對模式：它不寫任何檔。

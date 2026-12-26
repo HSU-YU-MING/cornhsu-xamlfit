@@ -287,6 +287,7 @@ internal sealed class CommonOptions
     public static int ApplyConfig(CommonOptions o)
     {
         var path = o.ConfigPath;
+        var foundBesideRoot = path is null;   // attack-surface gate F101: see Confined below
         if (path is null)
         {
             var beside = Path.Combine(o.Root ?? ".", FitConfig.DefaultFileName);
@@ -300,6 +301,11 @@ internal sealed class CommonOptions
             }
             if (!File.Exists(beside)) return 0;      // 沒有設定檔是正常的
             path = beside;
+        }
+        else if (LinkedInput(path, "--config", o.Root) is { } linkedConfig)
+        {
+            Console.Error.WriteLine(linkedConfig);
+            return 2;
         }
         else if (!File.Exists(path))
         {
@@ -325,7 +331,7 @@ internal sealed class CommonOptions
         var baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
         // ⚠ 組合之後的結果再擋一次網路路徑：設定檔在網路磁碟上時，相對路徑解析出來就是 UNC（2026-12-24 資安審查）
         var networkPaths = new List<string>();
-        string Resolve(string p) => FitConfig.ResolvePath(baseDir, p) is { } resolved ? Linked(p, resolved) : Remember(p);
+        string Resolve(string p) => FitConfig.ResolvePath(baseDir, p) is { } resolved ? Confined(p, Linked(p, resolved)) : Remember(p);
         string Remember(string p) { networkPaths.Add(p); return p; }
         // ⚠ 字面上是本機路徑，實體可以不是：設定檔寫 "metrics": "fonts/m.json"、PR 把 fonts 換成指向 \\host\share 的連結，
         //   上面那道只看字串的網路路徑檢查就過了（2026-12-25 稽核 F16、F33）。設定檔旁邊（PR 的 checkout）以下的每一層都不准是連結；
@@ -335,6 +341,21 @@ internal sealed class CommonOptions
         {
             if ((XamlFit.Core.PathLinks.FirstLink(resolved, baseDir) ?? XamlFit.Core.PathLinks.FirstLink(resolved)) is { } link)
                 linkedPaths.Add((given, link));
+            return resolved;
+        }
+        // ⚠ Attack-surface gate F101: a config file found by itself next to the scanned folder lies in the checkout
+        //   (on CI, in the pull request), so its metrics and resx may not point outside that checkout — otherwise the
+        //   pull request picks files anywhere on the runner and their strings land in the log, the reports and the PR comment.
+        //   ../ inside the checkout (a shared metrics file one folder up) is unchanged. --config, --metrics and --resx are the
+        //   operator's own and still take any local path. No .git above the config file: nothing changes.
+        //   The checkout is looked up only when a path from the file is actually used (no extra file probes otherwise).
+        string? checkout = null;
+        var checkoutLooked = !foundBesideRoot;
+        var outsidePaths = new List<string>();
+        string Confined(string given, string resolved)
+        {
+            if (!checkoutLooked) { checkout = XamlFit.Core.PathLinks.CheckoutOf(baseDir); checkoutLooked = true; }
+            if (checkout is not null && !XamlFit.Core.PathLinks.IsInside(checkout, resolved)) outsidePaths.Add(given);
             return resolved;
         }
 
@@ -388,6 +409,14 @@ internal sealed class CommonOptions
                                        $"({CheckDiagnostics.ConsoleSafe(link)}) — refusing to follow it (a link in the checkout can point outside it)");
             return 2;
         }
+        if (outsidePaths.Count > 0)
+        {
+            foreach (var p in outsidePaths)
+                Console.Error.WriteLine($"{CheckDiagnostics.ConsoleSafe(path)}: {CheckDiagnostics.ConsoleSafe(p)} is outside the checkout " +
+                                       $"({CheckDiagnostics.ConsoleSafe(checkout ?? "")}) — a config file found next to the scanned folder lies in the checkout " +
+                                       "(on CI, in the pull request) and may not point outside it; pass --config, --metrics or --resx to use a path outside");
+            return 2;
+        }
         return 0;
     }
 
@@ -413,6 +442,12 @@ internal sealed class CommonOptions
         string? path;
         if (o.MetricsPath is not null)
         {
+            // 命令列的 --metrics 經過連結就不跟（F202）。設定檔給的那一個在 ApplyConfig 已經查過了（從設定檔的資料夾起每一層）
+            if (o.WasGiven("--metrics") && LinkedInput(o.MetricsPath, "--metrics", o.Root) is { } linkedMetrics)
+            {
+                error = linkedMetrics;
+                return new FontResolver([]);
+            }
             // ⚠ 明確指定的度量檔不存在是輸入錯誤（exit 2）。第一版會默默退回去找預設檔名，
             //   於是打錯路徑的人拿到的是用**別的**度量檔算出來的結果，而且沒有任何提示。
             if (!File.Exists(o.MetricsPath))
@@ -472,6 +507,17 @@ internal sealed class CommonOptions
     /// </summary>
     public static string? LinkedDirectory(string path, string what) =>
         XamlFit.Core.PathLinks.FirstLink(path) is { } link
+            ? $"{what} goes through a symbolic link: {CheckDiagnostics.ConsoleSafe(link)} — refusing to follow it " +
+              "(a link in the checkout can point outside it); pass the real path instead"
+            : null;
+
+    /// <summary>
+    /// 命令列點名的輸入檔（<c>--baseline</c>、<c>--config</c>、<c>--metrics</c>、畫面入口的三種檔）經過符號連結時回一句 exit 2 的話；
+    /// 不是回 null。⚠ 要在 File.Exists／開檔**之前**問：那兩個會跟著連結走（2026-12-26 攻擊面分析 F201–F204）。
+    /// 規則見 <see cref="XamlFit.Core.PathLinks.InputLink"/>：路徑在掃描根、目前的資料夾或它的 checkout 裡才查。
+    /// </summary>
+    public static string? LinkedInput(string path, string what, string? root) =>
+        XamlFit.Core.PathLinks.InputLink(path, root) is { } link
             ? $"{what} goes through a symbolic link: {CheckDiagnostics.ConsoleSafe(link)} — refusing to follow it " +
               "(a link in the checkout can point outside it); pass the real path instead"
             : null;

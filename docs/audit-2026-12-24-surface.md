@@ -60,7 +60,7 @@ README 寫的是「該怎麼用」，這份寫的是「程式實際收什麼、�
 | `--sites` | 路徑 | 不寫 | ✓ | | | | |
 | `--json` | 路徑 | 不寫 | ✓ | ✓ | | | |
 | `--resx` | 資料夾，可重複 | 設定檔 `resx`；resources 預設是 `<root>` | ✓ | ✓ | ✓ | | budget／check：不存在是 exit 2（`--resx directory not found`）；resources：不存在或讀不到是 exit 3（`resource directory is missing or inaccessible`，記成不可信，不是用法錯誤）；給了旗標就不從設定檔補 |
-| `--culture` | 名稱，可重複 | 全部找得到的；resources 是設定檔 `cultures` | | ✓ | ✓ | | check：沒有字串表的語言 exit 2；跟 `--source-only` 一起給時被忽略 |
+| `--culture` | 名稱，可重複 | 全部找得到的；resources 是設定檔 `cultures` | | ✓ | ✓ | | check：沒有字串表的語言 exit 2；跟 `--source-only` 一起給是 exit 2（0.17.0 起；這份清冊當時寫的「被忽略」已過時） |
 | `--metrics` | 路徑 | `<root>` 裡、再來目前資料夾的 `xamlfit.fonts.json.gz`／`.json`（兩個都有取較新的） | ✓ | ✓ | | ✓ | 明寫卻不存在是 exit 2；預設檔找不到不是錯誤（印 `no metrics file found`）：check 會因可解析率 0% 低於 60 落到 exit 3；budget 的下限預設是 0，所以仍是 exit 0（可解析率 0%，刻意的：budget 只匯出、不擋門） |
 | `--config` | 路徑 | `<root>/xamlfit.config.json`（沒有就不用） | ✓ | ✓ | ✓ | | 明寫卻不存在是 exit 2 |
 | `--min-coverage` | 0–100 | budget 0、check 60 | ✓ | ✓ | | | 可解析率（Resolution）下限，不是 Coverage |
@@ -78,7 +78,7 @@ README 寫的是「該怎麼用」，這份寫的是「程式實際收什麼、�
 | `--source-only` | — | 關 | | ✓ | | | 只留中性語言的字串表 |
 | `--fail-on` | `fail`\|`warn` | `fail` | | ✓ | ✓ | ✓（收下但沒有作用，印一行說明） | 其他值 exit 2 |
 | `--baseline` | 路徑 | 無 | | ✓ | | | 不存在或讀不了 exit 2 |
-| `--write-baseline` | 路徑 | 無 | | ✓ | | | 寫完一律 **exit 0**（不看結果可不可信） |
+| `--write-baseline` | 路徑 | 無 | | ✓ | | | 結果可信才寫、exit 0；不可信時不寫、**exit 3**；配 `--baseline` 或報告旗標是 exit 2（0.17.0 起；這份清冊當時是「寫完一律 exit 0」） |
 | `--sarif` | 路徑 | 無 | | ✓ | | | |
 | `--md` | 路徑 | 無 | | ✓ | | | |
 | `--msbuild` | — | 關 | | ✓ | | | 診斷走 stdout |
@@ -92,13 +92,13 @@ README 寫的是「該怎麼用」，這份寫的是「程式實際收什麼、�
 | 旗標 | 預設 | 備註 |
 |---|---|---|
 | `--from <檔或資料夾>`，可重複 | 系統字型資料夾（Windows：`%WINDIR%\Fonts`；其他：`/usr/share/fonts`、`/Library/Fonts`、`/System/Library/Fonts` 第一個存在的） | 資料夾只看第一層的 `.ttf` `.otf` `.ttc`；不存在是 exit 2 |
-| `--family <名稱>`，可重複 | 全部（但 `Segoe UI Variable` 預設不匯出，要明寫） | 全部都沒對到是 exit 2；**只對到一部分時沒有提示** |
-| `--out <路徑>` | `xamlfit.fonts.json.gz` | 不是 `.gz` 結尾就寫純 JSON；會替使用者建目錄 |
+| `--family <名稱>`，可重複 | 全部（但 `Segoe UI Variable` 預設不匯出，要明寫） | 全部都沒對到是 exit 2；只對到一部分時點名沒對到的那幾個（0.17.0 起；這份清冊當時是「沒有提示」） |
+| `--out <路徑>` | `xamlfit.fonts.json.gz` | 不是 `.gz` 結尾就寫純 JSON；資料夾不存在是 exit 2，不替使用者建（0.17.0 起；這份清冊當時是「會建目錄」） |
 | `--merge` | 關 | 讀不了既有檔是 exit 2 |
 | `--hinted` | 關 | 非 Windows 是 exit 2 |
 
-讀不了的字型檔靜靜跳過（計數印在最後）。`--out` 寫不進去時是**未處理的例外**，不是 exit 2
-（`--json` 等報告輸出走 `Pipeline.TryWrite`，這一條沒有）。
+讀不了的字型檔靜靜跳過（計數印在最後）。`--out` 寫不進去是 exit 2、印一句話（0.17.0 起；這份清冊當時是**未處理的例外**——
+`--json` 等報告輸出走 `Pipeline.TryWrite`，這一條當時沒有）。
 
 ### `fonts list`
 
@@ -305,7 +305,7 @@ gzip 或純 JSON，`schemaVersion` 2（讀到比 2 新的拒絕），帶 `genera
 `App.xaml`／`App.axaml`；設定檔、度量檔、baseline、三種 screen 輸入。
 
 寫：只寫使用者給的路徑（`--csv` `--sites` `--json` `--sarif` `--md` `--write-baseline`、`fonts export --out`）。
-報告輸出不替使用者建目錄、寫不進去是 exit 2；`fonts export --out` 會建目錄。
+報告輸出不替使用者建目錄、寫不進去是 exit 2；`fonts export --out` 也一樣（0.17.0 起；這份清冊當時寫的是「會建目錄」）。
 
 嵌入資源（隨套件走）：`control-chrome.json`、`font-fallback.json`、`theme-chrome.json`、`avalonia-{fluent,simple,semi}-chrome.json`、
 `winui-chrome.json`、`uwp-chrome.json`、`uwp-winui27-chrome.json`、`uwp-winui28-chrome.json`、`avalonia-inter.fonts.json.gz`（Inter，OFL）、

@@ -126,6 +126,67 @@ public static class PathLinks
         }
     }
 
+    /// <summary>
+    /// Attack-surface gate F101: the outermost folder above <paramref name="path"/> (or the path itself) that holds a
+    /// <c>.git</c> folder or file, as <see cref="CheckoutAbove"/> finds it for <see cref="FirstLink"/> (links above the
+    /// current folder are the machine's); null when there is none or the path is not valid.
+    /// </summary>
+    public static string? CheckoutOf(string path) => CheckoutOf(path, Directory.GetCurrentDirectory());
+
+    internal static string? CheckoutOf(string path, string workingDirectory)
+    {
+        string full, cwd;
+        try
+        {
+            full = Trim(Path.GetFullPath(path));
+            cwd = Trim(Path.GetFullPath(workingDirectory));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException
+                                       or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
+        return CheckoutAbove(full, cwd).Checkout;
+    }
+
+    /// <summary>
+    /// 操作者在命令列點名的**輸入檔**（<c>--baseline</c>、<c>--config</c>、<c>--metrics</c>、<c>fonts list --metrics</c>、
+    /// <c>--screen</c>、<c>--expect-fingerprint</c>、<c>--expectations</c>）經過的第一個符號連結；不用擋就 null。
+    /// </summary>
+    /// <remarks>
+    /// ⚠ 2026-12-26 攻擊面分析 F201–F204：這些檔以前一個都沒問。檔名是操作者給的，檔案本身卻常在 checkout 裡
+    ///   （README 的範例 <c>baseline: xamlfit-baseline.json</c>、版控裡的情境清單）—— PR 把它換成連結，工具就讀 runner 上
+    ///   別的檔（<c>/dev/zero</c> 吃光記憶體、指向 UNC 的連結讓 Windows 拿 runner 的身分去驗證）。
+    /// ⚠ 規則跟掃描根、<c>--resx</c>、報告輸出同一條（<see cref="FirstLink"/>，類別說明），只多一件事：路徑**整個不在**
+    ///   掃描根、目前的資料夾、它所在的 checkout 裡面時不查 —— 那種連結不是 repo 放的，照舊跟著走（維護者 2026-12-26 定的）。
+    ///   在掃描根底下（掃描根不在目前的資料夾裡、也沒有 <c>.git</c> 時）從掃描根以下每一層都查：掃描根本身已經查過了。
+    /// </remarks>
+    public static string? InputLink(string path, string? scanRoot) => InputLinkFrom(path, scanRoot, Directory.GetCurrentDirectory());
+
+    internal static string? InputLinkFrom(string path, string? scanRoot, string workingDirectory)
+    {
+        var underRoot = scanRoot is not null && IsInside(scanRoot, path);
+        if (!underRoot && !IsInside(workingDirectory, path) && CheckoutOf(path, workingDirectory) is null) return null;
+        return FirstLinkFrom(path, workingDirectory) ?? (underRoot ? FirstLinkUnder(path, scanRoot!) : null);
+    }
+
+    /// <summary>
+    /// Attack-surface gate F101: whether <paramref name="path"/>, made absolute, is <paramref name="top"/> or lies under it
+    /// (compared as text after normalisation; case-insensitive on Windows). A path that is not valid is not inside.
+    /// </summary>
+    public static bool IsInside(string top, string path)
+    {
+        try
+        {
+            return IsUnder(Trim(Path.GetFullPath(top)), Trim(Path.GetFullPath(path)));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException
+                                       or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsUnder(string top, string full)
     {
         var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
