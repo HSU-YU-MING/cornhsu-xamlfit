@@ -90,11 +90,22 @@ They are facts about those themes' layout behaviour, plus the names of element t
 template (read by reflection) — not a copy of Microsoft's theme files. No Microsoft source code,
 theme XAML, or binaries are redistributed.
 
-The licence terms of these Microsoft components (the Windows App SDK, Microsoft.UI.Xaml and Windows
-itself) **have not been reviewed** for this use (the Windows App SDK package states the Microsoft
-Software License Terms; the others were not checked);
-the same reading as for `control-chrome.json` (measured layout numbers are facts, not the theme's
-expression) applies and is just as unverified by counsel.
+What is known about the sources (read 2026-12-28; **none of it reviewed by counsel**):
+
+- The styles behind `winui-chrome.json`, `uwp-winui27-chrome.json` and `uwp-winui28-chrome.json` are
+  published as source under the **MIT License** in Microsoft's
+  [microsoft-ui-xaml](https://github.com/microsoft/microsoft-ui-xaml) repository (WinUI 3:
+  `controls/dev/CommonStyles/` on `main`; WinUI 2: `dev/CommonStyles/` on `winui2/main`).
+- The packages they were measured from (Windows App SDK 1.7, Microsoft.UI.Xaml 2.7 and 2.8) ship under
+  the Microsoft Software License Terms. Those terms restrict distribution, reverse engineering and
+  working around technical limitations; they contain no clause on publishing benchmark or measurement
+  results.
+- The styles behind `uwp-chrome.json` are part of Windows and are **not** published as source. The
+  Windows licence terms likewise contain no benchmark clause, but the Windows SDK's terms do, and which
+  of the two governs these numbers has not been settled. This table is the open one before 1.0.
+
+The reading is the same as for `control-chrome.json`: measured layout numbers are facts, not the
+theme's expression.
 
 ### `avalonia-inter.fonts.json.gz` (embedded in XamlFit.Core)
 

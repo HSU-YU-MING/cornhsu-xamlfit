@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.19.0] - 2026-12-28
 
 ### Fixed
 - **畫面資料的整數欄位寫成 `1.0`、`4e2` 不再讓 `xamlfit screen` 當掉。** 共用格式的 `integer` 收任何整數值的 JSON 數字，
@@ -14,6 +14,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### 共用畫面格式
 - 副本換成上游第 1.12 條那一版：`combination.platform` 多收 `linux`，控制項可以帶 `enabled`（量的時候停不停用）。
   這支工具讀到 `enabled` 就略過（名稱、字寬、資源查找跟能不能按無關），判定不變；沒有這兩樣的畫面資料結果完全相同。
+
+### 文件
+- THIRD-PARTY-NOTICES 補上 WinUI 與 UWP 四份內距表的來源：三份（WinUI 3、WinUI 2.7、2.8）量的樣式在微軟的
+  microsoft-ui-xaml repo 以 MIT 公開原始碼；套件的授權條款沒有「不得公開量測結果」那一條。量 Windows 內建樣式的
+  `uwp-chrome.json` 沒有公開原始碼，1.0 之前還要確認。都不是法律意見。
 
 ### Security
 - **Action 的 Run check 不再讓 runner 替它進 `working-directory`。** 那一步以前寫 `working-directory:`，runner 在跑腳本**之前**
