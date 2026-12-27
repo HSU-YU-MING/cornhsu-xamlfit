@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **畫面資料的整數欄位寫成 `1.0`、`4e2` 不再讓 `xamlfit screen` 當掉。** 共用格式的 `integer` 收任何整數值的 JSON 數字，
+  綱要照收，而讀的時候 `fontWeight`、`lineCount`、`resolvedFontRuns[].utf16Length` 用 `GetInt32`，對那種寫法丟例外 ——
+  不在讀檔的錯誤處理裡，整支程式當掉、不是 exit 2。現在照值讀進來；只有下限的 `lineCount`、`utf16Length` 寫一個超出
+  32 位元整數的數字（例如 `1e12`）是輸入錯誤、exit 2，不是截斷成別的數。
+
 ### 共用畫面格式
 - 副本換成上游第 1.12 條那一版：`combination.platform` 多收 `linux`，控制項可以帶 `enabled`（量的時候停不停用）。
   這支工具讀到 `enabled` 就略過（名稱、字寬、資源查找跟能不能按無關），判定不變；沒有這兩樣的畫面資料結果完全相同。

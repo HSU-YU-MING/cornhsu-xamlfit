@@ -142,6 +142,20 @@ public sealed class ScreenRecording
         return new RecordedControl(control.GetProperty("id").GetString()!, text);
     }
 
+    /// <summary>
+    /// 格式的 <c>integer</c>（綱要已經驗過是有限的整數值）讀成 <see cref="int"/>。
+    /// ⚠ 不能直接 <c>GetInt32</c>：JSON 的 <c>700.0</c>、<c>7e2</c> 都是合法的整數值，綱要照收，而 <c>GetInt32</c>
+    /// 對它們丟 <see cref="FormatException"/> —— 那不在讀檔的 catch 裡，整支程式當掉，不是 exit 2。
+    /// 超出 <see cref="int"/> 範圍（綱要只給了下限的欄位寫 <c>1e12</c>）是輸入錯誤，不是截斷。
+    /// </summary>
+    private static int WholeNumber(JsonElement value, string field)
+    {
+        if (value.TryGetInt32(out var exact)) return exact;
+        var number = value.GetDouble();
+        if (number >= int.MinValue && number <= int.MaxValue && number == Math.Truncate(number)) return (int)number;
+        throw new InvalidDataException($"invalid {field}");
+    }
+
     private static RecordedText ReadText(JsonElement text) => new(
         text.GetProperty("text").GetString()!,
         text.TryGetProperty("continuation", out var lines)
@@ -151,14 +165,14 @@ public sealed class ScreenRecording
             : null,
         text.GetProperty("fontFamily").GetString()!,
         text.GetProperty("fontSize").GetDouble(),
-        text.GetProperty("fontWeight").GetInt32(),
+        WholeNumber(text.GetProperty("fontWeight"), "fontWeight"),
         text.GetProperty("resolvedFontRuns").EnumerateArray()
-            .Select(run => new ResolvedFontRun(run.GetProperty("family").GetString()!, run.GetProperty("utf16Length").GetInt32()))
+            .Select(run => new ResolvedFontRun(run.GetProperty("family").GetString()!, WholeNumber(run.GetProperty("utf16Length"), "utf16Length")))
             .ToList(),
         text.GetProperty("requiredWidth").GetDouble(),
         text.GetProperty("actualWidth").GetDouble(),
         text.GetProperty("actualHeight").GetDouble(),
-        text.GetProperty("lineCount").GetInt32(),
+        WholeNumber(text.GetProperty("lineCount"), "lineCount"),
         text.GetProperty("clipped").GetBoolean(),
         // 選填：匯出端說不出來就整格不寫 → null（不是 0 —— 0 的意思是「一點都看不到」）。
         text.TryGetProperty("availableHeight", out var canSee) ? canSee.GetDouble() : null);
