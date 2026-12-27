@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 共用畫面格式
+- 副本換成上游第 1.12 條那一版：`combination.platform` 多收 `linux`，控制項可以帶 `enabled`（量的時候停不停用）。
+  這支工具讀到 `enabled` 就略過（名稱、字寬、資源查找跟能不能按無關），判定不變；沒有這兩樣的畫面資料結果完全相同。
+
 ### Security
 - **Action 的 Run check 不再讓 runner 替它進 `working-directory`。** 那一步以前寫 `working-directory:`，runner 在跑腳本**之前**
   就切進那個資料夾；查連結（符號連結、junction）的是前面的 Validate inputs，中間隔著安裝與匯出字型兩步。今天的順序擋得住
