@@ -680,4 +680,51 @@ public class MeasuredTextTests
         Assert.Equal(1, free.Decided);
         Assert.Equal(0, free.CountOf(FitGapReason.UnknownLineCount));
     }
+
+    /// <summary>
+    /// 格式的 <c>integer</c> 收 <c>1.0</c> 與 <c>7e2</c>（JSON 的整數值不限寫法），綱要也照收。
+    /// 之前 <c>fontWeight</c>、<c>lineCount</c>、<c>utf16Length</c> 都用 <c>GetInt32</c> 讀，那種寫法丟
+    /// <see cref="FormatException"/>，不在讀檔的 catch 裡 —— 整支程式當掉，不是 exit 2。
+    /// </summary>
+    [Theory]
+    [InlineData("fontWeight", "4e2", 400)]
+    [InlineData("fontWeight", "400.0", 400)]
+    [InlineData("lineCount", "1.0", 1)]
+    [InlineData("utf16Length", "2.0", 2)]
+    public void A_whole_number_is_read_however_it_is_written(string field, string written, int expected)
+    {
+        var text = Text("AB", null, actualWidth: 200, clipped: false);
+        if (field == "utf16Length") text["resolvedFontRuns"]![0]!["utf16Length"] = JsonNode.Parse(written);
+        else text[field] = JsonNode.Parse(written);
+        var read = ReadOne(Screen(text));
+        var actual = field switch
+        {
+            "fontWeight" => read.FontWeight,
+            "lineCount" => read.LineCount,
+            _ => read.ResolvedFontRuns[0].Utf16Length,
+        };
+        Assert.Equal(expected, actual);
+    }
+
+    /// <summary>
+    /// 只給了下限的欄位（<c>lineCount</c>、<c>utf16Length</c>）寫一個超出 <see cref="int"/> 的整數，綱要照收。
+    /// 那是輸入錯誤（exit 2），不是截斷成別的數、也不是 <see cref="OverflowException"/> 讓程式當掉。
+    /// </summary>
+    [Theory]
+    [InlineData("lineCount")]
+    [InlineData("utf16Length")]
+    public void A_whole_number_too_large_to_hold_is_an_input_error(string field)
+    {
+        var text = Text("AB", null, actualWidth: 200, clipped: false);
+        if (field == "utf16Length") text["resolvedFontRuns"]![0]!["utf16Length"] = JsonNode.Parse("1e12");
+        else text[field] = JsonNode.Parse("1e12");
+        var error = Assert.Throws<InvalidDataException>(() => ReadOne(Screen(text)));
+        Assert.Equal($"invalid {field}", error.Message);
+    }
+
+    private static RecordedText ReadOne(JsonObject screen)
+    {
+        using var input = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(screen));
+        return Assert.Single(ScreenRecording.Read(input, "unit-test.json").Controls).Text!;
+    }
 }
