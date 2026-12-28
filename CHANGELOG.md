@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.20.0] - 2026-12-28
 
 ### Fixed
 - **`xamlfit screen` 重算寬度時照 `resolvedFontRuns` 逐段換字型量。** 以前只用 `fontFamily` 量整段，由別支字型補上的符號
