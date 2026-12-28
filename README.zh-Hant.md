@@ -379,11 +379,11 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
-      - uses: HSU-YU-MING/cornhsu-xamlfit@v0.19.0
+      - uses: HSU-YU-MING/cornhsu-xamlfit@v0.20.0
         with:
           root: src/MyApp
           resx: src/MyApp/Resources
-          version: 0.19.0
+          version: 0.20.0
           export-fonts: Segoe UI, Microsoft JhengHei UI
 ```
 
@@ -950,11 +950,11 @@ permissions:
   security-events: write          # 只有 sarif: true 才需要
 steps:
   - uses: actions/checkout@v7
-  - uses: HSU-YU-MING/cornhsu-xamlfit@v0.19.0
+  - uses: HSU-YU-MING/cornhsu-xamlfit@v0.20.0
     with:
       root: src/MyApp
       resx: src/MyApp/Resources
-      version: 0.19.0              # 工具的版本也要釘
+      version: 0.20.0              # 工具的版本也要釘
       sarif: true                 # 上傳到 code scanning
 ```
 
