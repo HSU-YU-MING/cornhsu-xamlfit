@@ -44,14 +44,23 @@ public class MeasuredTextTests
         int lineCount = 1, double actualHeight = 24, JsonArray? continuation = null,
         double? availableHeight = null)
     {
+        // 照格式 1.4 填：requiredWidth 是寫明的換行之間最寬的那一段，字型段落蓋住整個字串（含換行字元）。
+        var lines = new List<string> { text };
+        var length = text.Length;
+        foreach (var line in continuation ?? [])
+        {
+            var next = line!["text"]!.GetValue<string>();
+            lines.Add(next);
+            length += (line["break"]!.GetValue<string>() == "CRLF" ? 2 : 1) + next.Length;
+        }
         var measured = new JsonObject
         {
             ["text"] = text,
             ["fontFamily"] = Family,
             ["fontSize"] = FontSize,
             ["fontWeight"] = 400,
-            ["resolvedFontRuns"] = new JsonArray(new JsonObject { ["family"] = Family, ["utf16Length"] = text.Length }),
-            ["requiredWidth"] = requiredWidth ?? TrueWidth(text),
+            ["resolvedFontRuns"] = new JsonArray(new JsonObject { ["family"] = Family, ["utf16Length"] = length }),
+            ["requiredWidth"] = requiredWidth ?? lines.Max(TrueWidth),
             ["actualWidth"] = actualWidth,
             ["actualHeight"] = actualHeight,
             ["lineCount"] = lineCount,
@@ -148,6 +157,94 @@ public class MeasuredTextTests
         Assert.Equal(0, result.Decided);
         Assert.Equal(1, result.CountOf(FitGapReason.NoTextSection));
         Assert.Equal(0, result.CoveragePercent);
+    }
+
+    private static JsonObject Swatch(string id) => new()
+    {
+        ["id"] = id,
+        ["accessibility"] = new JsonObject { ["state"] = "observed", ["name"] = "Red", ["role"] = "button" },
+    };
+
+    private static MeasuredFitResult RunAll(IEnumerable<JsonObject> screens, string policyJson)
+    {
+        using var policyInput = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(policyJson));
+        var recordings = screens.Select((screen, i) =>
+        {
+            using var input = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(screen));
+            return ScreenRecording.Read(input, $"unit-test-{i}.json");
+        }).ToList();
+        return TextFitAudit.Run(recordings, ScenarioPolicy.Read(policyInput), Fonts());
+    }
+
+    // 2026-12-28，ZeroCel 接進打包時回報：只有圖的畫面，色塊、滑桿也算進分母。
+    [Fact]
+    public void A_control_with_no_text_is_left_out_of_coverage_and_counted()
+    {
+        var screen = Screen(Text("AB", null, actualWidth: 200, clipped: false));
+        screen["controls"]!.AsArray().Add(Swatch("swatch"));
+
+        var result = Run(screen, NoEllipsis);
+
+        Assert.Equal(1, result.Decided);
+        Assert.Empty(result.Gaps);
+        Assert.Equal(1, result.Textless);
+        Assert.Equal(100, result.CoveragePercent);
+    }
+
+    [Fact]
+    public void A_textless_control_the_scenario_list_names_is_still_a_gap()
+    {
+        var screen = Screen(Text("AB", null, actualWidth: 200, clipped: false));
+        screen["controls"]!.AsArray().Add(Swatch("swatch"));
+        // 必要控制項、或 controls 裡有政策的：清單說它要被量，缺 text 就是沒量到，不是沒有字。
+        const string required = """
+            {"scenarioFormatVersion":1,"scenario":"preferences","requiredControls":["save","swatch"],
+             "controls":{"save":{"ellipsisAllowed":false,"singleLine":true}}}
+            """;
+        const string declared = """
+            {"scenarioFormatVersion":1,"scenario":"preferences","requiredControls":["save"],
+             "controls":{"save":{"ellipsisAllowed":false,"singleLine":true},"swatch":{"ellipsisAllowed":false,"singleLine":true}}}
+            """;
+
+        foreach (var policy in new[] { required, declared })
+        {
+            var result = Run(screen, policy);
+            Assert.Equal(0, result.Textless);
+            Assert.Equal(1, result.CountOf(FitGapReason.NoTextSection));
+        }
+    }
+
+    [Fact]
+    public void A_recording_that_measures_no_text_cannot_call_anything_textless()
+    {
+        // 格式 1.9：每一段都是選填。一份只匯出無障礙的紀錄缺 text 只代表沒量 —— 讀成「沒有字」的話，
+        // 任何不量字的產出端都能把控制項從分母拿掉。
+        var screen = Envelope();
+        screen["controls"]!.AsArray().Add(Swatch("swatch"));
+        const string nothingRequired = """
+            {"scenarioFormatVersion":1,"scenario":"preferences","requiredControls":[],"controls":{}}
+            """;
+
+        var result = Run(screen, nothingRequired);
+
+        Assert.Equal(0, result.Textless);
+        Assert.Equal(1, result.CountOf(FitGapReason.NoTextSection));
+    }
+
+    [Fact]
+    public void A_control_whose_text_another_theme_measured_is_still_a_gap()
+    {
+        var dark = Screen(Text("AB", null, actualWidth: 200, clipped: false));
+        dark["controls"]!.AsArray().Add(new JsonObject { ["id"] = "label", ["text"] = Text("AB", null, actualWidth: 200, clipped: false) });
+        dark["combination"]!["theme"] = "dark";
+        var light = Screen(Text("AB", null, actualWidth: 200, clipped: false));
+        light["controls"]!.AsArray().Add(Swatch("label"));
+        light["combination"]!["theme"] = "light";
+
+        var result = RunAll([dark, light], NoEllipsis);
+
+        Assert.Equal(0, result.Textless);
+        Assert.Equal(1, result.CountOf(FitGapReason.NoTextSection));
     }
 
     [Fact]
@@ -539,6 +636,67 @@ public class MeasuredTextTests
 
         Assert.Empty(result.HeightViolations);
         Assert.Equal(1, result.Decided);
+    }
+
+    // ── 重算的原料：寫明的換行與字型段落（ZeroCel 回報 2026-12-28 第 1、2 點）──────────────
+
+    private static JsonArray Runs(params (string Family, int Length)[] runs) =>
+        new([.. runs.Select(r => (JsonNode)new JsonObject { ["family"] = r.Family, ["utf16Length"] = r.Length })]);
+
+    // 0.19 只量第一段：「A」對「ABAB」一定對不上帳 → exit 3。
+    [Fact]
+    public void A_later_written_line_wider_than_the_first_still_reconciles()
+    {
+        var text = Text("A", null, actualWidth: 200, clipped: false, lineCount: 2, actualHeight: 48,
+            continuation: new JsonArray(new JsonObject { ["break"] = "CRLF", ["text"] = "ABAB" }), availableHeight: 100);
+        Assert.Equal(TrueWidth("ABAB"), text["requiredWidth"]!.GetValue<double>());
+
+        var result = Run(Screen(text), MultiLineAllowed);
+
+        Assert.Empty(result.Disagreements);
+        Assert.Equal(1, result.CrossChecked);
+    }
+
+    // fontFamily 寫的字型度量表裡沒有，但畫它的那支有 → 照段落量得到、對得上帳。
+    // 0.19 只看 fontFamily：量不到、不對帳（CrossChecked 0）。
+    [Fact]
+    public void The_resolved_runs_choose_the_font_not_the_declared_family()
+    {
+        var text = Text("ABAB", null, actualWidth: 200, clipped: false);
+        text["fontFamily"] = "Nowhere Sans";
+        text["resolvedFontRuns"] = Runs((Family, 2), (Family, 2));
+
+        var result = Run(Screen(text), NoEllipsis);
+
+        Assert.Empty(result.Disagreements);
+        Assert.Equal(1, result.CrossChecked);
+    }
+
+    // 由別支字型補的符號：那支度量表裡沒有 → 量不到、不對帳，不是拿 fontFamily 量出一個對不上的數字。
+    // 0.19 用 Test Sans 量整段 → 對不上帳 → exit 3。
+    [Fact]
+    public void A_run_drawn_by_a_font_without_metrics_is_not_reconciled()
+    {
+        var text = Text("ABAB", requiredWidth: 999, actualWidth: 2000, clipped: false);
+        text["resolvedFontRuns"] = Runs((Family, 2), ("Segoe UI Emoji", 2));
+
+        var result = Run(Screen(text), NoEllipsis);
+
+        Assert.Empty(result.Disagreements);
+        Assert.Equal(0, result.CrossChecked);
+    }
+
+    // 段落加起來不是整個字串：這份原料不能用，退回 fontFamily 的量法 —— 算錯的匯出端照樣被抓到。
+    [Fact]
+    public void Runs_that_do_not_cover_the_string_fall_back_to_the_declared_family()
+    {
+        var text = Text("ABAB", requiredWidth: 1, actualWidth: 200, clipped: false);
+        text["resolvedFontRuns"] = Runs((Family, 1));
+
+        var result = Run(Screen(text), NoEllipsis);
+
+        var disagreement = Assert.Single(result.Disagreements);
+        Assert.Equal(Math.Round(TrueWidth("ABAB"), 2), disagreement.RecomputedWidth);
     }
 
     // ── 邊界：什麼都沒交、中文與表情符號 ─────────────────────────────────────────

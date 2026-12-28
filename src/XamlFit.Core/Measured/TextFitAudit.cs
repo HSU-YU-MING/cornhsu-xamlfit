@@ -145,6 +145,11 @@ public sealed class MeasuredFitResult
     /// 不然報告會變成「量到的都好」而看不出沒量到多少。</summary>
     public double CoveragePercent => Decided + Gaps.Count == 0
         ? 0 : Math.Round(100.0 * Decided / (Decided + Gaps.Count), 1);
+
+    /// <summary>沒有字的控制項（色塊、滑桿、只有圖的）：**不進分母，另外數**。
+    /// 只在那份紀錄有量字（至少一個控制項帶 <c>text</c>）時才算 —— 格式 1.9 起每一段都是選填，
+    /// 不量字的紀錄缺 <c>text</c> 只代表沒量，照舊是 <see cref="FitGapReason.NoTextSection"/>。</summary>
+    public int Textless { get; set; }
 }
 
 public static class TextFitAudit
@@ -185,14 +190,29 @@ public static class TextFitAudit
             Themes = screens.Select(s => s.Combination.Theme).Distinct().Order(StringComparer.Ordinal).ToList(),
         };
 
+        // 同一個畫面（不分主題）有哪些控制項在某一份紀錄裡帶了 text。別的主題量到字的，這一份缺 text 照舊是缺口。
+        var hasText = screens
+            .SelectMany(s => s.Controls.Where(c => c.Text is not null).Select(c => (s.Combination with { Theme = "" }, c.Id)))
+            .ToHashSet();
+        var required = policy.RequiredControls.ToHashSet(StringComparer.Ordinal);
+
         foreach (var screen in screens)
         {
             var where = screen.Combination.Theme;
+            // ⚠ 這份紀錄有量字，才能把「沒有 text」讀成「沒有字」。不量字的產出端缺 text 只代表沒量（2026-12-28，ZeroCel 回報）。
+            var measuresText = screen.Controls.Any(c => c.Text is not null);
+            var screenKey = screen.Combination with { Theme = "" };
             foreach (var control in screen.Controls)
             {
                 if (control.Text is not { } text)
                 {
-                    result.Gaps.Add(new FitGapSite(FitGapReason.NoTextSection, where, control.Id));
+                    // 沒有字的控制項不進分母，另外數。但清單點名要的（必要控制項、或 controls 裡有政策的）
+                    // 與別的主題量到字的，照舊是缺口 —— 不然漏交 text 就能把它從分母拿掉（假綠燈那一邊）。
+                    if (measuresText && !required.Contains(control.Id) && policy.For(control.Id) is null
+                        && !hasText.Contains((screenKey, control.Id)))
+                        result.Textless++;
+                    else
+                        result.Gaps.Add(new FitGapSite(FitGapReason.NoTextSection, where, control.Id));
                     continue;
                 }
 
@@ -318,17 +338,74 @@ public static class TextFitAudit
     /// ⚠ <see cref="TextMeasure.Measure"/> 在字型鏈是空的時候回寬度 0 而且 <c>IsReliable</c> 是 true
     /// （它的語意是「沒有字要量」）。沒有度量檔、或度量檔裡沒有那支字型時字型鏈就是空的，
     /// 所以這裡要先自己擋掉 —— 不擋的話每一段字都會被算成 0 px、每一個位置都「裝得下」，
-    /// 那正是這個 repo 的度量結構說明警告過的謊報健康。</summary>
+    /// 那正是這個 repo 的度量結構說明警告過的謊報健康。
+    ///
+    /// ⚠ **字串裡寫明的換行（<see cref="RecordedText.Continuation"/>）每一段各量、取最寬的**：那幾段一定分行畫，
+    /// 「不換行、不裁切時要多寬」就是最寬那一段（格式 1.4）。0.19 以前只量第一段 —— 第一段不是最寬的時候
+    /// 一定對不上帳，整份回 exit 3（ZeroCel 回報 2026-12-28 第 2 點）。
+    ///
+    /// ⚠ **有 <see cref="RecordedText.ResolvedFontRuns"/> 就照它逐段換字型量**：那是匯出端看到真的拿來畫的家族，
+    /// 由別支字型補上的符號（▾ ⏮ 🎵）只看 <c>fontFamily</c> 的話是拿錯字型量，一定對不上帳（同一份回報第 1 點）。
+    /// 其中一段的家族度量表裡沒有 → 整段量不到（回 null，照舊不對帳），不是退回 <c>fontFamily</c> 去量。
+    /// 各段長度加起來對不上整個字串（含換行字元）時這份原料不能用，退回只看 <c>fontFamily</c> 的舊量法 ——
+    /// 那樣量錯會在對帳時說出來，不會被吞掉。段與段的交界不算字距（交界兩邊本來就是不同字型）。</summary>
     private static double? Recompute(ScreenRecording screen, RecordedText text, FontResolver fonts)
     {
-        if (text.Text.Length == 0) return null;
+        var lines = new List<(int Start, string Text)> { (0, text.Text) };
+        var length = text.Text.Length;
+        foreach (var line in text.Continuation ?? [])
+        {
+            length += line.Break == "CRLF" ? 2 : 1;
+            lines.Add((length, line.Text));
+            length += line.Text.Length;
+        }
+        if (lines.All(l => l.Text.Length == 0)) return null;
 
-        var lookup = fonts.Resolve(text.FontFamily, text.FontWeight, FontStyleKind.Normal, text.FontFamily,
-            screen.Combination.Language);
-        if (lookup.Chain.Count == 0 || lookup.Miss != FontMissReason.None) return null;
+        var runs = text.ResolvedFontRuns;
+        var useRuns = runs.Count > 0 && runs.Sum(r => (long)r.Utf16Length) == length;
+        var language = screen.Combination.Language;
 
-        var measurement = TextMeasure.Measure(text.Text, lookup, text.FontSize, null);
-        return measurement.IsReliable ? measurement.WidthPx : null;
+        FontLookup? Lookup(string family)
+        {
+            var found = fonts.Resolve(family, text.FontWeight, FontStyleKind.Normal, family, language);
+            return found.Chain.Count == 0 || found.Miss != FontMissReason.None ? null : found;
+        }
+
+        double widest = 0;
+        IReadOnlyList<double>? roundUp = null;
+        foreach (var (start, line) in lines)
+        {
+            if (line.Length == 0) continue;
+            double width = 0;
+            if (!useRuns)
+            {
+                if (Lookup(text.FontFamily) is not { } lookup) return null;
+                roundUp ??= lookup.RoundUpScales;
+                var m = TextMeasure.Measure(line, lookup with { RoundUpScales = null }, text.FontSize, null);
+                if (!m.IsReliable) return null;
+                width = m.WidthPx;
+            }
+            else
+            {
+                var at = 0;
+                foreach (var run in runs)
+                {
+                    var from = Math.Max(at, start);
+                    var to = Math.Min(at + run.Utf16Length, start + line.Length);
+                    at += run.Utf16Length;
+                    if (from >= to) continue;
+                    if (Lookup(run.Family) is not { } lookup) return null;
+                    roundUp ??= lookup.RoundUpScales;
+                    var m = TextMeasure.Measure(line.Substring(from - start, to - from),
+                        lookup with { RoundUpScales = null }, text.FontSize, null);
+                    if (!m.IsReliable) return null;
+                    width += m.WidthPx;
+                }
+            }
+            widest = Math.Max(widest, width);
+        }
+        // 版面捨入是整行一次（Avalonia 把期望尺寸往上捨入到裝置像素），不是每一段各捨入一次。
+        return roundUp is { Count: > 0 } scales ? TextMeasure.RoundUp(widest, scales) : widest;
     }
 
     public static string KindSlug(MeasuredFitKind kind) => kind switch
