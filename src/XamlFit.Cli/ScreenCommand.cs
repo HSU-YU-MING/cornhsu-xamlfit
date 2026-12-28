@@ -189,6 +189,9 @@ internal static class ScreenCommand
 
         Console.WriteLine(L.Note($"decided: {result.CoveragePercent}% of the recorded text slots " +
             $"({result.Decided} of {result.Decided + result.Gaps.Count})"));
+        // 沒有字的控制項不進分母，但一定要說出來：拿掉而不講，就是把沒看的東西藏起來。
+        if (result.Textless > 0)
+            Console.WriteLine(L.Note($"left out: {result.Textless} control(s) with no text (colour swatches, sliders, image-only)"));
 
         // ⚠ --fail-on 在這個入口沒有作用，而且是刻意的：這裡只有兩種違規，兩種都是**觀測到的事實**
         //   （真的被切掉、真的比框寬），沒有 warn 這一級可以降。假裝有一個會讓使用者以為調得動。

@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **`xamlfit screen` 重算寬度時照 `resolvedFontRuns` 逐段換字型量。** 以前只用 `fontFamily` 量整段，由別支字型補上的符號
+  （▾、⏮、🎵）一定對不上帳，整份回 exit 3。現在每一段用畫它的那支字型量；那支度量檔裡沒有就是量不到（不對帳，跟
+  `fontFamily` 不在度量檔裡一樣），不是退回 `fontFamily` 量出一個錯的數字。段落長度加起來不是整個字串時退回舊量法。
+- **字串裡寫明的換行（`continuation`）每一段都量、取最寬的。** 以前只量第一段，第一段不是最寬的時候一定對不上帳。
+- **沒有字的控制項不再算進 `xamlfit screen` 的判定比例。** 色塊、滑桿、只有圖的控制項沒有 `text` 那一段，以前一律記成
+  `no-text-section` 缺口、進分母，只有圖的畫面比例就掉下去。現在一份有量字的紀錄裡，沒有 `text` 的控制項另外數一行
+  （`left out: N control(s) with no text`）；清單點名的、別的主題量到字的、整份紀錄都不量字的，照舊是缺口。
+- 三件都是 ZeroCel 接進打包時回報的（2026-12-28）。只影響「對不對得上帳」，判違規的 0.5 DIP 沒變；
+  以前對不上帳而 exit 3 的畫面，現在可能判得出結果（exit 0 或 1）。
+
 ## [0.19.0] - 2026-12-28
 
 ### Fixed

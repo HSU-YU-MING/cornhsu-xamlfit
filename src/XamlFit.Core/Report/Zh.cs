@@ -192,6 +192,8 @@ public static class Zh
         ("  not measured:", "    沒量到的："),
         ("decided: @% of the recorded text slots (@ of @)",
          "判定了：紀錄裡的文字格有 @%（@／@）"),
+        ("left out: @ control(s) with no text (colour swatches, sliders, image-only)",
+         "不算進去：@ 個控制項沒有字（色塊、滑桿、只有圖的）"),
         ("note: --fail-on has no effect here — every finding of this entry is an observed fact",
          "note: --fail-on 在這個入口沒有作用 —— 這個入口的每一筆都是量到的事實"),
         ("     exporter says @, this tool measures @ (differs by @, tolerance @)",

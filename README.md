@@ -744,6 +744,10 @@ finally get measured.
 The recording carries `requiredWidth`, a number the exporter calculated. This command ignores it as
 an answer and recomputes the width itself, from the string and the resolved font, with the same
 metrics `check` uses. The two numbers then have to agree within `--tolerance` (0.5 DIP by default).
+Where the recording lists `resolvedFontRuns`, each run is measured in the family that actually drew it
+(a symbol another font filled in is not measured in `fontFamily`); a run in a family the metrics file does
+not have means this tool cannot recompute that text. Text with written line breaks (`continuation`) is
+measured line by line and the widest line is the width, which is what `requiredWidth` means there.
 That is all `--tolerance` does: overflow, clipping and text taller than what can be seen are always
 judged against a fixed 0.5 DIP margin, so loosening the cross-check for a noisy exporter never lets a
 real violation through.
@@ -813,6 +817,12 @@ an absence of a problem — the count is how you see how many places you signed 
 | `unverified-fit` | the exporter says it fits and this tool could not cross-check the width |
 | `unknown-line-count` | the list says single-line, and the recording laid out no line (`lineCount` 0), so whether it is single-line cannot be told |
 | `clipped-elsewhere` | really cut off, but the control itself is wide enough (its width covers the text within the fixed 0.5 DIP margin, whatever `--tolerance` says) — something outside it did the cutting, and the recording does not say what. Blaming this control would send someone to widen a button that is already wide enough |
+
+A control with no `text` section in a recording that does measure text (at least one control carries
+one) has no text to fit — a colour swatch, a slider, an image. It is left out of the share and counted
+on its own line (`left out: N control(s) with no text`). It stays a `no-text-section` gap when the
+scenario list names it (required, or declared under `controls`), when another theme measured its text,
+or when the recording measures no text at all.
 
 The last one is the only place this command knowingly lets a real clipping through the gate. Naming
 the wrong file is worse than naming none: it is counted, it is printed, and it is why the format's
