@@ -199,7 +199,7 @@ public static class TextFitAudit
         foreach (var screen in screens)
         {
             var where = screen.Combination.Theme;
-            // ⚠ 這份紀錄有量字，才能把「沒有 text」讀成「沒有字」。不量字的產出端缺 text 只代表沒量（2026-12-28，ZeroCel 回報）。
+            // ⚠ 這份紀錄有量字，才能把「沒有 text」讀成「沒有字」。不量字的產出端缺 text 只代表沒量（2026-12-28，外部試用回報）。
             var measuresText = screen.Controls.Any(c => c.Text is not null);
             var screenKey = screen.Combination with { Theme = "" };
             foreach (var control in screen.Controls)
@@ -342,7 +342,7 @@ public static class TextFitAudit
     ///
     /// ⚠ **字串裡寫明的換行（<see cref="RecordedText.Continuation"/>）每一段各量、取最寬的**：那幾段一定分行畫，
     /// 「不換行、不裁切時要多寬」就是最寬那一段（格式 1.4）。0.19 以前只量第一段 —— 第一段不是最寬的時候
-    /// 一定對不上帳，整份回 exit 3（ZeroCel 回報 2026-12-28 第 2 點）。
+    /// 一定對不上帳，整份回 exit 3（外部試用回報 2026-12-28 第 2 點）。
     ///
     /// ⚠ **有 <see cref="RecordedText.ResolvedFontRuns"/> 就照它逐段換字型量**：那是匯出端看到真的拿來畫的家族，
     /// 由別支字型補上的符號（▾ ⏮ 🎵）只看 <c>fontFamily</c> 的話是拿錯字型量，一定對不上帳（同一份回報第 1 點）。

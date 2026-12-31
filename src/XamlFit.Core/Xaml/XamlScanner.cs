@@ -568,14 +568,14 @@ public sealed partial class XamlScanner
     ///   第一版每個檔案各自從預設值（Segoe UI 12）算起，等於把整個 App 的字型設定丟掉。
     ///
     /// 哪個控制項裝在哪個視窗裡，**從 XAML 看得到**：UserControl 的根元素有 <c>x:Class</c>，放它的檔案寫
-    /// <c>&lt;views:CanvasView/&gt;</c>（命名空間是 <c>clr-namespace:</c>）。所以先照這張圖找：
+    /// <c>&lt;views:MyView/&gt;</c>（命名空間是 <c>clr-namespace:</c>）。所以先照這張圖找：
     ///   - 在放它的那個元素上算繼承值（它自己設的、它祖先設的、宿主檔案根元素設的）；
     ///     宿主自己也是 UserControl 就再往它的宿主找，一路到視窗
     ///   - 每個放它的地方算出來都一樣 → 就是它；不一樣、或有一個算不出來（放在資源字典裡、循環）→ **不知道**，
     ///     原因裡列出是哪幾個檔案不一致
     ///
-    /// ⚠ 回報 2（ZeroCel）：主視窗沒設字型、兩個對話框設 Segoe UI，第一版因為「視窗們不一致」把三個 UserControl 的
-    ///   100 處全部擋掉 —— 但它們只被放在主視窗裡（CanvasView、ToolStripView 直接放，ToolbarView 經 ToolOptionsView），
+    /// ⚠ 回報 2（外部試用）：主視窗沒設字型、兩個對話框設 Segoe UI，第一版因為「視窗們不一致」把三個 UserControl 的
+    ///   100 處全部擋掉 —— 但它們只被放在主視窗裡（兩個直接放，一個經另一個 UserControl 放），
     ///   順著放置關係看就知道。
     ///
     /// 沒有任何 XAML 放它（程式碼 new 出來、Frame.Source 載入、沒有 x:Class）時才退回「同一個應用程式裡所有視窗的共識」：
@@ -1800,7 +1800,7 @@ public sealed partial class XamlScanner
     /// 控制項的字串內容（Button Content="…"、TabItem Header="…"）由 ContentTemplate／HeaderTemplate 畫的時候，
     /// 字是範本裡的元素畫的，不是 ContentPresenter 自己產生的那個 TextBlock。
     ///
-    /// ⚠ 回報 4（ZeroCel）：共用樣式裡的 <c>&lt;DataTemplate&gt;&lt;TextBlock Text="{Binding}" TextWrapping="Wrap"/&gt;</c>
+    /// ⚠ 回報 4（外部試用）：共用樣式裡的 <c>&lt;DataTemplate&gt;&lt;TextBlock Text="{Binding}" TextWrapping="Wrap"/&gt;</c>
     ///   讓翻譯變長的按鈕折成兩行，工具卻沒讀 ContentTemplate、照一行量 → 23 筆誤報。LayoutOracle --wrap 的「template:」案例：
     ///   換行寬度就是控制項內容區的寬度（跟 ContentPresenter 自己的 TextBlock 一樣），水平 StackPanel 裡沒有寬度的照樣不換行。
     /// 認得的只有「整個範本就是一個 TextBlock、Text 是 {Binding}」：字型、寬度跟沒有範本時一樣，換行與裁切照範本的。
@@ -1850,7 +1850,7 @@ public sealed partial class XamlScanner
             return (WrapMode.NoWrap, TrimMode.None, Unknown("whose TextBlock does not show the " + property), null);
 
         // 範本裡的 TextBlock 也吃隱含樣式，但只有 App 層級的（範本邊界擋住視窗、Grid 的；見 ApplicationImplicitSetter）。
-        // ⚠ 回報 4 複驗：0.11.0 只要有樣式設了字型就擋 —— ZeroCel App.xaml 的全域 TextBlock 樣式寫死 FontFamily="Segoe UI"，
+        // ⚠ 回報 4 複驗：0.11.0 只要有樣式設了字型就擋 —— 外部試用 App 的 App.xaml 全域 TextBlock 樣式寫死 FontFamily="Segoe UI"，
         //   32 處從量到變成擋住（解析度 −4.2 點）。寫死的字型照它量；讀不出來（綁定、動態資源、互相衝突）才擋。
         //   Margin、Padding、寬度另外要扣，這裡沒建模 → 擋。
         var file = el.Document?.Annotation<SourceFile>()?.Path ?? "";
@@ -2128,7 +2128,7 @@ public sealed partial class XamlScanner
     /// 沒量過的組合（ThreeDBorderWindow 的其他 ResizeMode…）不猜。200% 以上沒量過。
     /// </summary>
     /// 每一組記四種縮放各自的損失（100%、125%、150%、175%），檢查用最大的；報告把四個都寫出來 ——
-    /// 回報 3：ZeroCel 的「分割檢視」在 MinWidth 240 下差 2 px，使用者在 125% 看是完整的（125% 只損失 192），
+    /// 回報 3：外部試用的一個面板在 MinWidth 240 下差 2 px，使用者在 125% 看是完整的（125% 只損失 192），
     /// 報告只寫 194 的話使用者不知道該拿哪個縮放去驗。
     /// </summary>
     private static readonly Dictionary<(string Style, string Resize), double[]> Windows11TitleBar = new()

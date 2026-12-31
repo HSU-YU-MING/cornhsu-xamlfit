@@ -395,7 +395,7 @@ public class SharedPanelTests
         Assert.True(Row(Text).WrapDefeated);
     }
 
-    // ⚠ 回報 1（ZeroCel CanvasView.xaml:1171）：TextBlock 自己有 Width="120"、TextWrapping="Wrap"，放在水平 StackPanel 裡，
+    // ⚠ 回報 1（外部試用）：TextBlock 自己有 Width="120"、TextWrapping="Wrap"，放在水平 StackPanel 裡，
     //   第一版照樣報「換行失效」、判成溢出 72 px。WPF 實測（Measure(∞,∞)）它折成兩行、寬 120：
     //   MeasureCore 先把可用寬度夾到元素自己的 Width／MaxWidth，父層給無限寬也一樣。LayoutOracle「own width in a horizontal stack」。
     [Theory]

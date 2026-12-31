@@ -6,7 +6,7 @@ using static XamlFit.Tests.Kit;
 namespace XamlFit.Tests;
 
 /// <summary>
-/// 回報 4（ZeroCel，0.10.1）：按鈕與勾選框改用共用的內容樣板
+/// 回報 4（外部試用，0.10.1）：按鈕與勾選框改用共用的內容樣板
 /// <c>&lt;DataTemplate&gt;&lt;TextBlock Text="{Binding}" TextWrapping="Wrap"/&gt;&lt;/DataTemplate&gt;</c>，
 /// 翻譯變長時折成兩行，工具卻照一行量 → 23 筆誤報。LayoutOracle --wrap 的「template:」案例 7 案行數都對得上。
 /// 認得的只有「整個範本就是一個 TextBlock、Text 是 {Binding}」；其他範本量不到（以前照「沒有範本」量）。
@@ -113,7 +113,7 @@ public class ContentTemplateTests
     [Fact]
     public void The_applications_implicit_textblock_style_sets_the_font_of_the_template()
     {
-        // 回報 4 複驗：ZeroCel App.xaml 的全域 TextBlock 樣式寫死 FontFamily；0.11.0 一律擋（32 處）。
+        // 回報 4 複驗：外部試用 App 的 App.xaml 全域 TextBlock 樣式寫死 FontFamily；0.11.0 一律擋（32 處）。
         // 寫死的值照它量（LayoutOracle「template: application's implicit TextBlock style」：WPF 有套）
         var site = Site("<Button ContentTemplate=\"{StaticResource WrapCenterText}\" Content=\"Save the file\"/>",
             styles: "<Style TargetType=\"TextBlock\"><Setter Property=\"FontSize\" Value=\"16\"/></Style>");

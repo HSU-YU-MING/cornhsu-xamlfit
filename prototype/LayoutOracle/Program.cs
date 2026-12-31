@@ -874,7 +874,7 @@ internal static class Program
         // ── 8. 快顯 ──
         Add("text in Button.ToolTip", W($"<Button Width='80' HorizontalAlignment='Left' Content='x'><Button.ToolTip><TextBlock x:Name='probe' Text='{Long}'/></Button.ToolTip></Button>"), Want.Open);
 
-        // ── 9. 元素自己有寬度、放在用無限寬量子元素的容器裡（回報 1：ZeroCel CanvasView.xaml:1171）──
+        // ── 9. 元素自己有寬度、放在用無限寬量子元素的容器裡（回報 1：外部試用）──
         //    看得見的寬度是它自己的 Width；換行有沒有發生由 --wrap 另外比
         foreach (var (name, xaml) in WrapCases(wrap: false))
             Add(name, xaml);
@@ -906,7 +906,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// 回報 4（ZeroCel）：按鈕／勾選框的 ContentTemplate 是「TextBlock Text="{Binding}" TextWrapping="Wrap"」。
+    /// 回報 4（外部試用）：按鈕／勾選框的 ContentTemplate 是「TextBlock Text="{Binding}" TextWrapping="Wrap"」。
     /// probe 是控制項；WPF 這邊數的是範本產生的那個 TextBlock 的行數。
     /// </summary>
     private static IEnumerable<(string Name, string Xaml)> ContentTemplateWrapCases()
@@ -929,7 +929,7 @@ internal static class Program
         yield return ("template: Button Width in a horizontal stack", W($"<StackPanel Orientation='Horizontal' Width='300' HorizontalAlignment='Left' VerticalAlignment='Top'><Border Width='50'/><Button Width='120' {center}/></StackPanel>"));
         yield return ("template: no wrapping (control)", W($"<StackPanel Width='200' HorizontalAlignment='Left'><Button x:Name='probe' ContentTemplate='{{StaticResource Plain}}' Content='{Long}'/></StackPanel>"));
 
-        // 回報 4 複驗：範本裡的 TextBlock 吃隱含的 TextBlock 樣式（ZeroCel 的在 App.xaml，實機證實會套）。
+        // 回報 4 複驗：範本裡的 TextBlock 吃隱含的 TextBlock 樣式（外部試用 App 的在 App.xaml，實機證實會套）。
         // 這裡看視窗自己 Resources 裡的會不會跨過 DataTemplate 套進去
         const string bigger = "<Style TargetType='TextBlock'><Setter Property='FontSize' Value='20'/></Style>";
         static string WS(string style, string inner) => $"<Window {Ns} Width='700' Height='400' WindowStyle='None' AllowsTransparency='True'>{res.Replace("<Window.Resources>", "<Window.Resources>" + style)}{inner}</Window>";
@@ -943,7 +943,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// 回報 5（ZeroCel 工作室版）：依型別、沒有 key 的 DataTemplate 由 <c>ContentControl Content="{Binding}"</c> 畫（MVVM 換頁）。
+    /// 回報 5（外部試用）：依型別、沒有 key 的 DataTemplate 由 <c>ContentControl Content="{Binding}"</c> 畫（MVVM 換頁）。
     /// 範本裡的字照 ContentControl 的格子換行。DataContext 用 Thickness 當「ViewModel」（XAML 建得出來、不是畫面元素）。
     /// </summary>
     private static IEnumerable<(string Name, string Xaml)> TypedTemplateWrapCases()

@@ -4,7 +4,7 @@ using static XamlFit.Tests.Kit;
 namespace XamlFit.Tests;
 
 /// <summary>
-/// 回報 2 §3-3（ZeroCel：MenuItem 150、ContextMenu 36、Popup 9 處）：快顯跟著內容變寬、不裁切，所以預設不檢查；
+/// 回報 2 §3-3（外部試用：MenuItem 150、ContextMenu 36、Popup 9 處）：快顯跟著內容變寬、不裁切，所以預設不檢查；
 /// 使用者宣告 <c>popupMaxWidth</c> 之後，快顯裡的文字拿它當上界，扣掉 LayoutOracle --popups 在真的視窗裡量到的快顯內距
 /// （ContextMenu 13、ToolTip 14、子選單的 Popup 6、裸 Popup 0；MenuItem 子項 85）。
 /// </summary>
@@ -78,7 +78,7 @@ public class PopupWidthTests
     }
 
     // 沒宣告 popupMaxWidth 的時候，原因那句話要**說得出逃生口**：這一格查得了，只是要先宣告一個上界。
-    // ZeroCel 回報裡標成低優先的就是這一條 —— 判定沒問題，是那句話少了下一步。
+    // 外部試用回報裡標成低優先的就是這一條 —— 判定沒問題，是那句話少了下一步。
     // ⚠ 判定一個位元都沒動：照舊 NoDeclaredLimit（上面那條測試釘著），改的只有 Reason。
     [Fact]
     public void A_popup_with_no_declared_maximum_says_how_to_get_it_checked()

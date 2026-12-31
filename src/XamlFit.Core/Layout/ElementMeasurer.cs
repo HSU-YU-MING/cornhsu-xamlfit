@@ -376,8 +376,8 @@ public sealed class ElementMeasurer : IElementMeasurer
     }
 
     /// <summary>
-    /// XAML 裡沒寫字、但有名字的文字元素：字是程式填的（回報 3：ZeroCel 分割檢視的 ZoomText，程式填「25%」）。
-    /// 當成空字串量是 0 寬 —— 旁邊的按鈕就多拿到那麼多空間，「實際大小」明明被切、工具說裝得下。寬度不知道。
+    /// XAML 裡沒寫字、但有名字的文字元素：字是程式填的（回報 3：外部試用，程式填「25%」）。
+    /// 當成空字串量是 0 寬 —— 旁邊的按鈕就多拿到那麼多空間，實機明明被切、工具說裝得下。寬度不知道。
     /// 沒有名字的空元素照舊是空的（程式找不到它）；樣式給了值的不算。
     /// </summary>
     private bool FilledByCode(XElement element, string property) =>

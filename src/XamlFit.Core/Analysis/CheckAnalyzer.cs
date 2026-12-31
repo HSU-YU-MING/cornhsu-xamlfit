@@ -186,7 +186,7 @@ public sealed class CheckAnalyzer
         {
             var site = original;
             // 同一排有寬度量不到的兄弟：只知道最多有多寬（AvailableWidth.UpperBoundPx）。
-            // 連上界都放不下就是確定的溢出（回報 3：「鏡像檢視」整顆在視窗外）；放得下不判 —— 不准說「沒問題」
+            // 連上界都放不下就是確定的溢出（回報 3：一顆按鈕整顆在視窗外）；放得下不判 —— 不准說「沒問題」
             var upperOnly = !site.Width.IsMeasurable && site.Width.UpperBoundPx is { } && site.SuppressedReason is null;
             var upperWhy = site.Width.Reason;
             if (upperOnly)

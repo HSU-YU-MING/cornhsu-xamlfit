@@ -222,7 +222,7 @@ public class CheckSemanticsTests
         Assert.Contains("TextWrapping has no effect", finding.Warning);
     }
 
-    // ⚠ 回報 1（ZeroCel CanvasView.xaml:1171）：TextBlock Width="120" TextWrapping="Wrap" 在水平 StackPanel 裡，
+    // ⚠ 回報 1（外部試用）：TextBlock Width="120" TextWrapping="Wrap" 在水平 StackPanel 裡，
     //   第一版報 fail overflow（needs 192, has 120）。WPF 實測它照 120 折成兩行。
     [Theory]
     [InlineData("Width=\"120\"")]

@@ -176,7 +176,7 @@ public class MeasuredTextTests
         return TextFitAudit.Run(recordings, ScenarioPolicy.Read(policyInput), Fonts());
     }
 
-    // 2026-12-28，ZeroCel 接進打包時回報：只有圖的畫面，色塊、滑桿也算進分母。
+    // 2026-12-28，外部試用者接進打包時回報：只有圖的畫面，色塊、滑桿也算進分母。
     [Fact]
     public void A_control_with_no_text_is_left_out_of_coverage_and_counted()
     {
@@ -638,7 +638,7 @@ public class MeasuredTextTests
         Assert.Equal(1, result.Decided);
     }
 
-    // ── 重算的原料：寫明的換行與字型段落（ZeroCel 回報 2026-12-28 第 1、2 點）──────────────
+    // ── 重算的原料：寫明的換行與字型段落（外部試用回報 2026-12-28 第 1、2 點）──────────────
 
     private static JsonArray Runs(params (string Family, int Length)[] runs) =>
         new([.. runs.Select(r => (JsonNode)new JsonObject { ["family"] = r.Family, ["utf16Length"] = r.Length })]);

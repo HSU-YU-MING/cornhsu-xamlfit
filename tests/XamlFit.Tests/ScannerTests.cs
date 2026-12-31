@@ -417,7 +417,7 @@ public class ScannerTests
         Assert.Equal(14, Site(scan, "Own").FontSize);
     }
 
-    // ───────────────────────── 誰放它（回報 2 §2，ZeroCel） ─────────────────────────
+    // ───────────────────────── 誰放它（回報 2 §2，外部試用） ─────────────────────────
     // 主視窗沒設字型、兩個對話框設 Segoe UI：第一版因為「視窗們不一致」把只放在主視窗裡的 UserControl 全部擋掉。
     // x:Class 跟 <v:Page/> 對得上，順著放置關係就知道它在哪個視窗裡。
 
@@ -442,7 +442,7 @@ public class ScannerTests
     [Fact]
     public void A_window_that_sets_nothing_gives_the_default_font()
     {
-        // ZeroCel 的情形：主視窗沒設字型，對話框有
+        // 外部試用回報的情形：主視窗沒設字型，對話框有
         var scan = Scan(
             ("Main.xaml", Window("<v:Page/>", $"Width=\"400\" {Views}")),
             ("Dialog.xaml", Window("", "Width=\"400\" FontSize=\"14\"")),
@@ -468,7 +468,7 @@ public class ScannerTests
     [Fact]
     public void The_hosting_chain_is_followed_through_nested_user_controls()
     {
-        // ZeroCel 的 ToolbarView 放在 ToolOptionsView 裡，ToolOptionsView 放在主視窗裡
+        // 外部試用回報的情形：一個 UserControl 放在另一個 UserControl 裡，外層的放在主視窗裡
         var scan = Scan(
             ("Main.xaml", Window("<v:Outer/>", $"Width=\"400\" FontSize=\"20\" {Views}")),
             ("Dialog.xaml", Window("", "Width=\"400\" FontSize=\"14\"")),
@@ -523,7 +523,7 @@ public class ScannerTests
         Assert.Equal(20, Site(scan, "Hosted").FontSize);
     }
 
-    // ───────────────────────── 寬度也順著放置關係走（回報 2 §3-2，ZeroCel 351 處「到根都沒有上界」）─────────────────────────
+    // ───────────────────────── 寬度也順著放置關係走（回報 2 §3-2，外部試用 351 處「到根都沒有上界」）─────────────────────────
 
     private const string HostedText = "<TextBlock Text=\"Hosted\"/>";   // 沒有自己的寬度：上界要從放它的地方來
 
