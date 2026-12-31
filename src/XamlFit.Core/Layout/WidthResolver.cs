@@ -70,8 +70,8 @@ public sealed class WidthResolver
     /// 走到一份檔案的根元素（UserControl、Page）時，它被放在哪些地方：放它的那些元素（在別的檔案裡）與那些檔案的相對路徑。
     /// null 或空 = 沒有任何 XAML 放它 → 「查不到上界」。由掃描器提供（照 x:Class 對 <c>&lt;views:Name/&gt;</c>）。
     ///
-    /// ⚠ 回報 2 §3-2（ZeroCel）：351 處「一路到根都沒有寬度上限」—— 它們全在 UserControl 裡，走到根就停了，
-    ///   而放它的主視窗明明寫了 Width="1280"。順著放置關係接著往上走，數字就有了（不是宣告，是讀出來的）。
+    /// ⚠ 回報 2 §3-2（外部試用）：351 處「一路到根都沒有寬度上限」—— 它們全在 UserControl 裡，走到根就停了，
+    ///   而放它的主視窗明明寫了固定的 Width。順著放置關係接著往上走，數字就有了（不是宣告，是讀出來的）。
     /// </summary>
     public Func<XElement, IReadOnlyList<(XElement Element, string File)>?>? PlacementsOf
     {
@@ -96,8 +96,8 @@ public sealed class WidthResolver
 
     /// <summary>
     /// Visibility 轉換器的鍵 → 綁定的值是 true 還是 false 時看得見（設定檔的 visibilityConverters）。
-    /// 同一排裡兩個元素綁同一個屬性、轉換器相反時，兩個不會同時出現（回報 3：ZeroCel 批次匯出的「跟隨各 .zcel 內設定」
-    /// 與「輸入框 + 1–60，僅整數」）—— 算其中一個的寬度時不扣另一個。WPF 內建的 BooleanToVisibilityConverter 不用宣告。
+    /// 同一排裡兩個元素綁同一個屬性、轉換器相反時，兩個不會同時出現（回報 3：外部試用，一個選項
+    /// 與一個數字輸入框二選一）—— 算其中一個的寬度時不扣另一個。WPF 內建的 BooleanToVisibilityConverter 不用宣告。
     /// </summary>
     public IReadOnlyDictionary<string, bool> VisibilityConverters { get; init; } = new Dictionary<string, bool>();
 
@@ -434,7 +434,7 @@ public sealed class WidthResolver
         /// <summary>
         /// 走到用無限寬量子元素的容器（水平 StackPanel、StatusBar、WrapPanel、Grid 的 Auto 欄）。
         ///
-        /// ⚠ 回報 1（ZeroCel CanvasView.xaml:1171）：<c>&lt;TextBlock Width="120" TextWrapping="Wrap"/&gt;</c> 放在水平
+        /// ⚠ 回報 1（外部試用）：<c>&lt;TextBlock Width="120" TextWrapping="Wrap"/&gt;</c> 放在水平
         ///   StackPanel 裡，第一版一律報「換行失效」並判成溢出 72 px。WPF 實測（Measure(∞,∞)）它折成兩行、寬 120：
         ///   FrameworkElement.MeasureCore 先把可用寬度夾到元素自己的 Width／MaxWidth，父層給無限寬也一樣。
         ///   「換行失效」只在元素與這個容器之間**一層都沒有寬度上界**時成立。
@@ -1010,7 +1010,7 @@ public sealed class WidthResolver
 
         /// <summary>
         /// 同一排裡 Visibility 綁同一個來源的兄弟（見 <see cref="MutuallyExclusive"/>）：「true 時看得見」的一組與「false 時」的一組
-        /// 不會同時出現，整排只扣寬的那一組（回報 3 複驗：批次匯出那一排的 CheckBox 仍把兩組都扣了，可用 11.0、扣了 305）。
+        /// 不會同時出現，整排只扣寬的那一組（回報 3 複驗：那一排的 CheckBox 仍把兩組都扣了，可用 11.0、扣了 305）。
         /// 跟目標同一個來源的兄弟：條件相反的已經跳過，條件相同的跟目標一起出現 → 照扣。
         /// </summary>
         private sealed class Conditional(WidthResolver owner, XElement child)
@@ -1295,7 +1295,7 @@ public sealed class WidthResolver
     /// <summary>
     /// 依型別、沒有 key 的 DataTemplate（<c>&lt;DataTemplate DataType="{x:Type vm:HomeViewModel}"&gt;</c>）會畫在哪裡。
     ///
-    /// ⚠ 回報 5（ZeroCel 工作室版）：五個頁面都是 Window.Resources 裡依型別的 DataTemplate 放進
+    /// ⚠ 回報 5（外部試用）：五個頁面都是 Window.Resources 裡依型別的 DataTemplate 放進
     ///   <c>&lt;ContentControl Content="{Binding CurrentPage}"/&gt;</c>，工具走到 DataTemplate 就停 —— 128 處裡 89 處
     ///   擋住或沒查，解析度 44.2%（0.2.0 時 100%，那時還不管範本）。
     /// 宣告它的資源範圍裡，Content 是綁定、自己沒有 ContentTemplate／Selector 的元素，與 ItemsSource 是綁定、沒有 ItemTemplate 的清單，
@@ -1483,7 +1483,7 @@ public sealed class WidthResolver
             return new(BoundKind.SizesToContent, 0, "", false, $"<{local}> sizes to its content");
 
         // 使用者開了「視窗用 MinWidth 當上界」：可以縮小的視窗，Width 只是初始大小，使用者能把它縮到 MinWidth。
-        // 回報 2 §3-2（ZeroCel 主視窗 Width=1280 MinWidth=800）。只在 MinWidth 是字面數字、而且視窗真的能縮時換；
+        // 回報 2 §3-2（外部試用：主視窗的 Width 比 MinWidth 大）。只在 MinWidth 是字面數字、而且視窗真的能縮時換；
         // 讀不出來的 MinWidth 不猜、也不當成沒設（維持用 Width）—— 這條是使用者宣告的最壞情況，不是量到的事實。
         if (AssumeWindowMinWidth && !sizeToContent && IsWindow(el) && w is { } initial)
         {

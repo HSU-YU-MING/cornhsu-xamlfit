@@ -221,7 +221,7 @@ internal static class FontsCommand
                                     "(check the spelling with the family name the font itself declares)");
         if (wanted.Count > 0)
         {
-            // 回報 2 §1（ZeroCel）：--family 只挑了六套，沒帶 Segoe UI Symbol／Emoji，第一次 check 就撞到「✦ 量不到」。
+            // 回報 2 §1（外部試用）：--family 只挑了六套，沒帶 Segoe UI Symbol／Emoji，第一次 check 就撞到「✦ 量不到」。
             // WPF 補字會用到的字型（font-fallback.json 的目標）有裝、但沒匯出的，在這裡就先說
             var exported = new HashSet<string>(deduped.Select(m => m.Family), StringComparer.OrdinalIgnoreCase);
             var leftOut = XamlFit.Core.Fonts.FontFallback.Families

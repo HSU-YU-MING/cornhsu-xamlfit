@@ -52,7 +52,7 @@ public sealed record AvailableWidth(
     /// WPF 實測：這種位置上 <c>TextWrapping="Wrap"</c> **不會換行**，文字一路畫出去被裁掉。
     /// 判定時要把它當成 NoWrap，否則會把「溢出」報成無害的「換行」。
     /// ⚠ 元素自己有 Width／MaxWidth 時**不是**這種情形：WPF 先把可用寬度夾到它自己的寬度，照那個寬度換行
-    ///   （回報 1：ZeroCel 的 <c>TextBlock Width="120" TextWrapping="Wrap"</c> 在水平 StackPanel 裡折成兩行）。
+    ///   （回報 1：外部試用回報的 <c>TextBlock Width="120" TextWrapping="Wrap"</c> 在水平 StackPanel 裡折成兩行）。
     /// </summary>
     public bool WrapDefeated { get; init; }
 
@@ -81,7 +81,7 @@ public sealed record AvailableWidth(
 
     /// <summary>
     /// 量不到（Status 不是 Known），但知道**最多**有多寬：同一排有寬度量不到的兄弟，只扣了它確定的最小寬度（Margin、MinWidth）。
-    /// budget 照舊算成卡住；check 拿它判「連這麼多都放不下」—— 那種溢出是確定的（回報 3：「鏡像檢視」整顆在視窗外）。
+    /// budget 照舊算成卡住；check 拿它判「連這麼多都放不下」—— 那種溢出是確定的（回報 3：一顆按鈕整顆在視窗外）。
     /// 放得下就不判（不准說「沒問題」）。
     /// </summary>
     public double? UpperBoundPx { get; init; }

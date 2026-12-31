@@ -5,7 +5,7 @@ using static XamlFit.Tests.Kit;
 namespace XamlFit.Tests;
 
 /// <summary>
-/// 回報 5（ZeroCel 工作室版，0.11.0）：五個頁面用 Window.Resources 裡依型別、沒有 key 的 DataTemplate
+/// 回報 5（外部試用，0.11.0）：五個頁面用 Window.Resources 裡依型別、沒有 key 的 DataTemplate
 /// 放進 <c>&lt;ContentControl Content="{Binding CurrentPage}"/&gt;</c>（MVVM 換頁）。工具走到 DataTemplate 就停，
 /// 128 處裡 89 處擋住或沒查。同一個資源範圍裡只有一個地方畫得出它時，從那個 ContentControl 接著走
 /// （LayoutOracle --wrap「typed template:」三案行數一致）。
